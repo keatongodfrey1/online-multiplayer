@@ -742,15 +742,16 @@ describe("spacechase2 engine - Shield Generator (block or keep)", () => {
     assert.equal(g.p("p1").shield, true);
   });
 
-  it("Fighter Jet blocked: the whole attack is off (no +3 for the attacker)", () => {
+  it("Fighter Jet blocked: the target stays put but the attacker still goes forward 3", () => {
     const g = playing(2);
     g.giveShield("p2");
     g.place({ p1: 10, p2: 30 });
     g.draw("fighter_jet");
     g.choose("p2");
     g.shield("block");
-    assert.equal(g.p("p1").position, 10);
+    assert.equal(g.p("p1").position, 13);
     assert.equal(g.p("p2").position, 30);
+    assert.equal(g.p("p2").shield, false);
   });
 
   it("send-somewhere, lose-turn and swap effects from others are blockable", () => {

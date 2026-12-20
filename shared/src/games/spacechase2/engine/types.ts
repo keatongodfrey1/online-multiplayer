@@ -102,8 +102,6 @@ export type Step =
       /** Steps of one multi-target effect share a batch: every shield holder is asked first. */
       batch?: number;
       shield?: ShieldAnswer;
-      /** Skip this step if the previous blockable step was blocked (Fighter Jet). */
-      skipIfBlocked?: boolean;
     })
   | (StepSource & { op: "teleport"; player: PlayerId; dest: number; batch?: number; shield?: ShieldAnswer })
   | (StepSource & { op: "lose_turns"; player: PlayerId; amount: number; batch?: number; shield?: ShieldAnswer })
@@ -191,7 +189,6 @@ export interface GameState {
   queue: Step[];
   nextBatch: number;
   /** Whether the most recent blockable step was blocked by a shield. */
-  lastBlocked: boolean;
   winner: PlayerId | null;
   winReason: WinReason | null;
 }

@@ -181,7 +181,6 @@ export function createGame(config: GameConfig, seed: number): GameState {
     awaiting: null,
     queue: [],
     nextBatch: 1,
-    lastBlocked: false,
     winner: null,
     winReason: null,
   };
@@ -527,7 +526,6 @@ function block(s: GameState, step: BlockableStep, ev: Ev): void {
   if (step.card !== undefined) e.card = step.card;
   if (step.ability !== undefined) e.ability = step.ability;
   ev.push(e);
-  s.lastBlocked = true;
   useKeptCard(s, victim, SC2_CARD_ID.SHIELD_GENERATOR, ev);
 }
 
@@ -542,14 +540,7 @@ type SC2AbilityLike = NonNullable<PlayerState["ability"]>;
 function execStep(s: GameState, step: Step, ev: Ev): void {
   switch (step.op) {
     case "move": {
-      if (step.skipIfBlocked && s.lastBlocked) {
-        const e: GameEvent = { type: "NO_EFFECT", player: step.player, reason: "the attack was blocked" };
-        if (step.card !== undefined) e.card = step.card;
-        ev.push(e);
-        return;
-      }
       if (step.shield === "block") return block(s, step, ev);
-      s.lastBlocked = false;
       const p = findPlayer(s, step.player);
       if (!p || p.gone) return;
       let delta = step.delta;
@@ -570,7 +561,6 @@ function execStep(s: GameState, step: Step, ev: Ev): void {
     }
     case "teleport": {
       if (step.shield === "block") return block(s, step, ev);
-      s.lastBlocked = false;
       const p = findPlayer(s, step.player);
       if (!p || p.gone) return;
       const from = p.position;
@@ -589,7 +579,6 @@ function execStep(s: GameState, step: Step, ev: Ev): void {
     }
     case "lose_turns": {
       if (step.shield === "block") return block(s, step, ev);
-      s.lastBlocked = false;
       const p = findPlayer(s, step.player);
       if (!p || p.gone) return;
       const before = p.lostTurns;
@@ -602,7 +591,6 @@ function execStep(s: GameState, step: Step, ev: Ev): void {
     }
     case "swap": {
       if (step.shield === "block") return block(s, step, ev);
-      s.lastBlocked = false;
       const a = findPlayer(s, step.player);
       const b = findPlayer(s, step.target);
       if (!a || !b || a.gone || b.gone) return;
@@ -913,9 +901,9 @@ function resolveChosenPlayer(s: GameState, id: PlayerId, card: number, target: P
       break;
     }
     case "fighter_jet":
-      // Ruling (old rulings matrix): if the target blocks, the whole attack is off (no +3 for you).
+      // Owner ruling: a Shield block only protects the target; the attacker still goes forward 3.
       q.push({ op: "move", player: target, delta: -3, reason: "card", by: id, card, suit: target === id });
-      q.push({ op: "move", player: id, delta: 3, reason: "card", by: id, card, suit: true, skipIfBlocked: true });
+      q.push({ op: "move", player: id, delta: 3, reason: "card", by: id, card, suit: true });
       break;
     case "ion_space_bomb":
       q.push({ op: "lose_turns", player: target, amount: 1, by: id, card });
