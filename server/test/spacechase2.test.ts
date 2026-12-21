@@ -461,10 +461,13 @@ describe("space chase 2 room", () => {
     const { room, clients } = await startedGame(1, 9, async (r, cs) => {
       cs[0]!.send(LobbyMsg.ADD_BOT, {});
       await until(() => r.state.players.size === 2);
+      // Real on-screen timing from the very first decision (set before the start,
+      // or the bot's first roll is already scheduled on the test's zero timing).
+      r.animationScale = 1;
+      r.botDelayOverrideMs = 1000; // long enough that the human's roll-off always lands first
+      r.state.config.gameSpeed = "turbo";
+      r.state.config.choiceTimerSeconds = 30;
     });
-    room.animationScale = 1; // real on-screen timing
-    room.engine.settings.gameSpeed = "turbo";
-    room.engine.settings.choiceTimerSeconds = 30;
     room.engine.forcedDice.push(6, 6, 2, 1);
     clients[0]!.send(SC2Msg.ACTION, { type: "ROLLOFF" });
     // The bot rolls after the human's roll-off dice have been shown, not straight away.
