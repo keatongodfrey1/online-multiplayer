@@ -422,6 +422,23 @@ re-derive them.
   `appendEvents`, and remember the client diff is reconnection-safe only because
   `lastSeq` is primed on mount — verify a mid-game refresh neither replays nor storms.
 
+#### Added after Space Chase (v2) phase 2
+- **Simultaneous choices need a countdown per player:** when several players act at
+  once (a roll-off, a secret vote, everyone drafting), keep a deadline for each player
+  and restart it only when that player acts; one shared timer that restarts whenever
+  anyone acts hands the slowest player a fresh full clock again and again, and can
+  leave a computer player waiting behind a human. Copy from
+  `server/src/games/spacechase2/SpaceChase2Room.ts:410` (`scheduleAuto` + `dueAt`).
+  (Space Chase roll-off, PR #52)
+- **A private message arrives before the state update that goes with it:** the room
+  sends the private message (`client.send`) straight away, but the matching state
+  change only reaches clients on the next patch. So a view must not throw away private
+  data because the synced state hasn't caught up yet; clear it on a later, definite
+  signal (the event that ends the choice). Copy from
+  `client/src/games/spacechase2/SpaceChase2View.ts:176` (the Satellite peek is cleared
+  on `SATELLITE_REORDERED`, not when the prompt kind differs). (Caught before testing
+  in PR #52: the first version dropped the peek the moment it arrived.)
+
 ---
 
 <a id="6-copy-from-reference-table"></a>
