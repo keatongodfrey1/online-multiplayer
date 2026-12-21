@@ -2843,107 +2843,6 @@ button.spl-gem.selected {
     align-items: start;
   }
 }
-.sc2-banner {
-  min-height: 52px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  font-size: 1.05rem;
-}
-.sc2-banner.live {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, var(--card));
-  font-weight: 600;
-}
-.sc2-dice {
-  font-size: 2rem;
-  line-height: 1;
-  letter-spacing: 2px;
-}
-.sc2-board-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.sc2-board {
-  display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: 2px;
-  width: min(100%, 78vh);
-  margin: 0 auto;
-}
-.sc2-cell {
-  position: relative;
-  aspect-ratio: 1;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 2px;
-  overflow: hidden;
-  font-size: 0.62rem;
-}
-.sc2-cell.tube {
-  border-color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 14%, var(--card));
-}
-.sc2-cell.hole {
-  border-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 14%, var(--card));
-}
-.sc2-cell.finish {
-  border-color: var(--warn);
-  background: color-mix(in srgb, var(--warn) 18%, var(--card));
-}
-.sc2-num {
-  color: var(--muted);
-}
-.sc2-mark {
-  position: absolute;
-  right: 2px;
-  top: 1px;
-  font-size: 0.58rem;
-}
-.sc2-tokens {
-  position: absolute;
-  left: 2px;
-  right: 2px;
-  bottom: 2px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1px;
-}
-.sc2-token {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.35rem;
-  height: 1.35rem;
-  border-radius: 50%;
-  border: 2px solid;
-  color: var(--bg);
-  font-weight: 800;
-  font-size: 0.7rem;
-}
-.sc2-token.me {
-  outline: 2px solid var(--text);
-}
-.sc2-token.turn {
-  box-shadow: 0 0 0 3px var(--warn);
-}
-.sc2-start {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.sc2-legend {
-  font-size: 0.8rem;
-  text-align: center;
-}
 .sc2-topbar {
   display: flex;
   align-items: center;
@@ -3022,11 +2921,6 @@ button.spl-gem.selected {
 .sc2-peek-name {
   flex: 1;
 }
-.sc2-lastroll {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 .sc2-ships {
   list-style: none;
   padding: 0;
@@ -3086,11 +2980,6 @@ button.spl-gem.selected {
   border: 3px solid;
   flex: none;
 }
-.sc2-swatch.big {
-  width: 24px;
-  height: 24px;
-  vertical-align: middle;
-}
 .sc2-deck {
   display: flex;
   flex-direction: column;
@@ -3122,22 +3011,6 @@ button.spl-gem.selected {
   padding: 18px;
   text-align: center;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
-}
-.sc2-cardpanel-who {
-  color: var(--muted);
-}
-.sc2-cardpanel-name {
-  font-size: 1.6rem;
-  font-weight: 800;
-  margin: 6px 0;
-  color: var(--warn);
-}
-.sc2-cardpanel-text {
-  font-size: 1.1rem;
-  margin-bottom: 12px;
-}
-.sc2-result-trophy {
-  font-size: 3rem;
 }
 .sc2-result-name {
   font-size: 1.8rem;
@@ -3226,4 +3099,420 @@ button.spl-gem.selected {
 }
 .sc2-summary {
   margin: 4px 0;
+}
+
+/* ---- Space Chase (v2) phase 3: stage, track, animations ---- */
+.sc2-stage {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid var(--line);
+  background: #10101a;
+  height: min(64vh, 640px);
+}
+@media (min-width: 900px) and (min-height: 600px) and (orientation: landscape) {
+  .sc2-stage {
+    height: calc(100vh - 120px);
+  }
+}
+.sc2-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.sc2-banner {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 46px;
+  z-index: 3;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  border: 1px solid var(--line);
+  font-size: 1rem;
+  pointer-events: none;
+}
+.sc2-banner.live {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.sc2-padnum {
+  font: 800 18px system-ui, sans-serif;
+  fill: #f2f6fb;
+  paint-order: stroke;
+  stroke: #10101a;
+  stroke-width: 4px;
+}
+.sc2-gatelabel,
+.sc2-docklabel {
+  font: 800 26px system-ui, sans-serif;
+  fill: #f2f6fb;
+  letter-spacing: 3px;
+  paint-order: stroke;
+  stroke: #10101a;
+  stroke-width: 6px;
+}
+.sc2-tag text {
+  font: 700 13px system-ui, sans-serif;
+  fill: #f2f6fb;
+}
+.sc2-tag.me text {
+  fill: #4ce6ff;
+}
+.sc2-tube-flow {
+  animation: sc2-flow 0.9s linear infinite;
+}
+@keyframes sc2-flow {
+  to {
+    stroke-dashoffset: -40;
+  }
+}
+.sc2-vortex,
+.sc2-gate {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sc2-spin 3s linear infinite;
+}
+.sc2-gate {
+  animation-duration: 8s;
+}
+@keyframes sc2-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sc2-flame {
+  animation: sc2-flicker 0.18s steps(2) infinite;
+}
+@keyframes sc2-flicker {
+  50% {
+    transform: scaleY(0.75);
+  }
+}
+.sc2-fx-shield,
+.sc2-fx-emp,
+.sc2-fx-boom {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sc2-pop 1.3s ease-out forwards;
+}
+@keyframes sc2-pop {
+  0% {
+    opacity: 1;
+    transform: scale(0.4);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+.sc2-rail {
+  position: absolute;
+  top: 56px;
+  bottom: 14px;
+  right: 10px;
+  width: 26px;
+  z-index: 2;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  border: 1px solid var(--line);
+  pointer-events: none;
+}
+.sc2-rail-top,
+.sc2-rail-bot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 0.6rem;
+  color: var(--muted);
+}
+.sc2-rail-top {
+  top: 2px;
+}
+.sc2-rail-bot {
+  bottom: 2px;
+}
+.sc2-rail-dot {
+  position: absolute;
+  left: 4px;
+  width: 16px;
+  height: 16px;
+  margin-bottom: -8px;
+  border-radius: 50%;
+  border: 3px solid;
+  transition: bottom 0.25s linear;
+}
+.sc2-rail-dot.turn {
+  box-shadow: 0 0 0 2px var(--warn);
+}
+.sc2-dicetray {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  top: 26%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  border: 2px solid var(--accent);
+}
+.sc2-die {
+  display: inline-grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  width: 64px;
+  height: 64px;
+  padding: 9px;
+  border-radius: 10px;
+  background: #f2f6fb;
+  border: 3px solid #9aa8ba;
+  box-shadow: inset -4px -4px 0 #d6e0ec;
+}
+.sc2-die i {
+  border-radius: 50%;
+}
+.sc2-die i.on {
+  background: #10101a;
+}
+.sc2-dicetray.rolling .sc2-die {
+  animation: sc2-tumble 0.32s linear infinite;
+}
+@keyframes sc2-tumble {
+  25% {
+    transform: rotate(18deg) translateY(-6px);
+  }
+  75% {
+    transform: rotate(-14deg) translateY(4px);
+  }
+}
+.sc2-dicetotal {
+  font-size: 2.4rem;
+  font-weight: 800;
+  color: var(--warn);
+  min-width: 2ch;
+  text-align: center;
+}
+.sc2-die.small {
+  width: 30px;
+  height: 30px;
+  padding: 4px;
+  gap: 2px;
+  border-width: 2px;
+  box-shadow: none;
+}
+.sc2-lastroll {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sc2-crash {
+  position: absolute;
+  z-index: 7;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%);
+  font-size: clamp(2.6rem, 9vw, 5rem);
+  font-weight: 900;
+  letter-spacing: 4px;
+  color: #f5b71a;
+  -webkit-text-stroke: 3px #e63e31;
+  text-shadow: 6px 6px 0 #10101a;
+  animation: sc2-crashpop 0.5s ease-out;
+  pointer-events: none;
+}
+@keyframes sc2-crashpop {
+  from {
+    transform: translate(-50%, -50%) scale(0.3) rotate(-12deg);
+  }
+}
+.sc2-stage.shake {
+  animation: sc2-shake 0.4s linear 2;
+}
+@keyframes sc2-shake {
+  20% {
+    transform: translate(-8px, 4px);
+  }
+  40% {
+    transform: translate(7px, -5px);
+  }
+  60% {
+    transform: translate(-5px, -3px);
+  }
+  80% {
+    transform: translate(4px, 5px);
+  }
+}
+.sc2-rolloff {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  padding: 60px 14px 28px;
+  background: color-mix(in srgb, #10101a 86%, transparent);
+}
+.sc2-rolloff-title {
+  font-size: 1.8rem;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #4ce6ff;
+}
+.sc2-bays {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.sc2-baycell {
+  width: 120px;
+  padding: 10px 6px;
+  border-radius: 12px;
+  text-align: center;
+  background: var(--card);
+  border: 2px solid var(--line);
+}
+.sc2-baycell.first {
+  border-color: var(--warn);
+}
+.sc2-bayship {
+  width: 64px;
+  height: 64px;
+}
+.sc2-bayname {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sc2-baystatus {
+  font-size: 1.4rem;
+  min-height: 1.8rem;
+}
+.sc2-place {
+  color: var(--warn);
+}
+.sc2-bayrolls {
+  font-size: 0.75rem;
+}
+.sc2-rowship {
+  width: 38px;
+  height: 38px;
+  flex: none;
+}
+.sc2-ic.off {
+  opacity: 0.45;
+}
+.sc2-bay {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sc2-bay .sc2-bayship {
+  width: 84px;
+  height: 84px;
+  border-radius: 12px;
+  background: #10101a;
+  border: 2px solid var(--line);
+}
+/* card flip */
+.sc2-card3d {
+  width: min(320px, 86vw);
+  height: 400px;
+  perspective: 900px;
+}
+.sc2-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: sc2-flip 0.7s ease-out forwards;
+}
+@keyframes sc2-flip {
+  from {
+    transform: rotateY(180deg) scale(0.6);
+  }
+  to {
+    transform: rotateY(0deg) scale(1);
+  }
+}
+.sc2-card-back,
+.sc2-card-front {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border: 4px solid #4ce6ff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+  text-align: center;
+}
+.sc2-card-back {
+  transform: rotateY(180deg);
+  background: repeating-linear-gradient(45deg, #4b2671 0 14px, #10101a 14px 28px);
+  color: #4ce6ff;
+  font-size: 2rem;
+  font-weight: 900;
+  letter-spacing: 3px;
+}
+.sc2-card-front {
+  background: var(--card);
+  color: var(--text);
+}
+.sc2-card-who {
+  color: var(--muted);
+}
+.sc2-card-num {
+  font-size: 0.85rem;
+  color: #4ce6ff;
+  letter-spacing: 2px;
+}
+.sc2-card-name {
+  font-size: 1.8rem;
+  font-weight: 900;
+  color: var(--warn);
+}
+.sc2-card-text {
+  font-size: 1.15rem;
+}
+.sc2-result-title {
+  font-size: 2.2rem;
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #4ce6ff;
+}
+.sc2-winship {
+  width: 120px;
+  height: 120px;
+  animation: sc2-winbob 1.2s ease-in-out infinite;
+}
+@keyframes sc2-winbob {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc2-tube-flow,
+  .sc2-vortex,
+  .sc2-gate,
+  .sc2-flame,
+  .sc2-stage.shake,
+  .sc2-winship {
+    animation: none;
+  }
 }

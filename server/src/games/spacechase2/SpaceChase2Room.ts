@@ -27,6 +27,7 @@ import {
   SC2Ship,
   SC2State,
   SpaceChase2Engine as SC2,
+  sc2EventMs,
   type SC2AbilityId,
   type SC2ColorScheme,
   type SC2Settings,
@@ -44,8 +45,8 @@ type Action = SC2.Action;
 /** Cap on the synced event stream (enough for a reconnect catch-up). */
 const EVENTS_CAP = 40;
 const LOG_CAP = 80;
-/** How long a computer waits before acting, by game speed (lets the table watch). */
-const BOT_DELAY_MS: Record<string, number> = { normal: 1600, fast: 900, turbo: 350 };
+/** How long a computer "thinks" after the animations finish, by game speed. */
+const BOT_DELAY_MS: Record<string, number> = { normal: 900, fast: 500, turbo: 200 };
 
 export class SpaceChase2Room extends BaseGameRoom<SC2State> {
   state = new SC2State();
@@ -69,6 +70,8 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
   public dropGraceMs = 8000;
   /** How long the end-of-game winner beat holds before the standings screen. */
   public revealHoldMs = 12_000;
+  /** Scales the on-screen time the room waits for (tests set 0). */
+  public animationScale = 1;
 
   private seedOption?: number;
   private botRng: () => number = Math.random;
@@ -76,6 +79,8 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
   private resultTimer?: Delayed;
   /** When each player who must act gets played for (epoch ms). */
   private dueAt = new Map<string, number>();
+  /** Until when the clients are still animating what already happened (epoch ms). */
+  private busyUntil = 0;
   private eventSeq = 0;
   /** The Satellite peek last sent to each session (re-sent on reconnect). */
   private lastPeek = new Map<string, { card: number; peek: number[] }>();
@@ -194,6 +199,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     this.state.log.clear();
     this.eventSeq = 0;
     this.dueAt.clear();
+    this.busyUntil = 0;
     this.lastPeek.clear();
     this.resetResult();
     const players = this.lobbyPlayers();
@@ -342,12 +348,16 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     return this.state.ships[i]?.nickname || this.engine.players[i]?.nickname || "A player";
   }
 
+  /** Publish the events and push back `busyUntil` by the time they take to show. */
   private appendEvents(events: GameEvent[]): void {
+    let ms = 0;
     for (const e of events) {
       const row = describeEvent(e, (id) => this.shipName(id));
       if (!row) continue;
       this.pushEvent(row);
+      ms += sc2EventMs(row, this.engine.settings.gameSpeed);
     }
+    if (ms > 0) this.busyUntil = Math.max(Date.now(), this.busyUntil) + ms * this.animationScale;
   }
 
   private pushEvent(row: ReturnType<typeof describeEvent> & object): void {
@@ -413,14 +423,16 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     if (this.state.phase !== Phase.PLAYING || !this.engine || this.engine.phase === "over") return;
     const toAct = SC2.playersToAct(this.engine);
     const now = Date.now();
+    // Clocks start once the screens have finished showing what just happened.
+    const base = Math.max(now, this.busyUntil);
     for (const id of [...this.dueAt.keys()]) if (!toAct.includes(id)) this.dueAt.delete(id);
     for (const id of toAct) {
       // A fresh clock for each new decision; a player still mid-decision keeps theirs.
-      if (!this.dueAt.has(id) || id === actedBy) this.dueAt.set(id, now + this.delayFor(id));
+      if (!this.dueAt.has(id) || id === actedBy) this.dueAt.set(id, base + this.delayFor(id));
     }
-    // A computer always acts on its short delay, even inside a human's window.
+    // A computer acts a short "think" after the animations, even inside a human's window.
     for (const id of toAct) {
-      if (this.isComputer(id)) this.dueAt.set(id, Math.min(this.dueAt.get(id)!, now + this.botDelay()));
+      if (this.isComputer(id)) this.dueAt.set(id, base + this.botDelay());
     }
     let humanDeadline = Infinity;
     for (const id of toAct) {
@@ -572,7 +584,8 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     if (this.state.phase !== Phase.PLAYING || !this.engine) return;
     const id = this.idOfSession(player.sessionId);
     // A dropped player's pending choice is flown for them after a short grace.
-    if (id && this.dueAt.has(id)) this.dueAt.set(id, Math.min(this.dueAt.get(id)!, Date.now() + this.dropGraceMs));
+    const base = Math.max(Date.now(), this.busyUntil);
+    if (id && this.dueAt.has(id)) this.dueAt.set(id, Math.min(this.dueAt.get(id)!, base + this.dropGraceMs));
     this.syncFromEngine();
     this.scheduleAuto(null);
   }

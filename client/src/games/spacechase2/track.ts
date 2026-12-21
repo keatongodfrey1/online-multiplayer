@@ -1,0 +1,198 @@
+/**
+ * The race track's geometry: 100 pads laid out along a winding route that
+ * climbs up the screen (Start dock at the bottom, finish gate at the top), plus
+ * the curves boost tubes and black-hole trails follow. Pure math, no DOM: the
+ * board renderer and the ship animator both read from here, and it is unit
+ * tested (pads never overlap, the route always climbs).
+ *
+ * World units: the track is WORLD_W wide; y grows downward (SVG), so space 1
+ * sits near the bottom and space 100 near the top.
+ */
+
+export const WORLD_W = 1000;
+export const PAD_COUNT = 100;
+/** Pad size (square, world units). */
+export const PAD_SIZE = 56;
+
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+export interface Track {
+  /** World height. */
+  height: number;
+  /** pads[n] = centre of space n (1..100); pads[0] = the Start dock centre. */
+  pads: Pt[];
+  /** Direction of travel at each pad, radians (0 = pointing up the screen). */
+  heading: number[];
+  /** The route as an SVG path through every pad, Start dock first. */
+  routePath: string;
+}
+
+const TOP_MARGIN = 230;
+const BOTTOM_MARGIN = 300;
+/** Height the route climbs from space 1 to space 100. */
+const CLIMB = 5200;
+
+/** The winding centre line: x as a function of progress t in [0,1]. */
+function routeX(t: number): number {
+  return WORLD_W / 2 + 315 * Math.sin(2 * Math.PI * (t * 3.25 + 0.06)) + 55 * Math.sin(2 * Math.PI * (t * 7.1 + 0.3));
+}
+
+let cached: Track | null = null;
+
+/** Build (once) and return the track geometry. */
+export function getTrack(): Track {
+  if (cached) return cached;
+  const height = TOP_MARGIN + CLIMB + BOTTOM_MARGIN;
+  const yAt = (t: number) => height - BOTTOM_MARGIN - t * CLIMB;
+
+  // Sample the curve finely, then place pads at equal distances along it.
+  const N = 6000;
+  const pts: Pt[] = [];
+  const cum: number[] = [0];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    pts.push({ x: routeX(t), y: yAt(t) });
+    if (i > 0) cum.push(cum[i - 1]! + Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y));
+  }
+  const total = cum[N]!;
+  const pads: Pt[] = [];
+  let j = 0;
+  for (let k = 0; k < PAD_COUNT; k++) {
+    const target = (k / (PAD_COUNT - 1)) * total;
+    while (j < N && cum[j + 1]! < target) j++;
+    const seg = cum[j + 1]! - cum[j]! || 1;
+    const f = Math.min(1, Math.max(0, (target - cum[j]!) / seg));
+    const a = pts[j]!;
+    const b = pts[Math.min(N, j + 1)]!;
+    pads.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
+  }
+  const first = pads[0]!;
+  const dock: Pt = { x: Math.min(WORLD_W - 170, Math.max(170, first.x - 150)), y: first.y + 150 };
+  const all = [dock, ...pads];
+
+  const heading = all.map((p, i) => {
+    const next = all[Math.min(all.length - 1, i + 1)]!;
+    const prev = all[Math.max(0, i - 1)]!;
+    const dx = (i < all.length - 1 ? next.x - p.x : p.x - prev.x) || 0;
+    const dy = (i < all.length - 1 ? next.y - p.y : p.y - prev.y) || -1;
+    return Math.atan2(dx, -dy);
+  });
+
+  const routePath = all.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
+  cached = { height, pads: all, heading, routePath };
+  return cached;
+}
+
+/** A cubic Bezier from pad `a` to pad `b`, bowed out to one side so it doesn't lie on the route. */
+export interface Curve {
+  p0: Pt;
+  c1: Pt;
+  c2: Pt;
+  p1: Pt;
+}
+
+const curveCache = new Map<string, Curve>();
+
+/**
+ * Curve for a boost tube or a black-hole trail. It bows out to whichever side
+ * keeps it farthest from the other pads (tubes prefer one side, trails the
+ * other when both are equally clear), so links don't run over the route.
+ */
+export function linkCurve(from: number, to: number, kind: "tube" | "hole"): Curve {
+  const key = `${from}-${to}-${kind}`;
+  const hit = curveCache.get(key);
+  if (hit) return hit;
+  const t = getTrack();
+  const p0 = t.pads[from]!;
+  const p1 = t.pads[to]!;
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const base = Math.min(260, 70 + len * 0.22);
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  let best: Curve | null = null;
+  let bestScore = -Infinity;
+  const prefer = kind === "tube" ? 1 : -1;
+  for (const side of [prefer, -prefer]) {
+    // Even bows of several sizes, plus lopsided ones (bulging near one end).
+    const shapes: [number, number][] = [
+      [base, base],
+      [base * 1.6, base * 1.6],
+      [base * 0.5, base * 0.5],
+      [base * 2.2, base * 2.2],
+      [base * 0.25, base * 0.25],
+      [base * 2, base * 0.4],
+      [base * 0.4, base * 2],
+    ];
+    for (const [b1, b2] of shapes) {
+      const bow = b1 === b2 ? b1 : -1;
+      const c: Curve = {
+        p0,
+        c1: { x: clampX(p0.x + dx * 0.25 + side * nx * b1), y: p0.y + dy * 0.25 + side * ny * b1 },
+        c2: { x: clampX(p0.x + dx * 0.75 + side * nx * b2), y: p0.y + dy * 0.75 + side * ny * b2 },
+        p1,
+      };
+      // Clearance: the closest any point of the curve comes to a pad it doesn't start or end on.
+      let clear = Infinity;
+      for (let u = 0.08; u <= 0.92; u += 0.04) {
+        const q = curvePoint(c, u);
+        for (let n = 1; n < t.pads.length; n++) {
+          if (Math.abs(n - lo) <= 1 || Math.abs(n - hi) <= 1) continue;
+          clear = Math.min(clear, Math.hypot(q.x - t.pads[n]!.x, q.y - t.pads[n]!.y));
+        }
+      }
+      // Small nudge toward the preferred side and a normal bow, so ties look consistent.
+      const score = Math.min(clear, 140) + (side === prefer ? 4 : 0) + (bow === base ? 2 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+  }
+  curveCache.set(key, best!);
+  return best!;
+}
+
+function clampX(x: number): number {
+  return Math.min(WORLD_W - 30, Math.max(30, x));
+}
+
+export function curvePath(c: Curve): string {
+  const f = (p: Pt) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+  return `M${f(c.p0)} C${f(c.c1)} ${f(c.c2)} ${f(c.p1)}`;
+}
+
+/** Point on a cubic Bezier at u in [0,1]. */
+export function curvePoint(c: Curve, u: number): Pt {
+  const v = 1 - u;
+  const a = v * v * v;
+  const b = 3 * v * v * u;
+  const d = 3 * v * u * u;
+  const e = u * u * u;
+  return { x: a * c.p0.x + b * c.c1.x + d * c.c2.x + e * c.p1.x, y: a * c.p0.y + b * c.c1.y + d * c.c2.y + e * c.p1.y };
+}
+
+/** Heading (radians, 0 = up) of a Bezier at u. */
+export function curveHeading(c: Curve, u: number): number {
+  const p = curvePoint(c, Math.max(0, u - 0.01));
+  const q = curvePoint(c, Math.min(1, u + 0.01));
+  return Math.atan2(q.x - p.x, -(q.y - p.y));
+}
+
+/**
+ * Where a ship rests on space n, nudged apart when several share it (the
+ * Start dock and the finish can hold more than one ship).
+ */
+export function restPoint(space: number, slot: number, count: number): Pt {
+  const t = getTrack();
+  const p = t.pads[Math.max(0, Math.min(PAD_COUNT, space))]!;
+  if (count <= 1) return p;
+  const spread = space === 0 ? 62 : 34;
+  return { x: p.x + (slot - (count - 1) / 2) * spread, y: p.y + (space === 0 ? 0 : (slot % 2) * 8) };
+}

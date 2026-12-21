@@ -1,140 +1,204 @@
 /**
- * Space Chase (v2) in-game view + lobby hangar/settings + game-over summary.
+ * Space Chase (v2) in-game view.
  *
- * Phase 2 view: every rule, prompt and moment works and is shown, on a
- * placeholder board (a numbered 10 x 10 track). Phase 3 swaps in the pixel-art
- * board, ships and screens; the data flow here stays the same.
+ * The board is a winding route of 100 pads climbing up through space, built
+ * once per game (track.ts + boardSvg.ts). Ships fly along it space by space,
+ * shoot up boost tubes and get sucked into black holes. A camera follows the
+ * action.
  *
- * Renders from room.state only and sends SC2Msg.ACTION for every decision.
- * Show, don't hide: each public event is read out in a banner (queued, paced by
- * the game speed); a drawn card opens a card panel (the drawer taps OK,
- * everyone else's closes on its own); the winner gets a held reveal before the
- * standings. The Satellite peek arrives privately (SC2Msg.PEEK) and is shown
- * only to the drawer.
+ * Show, don't hide, in order: every public event goes into a queue and plays
+ * one at a time (dice tumble, moves, card flips, CRASH!, banners), each taking
+ * the time in the shared pacing table (pacing.ts), which the room also waits
+ * for before a computer acts or a countdown starts. Ships are drawn from the
+ * animation's positions, not the raw synced ones, so the board never runs
+ * ahead of what players have seen; when the queue is empty the two are
+ * reconciled. Your own choices appear only once the queue has finished.
+ *
+ * Renders from room.state, sends SC2Msg.ACTION. The Satellite peek arrives
+ * privately (SC2Msg.PEEK) and is shown only to the drawer.
  */
 import type { Room } from "@colyseus/sdk";
 import {
   type BaseState,
-  EndReason,
   LobbyMsg,
-  SC2_ABILITIES,
   SC2_ABILITY_INFO,
   SC2_CARD_INFO,
   SC2_CARD_KEY_BY_ID,
-  SC2_COLOR_INFO,
-  SC2_COLOR_SCHEMES,
-  SC2_SETTINGS,
-  SC2_SHIP_DESIGNS,
   SC2_SHIP_INFO,
   SC2_WARP_SWAP_RANGE,
   type SC2AbilityId,
-  type SC2ColorScheme,
   type SC2Event,
   SC2Msg,
   type SC2PeekPayload,
-  type SC2Player,
   type SC2Ship,
   type SC2ShipDesign,
   type SC2State,
+  sc2EventMs,
 } from "@backbone/shared";
-import type { GameView, GameViewContext, LobbySettingsContext } from "../../framework/GameView.js";
+import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import { infoButton, wireInfoButtons } from "../../framework/infoPopover.js";
-import { hookSaveData, renderSaveSlots } from "../../framework/saveSlots.js";
+import { hookSaveData } from "../../framework/saveSlots.js";
 import { flashToast, isMuted, setMuted, turnChime } from "../../framework/turnAlert.js";
+import { boardSvg, shipSvg } from "./boardSvg.js";
+import { colorOf, SAVES_KEY, spaceLabel } from "./lobby.js";
+import { installAudioUnlock, isMusicOn, isSfxOn, play, setMusicOn, setSfxOn, wantMusic } from "./sfx.js";
+import { type Curve, curveHeading, curvePoint, getTrack, linkCurve, type Pt, restPoint, WORLD_W } from "./track.js";
 
-const SAVES_KEY = "spacechase2-saves";
+export { renderSpaceChase2GameSummary, renderSpaceChase2LobbySettings } from "./lobby.js";
+
 const saveTurnLabel = (blob: any) => Math.max(1, Number(blob?.engine?.round) || 1);
-
-/** How long each banner line stays up, by game speed. */
-const BANNER_MS: Record<string, number> = { normal: 2400, fast: 1500, turbo: 800 };
-const BANNER_QUEUE_CAP = 6;
-/** Watchers' card panel closes on its own after this; the drawer taps OK. */
-const CARD_AUTO_CLOSE_MS = 2600;
+/** More than this many new events at once (a reconnect, a sleeping tab): jump to now. */
+const BURST_SNAP = 14;
+/** The drawer's card waits for OK, up to this long. */
 const CARD_SAFETY_MS = 12_000;
-const DIE = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
 
 function cardInfo(id: number) {
   const key = SC2_CARD_KEY_BY_ID[id];
   return key ? SC2_CARD_INFO[key] : undefined;
 }
-function colorOf(scheme: string) {
-  return SC2_COLOR_INFO[scheme as SC2ColorScheme] ?? SC2_COLOR_INFO.cobalt_dart;
-}
-function spaceLabel(n: number): string {
-  return n <= 0 ? "Start" : n >= 100 ? "Finish" : `Space ${n}`;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)));
+const easeInOut = (u: number) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+
+/** Where a ship sprite is drawn right now. */
+interface Sprite {
+  x: number;
+  y: number;
+  angle: number;
+  scale: number;
+  opacity: number;
+  el: SVGGElement;
+  rot: SVGGElement;
 }
 
 export class SpaceChase2View implements GameView {
   private root!: HTMLElement;
   private room!: Room<any, BaseState>;
   private me = "";
-  private gameEl!: HTMLElement;
+  private sideEl!: HTMLElement;
+  private stageEl!: HTMLElement;
+  private svg!: SVGSVGElement;
+  private shipLayer!: SVGGElement;
+  private fxLayer!: SVGGElement;
   private cardHost!: HTMLElement;
   private resultHost!: HTMLElement;
   private unbinds: (() => void)[] = [];
   private tick?: ReturnType<typeof setInterval>;
+  private raf = 0;
+  private destroyed = false;
+
   private lastSeq = 0;
+  private queue: SC2Event[] = [];
+  private running = false;
+  /** The event playing right now. */
+  private current: SC2Event | null = null;
+  /** Bumped to abandon an in-flight animation (snap to now). */
+  private epoch = 0;
+  /** Space each ship is shown on (the animation's truth, not the synced one). */
+  private shown = new Map<string, number>();
+  private sprites = new Map<string, Sprite>();
+  /** Ship the camera follows while something is moving. */
+  private focusId = "";
+  private camY = -1;
+  private boardBuilt = false;
+  private showOrder = false;
+
   private wasMyMove = false;
   private peek: SC2PeekPayload | null = null;
-  /** The drawer's working order for the Satellite (indexes into peek.peek). */
   private peekOrder: number[] = [];
-  /** Space Kraken "spread": the ships picked so far. */
   private picked = new Set<string>();
-  private bannerQueue: { text: string; dice: number[] }[] = [];
-  private bannerTimer?: ReturnType<typeof setTimeout>;
-  private bannerNow: { text: string; dice: number[] } | null = null;
-  private cardTimer?: ReturnType<typeof setTimeout>;
+  private banner = "";
+  private bannerLive = false;
   private lastDice: { who: string; dice: number[]; total: number } | null = null;
+  private cardOk: (() => void) | null = null;
 
   private get state(): SC2State {
     return this.room.state as unknown as SC2State;
   }
 
+  // ---- lifecycle -----------------------------------------------------------
+
   mount(root: HTMLElement, room: Room<any, BaseState>, ctx: GameViewContext): void {
     this.root = root;
     this.room = room;
     this.me = ctx.mySessionId;
-    root.innerHTML = `<div class="sc2"></div><div class="sc2-card-host"></div><div class="sc2-result-host"></div>`;
-    this.gameEl = root.querySelector<HTMLElement>(".sc2")!;
+    root.innerHTML = `<div class="sc2">
+        <div class="sc2-main">
+          <div class="sc2-stage">
+            <div class="sc2-banner" aria-live="polite"></div>
+            <svg class="sc2-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Race track"><g class="sc2-world"></g><g class="sc2-ships"></g><g class="sc2-fx"></g></svg>
+            <div class="sc2-rail" aria-hidden="true"></div>
+            <div class="sc2-dicetray" hidden></div>
+            <div class="sc2-crash" hidden>CRASH!</div>
+            <div class="sc2-rolloff" hidden></div>
+          </div>
+        </div>
+        <div class="sc2-side"></div>
+      </div><div class="sc2-card-host"></div><div class="sc2-result-host"></div>`;
+    this.stageEl = root.querySelector<HTMLElement>(".sc2-stage")!;
+    this.sideEl = root.querySelector<HTMLElement>(".sc2-side")!;
+    this.svg = root.querySelector<SVGSVGElement>(".sc2-svg")!;
+    this.shipLayer = root.querySelector<SVGGElement>(".sc2-ships")!;
+    this.fxLayer = root.querySelector<SVGGElement>(".sc2-fx")!;
     this.cardHost = root.querySelector<HTMLElement>(".sc2-card-host")!;
     this.resultHost = root.querySelector<HTMLElement>(".sc2-result-host")!;
-    // Prime on the newest event so a refresh/remount never replays history.
+    for (const el of [this.sideEl, this.cardHost, this.resultHost, this.stageEl]) el.addEventListener("click", this.onClick);
+
+    // Prime on the newest event so a refresh never replays history; show ships where they are.
     this.lastSeq = this.maxSeq();
-    this.gameEl.addEventListener("click", this.onClick);
-    this.cardHost.addEventListener("click", this.onClick);
-    this.resultHost.addEventListener("click", this.onClick);
+    this.snapToState();
+
     this.room.onStateChange(this.onState);
     this.unbinds.push(
       this.room.onMessage(SC2Msg.PEEK, (p: SC2PeekPayload) => {
         this.peek = p;
         this.peekOrder = p.peek.map((_, i) => i);
-        this.render();
+        this.renderSide();
       }),
     );
     hookSaveData(room, SAVES_KEY, saveTurnLabel, () => flashToast(this.root, "Game saved ✓"));
+    document.addEventListener("visibilitychange", this.onVisibility);
+    installAudioUnlock();
+    wantMusic(true);
     this.tick = setInterval(() => this.updateCountdown(), 500);
-    this.render();
+    this.raf = requestAnimationFrame(this.frame);
+    this.renderAll();
   }
 
   unmount(): void {
+    this.destroyed = true;
+    this.epoch++;
     this.room?.onStateChange.remove(this.onState);
     for (const u of this.unbinds) u();
     this.unbinds = [];
     if (this.tick) clearInterval(this.tick);
-    if (this.bannerTimer) clearTimeout(this.bannerTimer);
-    if (this.cardTimer) clearTimeout(this.cardTimer);
-    this.gameEl?.removeEventListener("click", this.onClick);
-    this.cardHost?.removeEventListener("click", this.onClick);
-    this.resultHost?.removeEventListener("click", this.onClick);
+    cancelAnimationFrame(this.raf);
+    document.removeEventListener("visibilitychange", this.onVisibility);
+    wantMusic(false);
+    for (const el of [this.sideEl, this.cardHost, this.resultHost, this.stageEl]) el?.removeEventListener("click", this.onClick);
   }
 
   private onState = (): void => {
-    this.consumeEvents();
-    this.render();
+    this.ensureBoard();
+    this.syncShipSprites();
+    const fresh = [...(this.state.events ?? [])].filter((e) => e.seq > this.lastSeq);
+    if (fresh.length) {
+      this.lastSeq = fresh[fresh.length - 1]!.seq;
+      if (fresh.length + this.queue.length > BURST_SNAP || document.hidden) this.snapToState();
+      else {
+        this.queue.push(...fresh);
+        void this.runQueue();
+      }
+    }
+    this.renderAll();
   };
 
-  // ---- identity helpers ----
+  private onVisibility = (): void => {
+    // Coming back to a tab that slept through the game: don't replay it, show now.
+    if (!document.hidden && this.queue.length > 2) this.snapToState();
+  };
+
+  // ---- identity helpers ----------------------------------------------------
 
   private ships(): SC2Ship[] {
     return [...(this.state.ships ?? [])];
@@ -156,71 +220,464 @@ export class SpaceChase2View implements GameView {
   private speed(): string {
     return this.state.config?.gameSpeed || "normal";
   }
-
-  // ---- events -> banner + card panel ----
-
-  private consumeEvents(): void {
-    const fresh = [...(this.state.events ?? [])].filter((e) => e.seq > this.lastSeq);
-    if (fresh.length === 0) return;
-    this.lastSeq = fresh[fresh.length - 1]!.seq;
-    // Burst after a reconnect: don't replay a storm, just show where things stand.
-    const show = fresh.length > 12 ? fresh.slice(-1) : fresh;
-    for (const e of show) this.onEvent(e);
+  private busy(): boolean {
+    return this.running || this.queue.length > 0;
   }
 
-  private onEvent(e: SC2Event): void {
-    if (e.type === "DICE" || e.type === "ROLLOFF_ROLL") {
-      this.lastDice = { who: e.player, dice: [...e.dice], total: e.amount };
+  // ---- board + sprites -----------------------------------------------------
+
+  private ensureBoard(): void {
+    if (this.boardBuilt || !this.state.tubes?.length) return;
+    const world = this.svg.querySelector<SVGGElement>(".sc2-world")!;
+    world.innerHTML = boardSvg(
+      [...this.state.tubes].map((l) => ({ from: l.from, to: l.to })),
+      [...this.state.holes].map((l) => ({ from: l.from, to: l.to })),
+    );
+    this.boardBuilt = true;
+  }
+
+  /** Create a sprite for each ship (once) and keep its art in its colors. */
+  private syncShipSprites(): void {
+    for (const s of this.ships()) {
+      let sp = this.sprites.get(s.id);
+      const key = `${s.shipDesign}|${s.colorScheme}|${s.nickname}|${s.sessionId === this.me}`;
+      if (!sp) {
+        const el = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        el.setAttribute("class", "sc2-ship");
+        const p = restPoint(0, 0, 1);
+        sp = { x: p.x, y: p.y, angle: 0, scale: 1, opacity: 1, el, rot: el };
+        this.sprites.set(s.id, sp);
+        this.shipLayer.appendChild(el);
+      }
+      if (sp.el.dataset.key !== key) {
+        sp.el.dataset.key = key;
+        const c = colorOf(s.colorScheme);
+        const me = s.sessionId === this.me;
+        sp.el.innerHTML = `<g class="sc2-rot">${shipSvg(s.shipDesign, s.colorScheme)}</g>
+          <g class="sc2-tag${me ? " me" : ""}"><rect x="-44" y="34" width="88" height="22" fill="#10101A" stroke="${c.primary}" stroke-width="3"/><text y="50" text-anchor="middle">${escapeHtml(s.nickname.slice(0, 10))}</text></g>`;
+        sp.rot = sp.el.querySelector<SVGGElement>(".sc2-rot")!;
+      }
     }
-    if (e.type === "CARD_DRAWN") this.showCard(e);
-    if (e.type === "SATELLITE_REORDERED" && e.player === this.myShip()?.id) this.peek = null;
-    // Turn starts are implied by the status line; everything else gets a banner.
-    if (e.type === "TURN_START" && e.detail === "normal") return;
-    this.bannerQueue.push({ text: e.text, dice: e.type === "DICE" || e.type === "ROLLOFF_ROLL" ? [...e.dice] : [] });
-    while (this.bannerQueue.length > BANNER_QUEUE_CAP) this.bannerQueue.shift();
-    if (!this.bannerNow) this.nextBanner();
   }
 
-  private nextBanner(): void {
-    this.bannerNow = this.bannerQueue.shift() ?? null;
+  /** Put every ship where the synced state says, with no animation. */
+  private snapToState(): void {
+    this.epoch++;
+    this.queue = [];
+    this.running = false;
+    this.focusId = "";
+    this.showOrder = false;
+    this.hideDice();
+    this.closeCard();
+    this.ensureBoard();
+    this.syncShipSprites();
+    for (const s of this.ships()) this.shown.set(s.id, s.position);
+    this.placeAtRest();
+    this.banner = "";
+    this.bannerLive = false;
+  }
+
+  /** Move every idle sprite onto its shown space (spread out when ships share one). */
+  private placeAtRest(except?: Set<string>): void {
+    const t = getTrack();
+    const bySpace = new Map<number, string[]>();
+    for (const [id, pos] of this.shown) {
+      const list = bySpace.get(pos) ?? [];
+      list.push(id);
+      bySpace.set(pos, list);
+    }
+    for (const [pos, ids] of bySpace) {
+      ids.sort();
+      ids.forEach((id, i) => {
+        if (except?.has(id)) return;
+        const sp = this.sprites.get(id);
+        if (!sp) return;
+        const p = restPoint(pos, i, ids.length);
+        sp.x = p.x;
+        sp.y = p.y;
+        sp.angle = t.heading[Math.max(0, Math.min(100, pos))]!;
+        sp.scale = 1;
+        sp.opacity = 1;
+      });
+    }
+  }
+
+  /** Every animation frame: draw sprites, move the camera, update the progress rail. */
+  private frame = (): void => {
+    if (this.destroyed) return;
+    for (const sp of this.sprites.values()) {
+      sp.el.setAttribute("transform", `translate(${sp.x.toFixed(1)} ${sp.y.toFixed(1)}) scale(${sp.scale.toFixed(3)})`);
+      sp.el.setAttribute("opacity", sp.opacity.toFixed(2));
+      sp.rot.setAttribute("transform", `rotate(${((sp.angle * 180) / Math.PI).toFixed(1)})`);
+    }
+    this.moveCamera();
+    this.paintRail();
+    this.raf = requestAnimationFrame(this.frame);
+  };
+
+  private moveCamera(): void {
+    const rect = this.svg.getBoundingClientRect();
+    if (rect.width < 10) return;
+    const t = getTrack();
+    const viewH = (WORLD_W * rect.height) / rect.width;
+    const focus =
+      this.sprites.get(this.focusId) ??
+      this.sprites.get(this.state.currentPlayer) ??
+      this.sprites.get(this.myShip()?.id ?? "") ??
+      [...this.sprites.values()][0];
+    const fy = focus ? focus.y : t.height;
+    const target = Math.min(t.height - viewH, Math.max(0, fy - viewH * 0.55));
+    this.camY = this.camY < 0 ? target : this.camY + (target - this.camY) * 0.08;
+    this.svg.setAttribute("viewBox", `0 ${this.camY.toFixed(1)} ${WORLD_W} ${viewH.toFixed(1)}`);
+  }
+
+  private paintRail(): void {
+    const rail = this.stageEl.querySelector<HTMLElement>(".sc2-rail");
+    if (!rail) return;
+    if (!rail.dataset.built) {
+      rail.dataset.built = "1";
+      rail.innerHTML = `<span class="sc2-rail-top">100</span><span class="sc2-rail-bot">0</span>`;
+    }
+    for (const s of this.ships()) {
+      let dot = rail.querySelector<HTMLElement>(`[data-ship="${s.id}"]`);
+      if (!dot) {
+        dot = document.createElement("span");
+        dot.className = "sc2-rail-dot";
+        dot.dataset.ship = s.id;
+        rail.appendChild(dot);
+      }
+      const c = colorOf(s.colorScheme);
+      dot.style.background = c.primary;
+      dot.style.borderColor = c.sub;
+      dot.style.bottom = `${((this.shown.get(s.id) ?? s.position) / 100) * 100}%`;
+      dot.classList.toggle("turn", s.id === this.state.currentPlayer);
+    }
+  }
+
+  // ---- the animation queue -------------------------------------------------
+
+  private async runQueue(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    const epoch = this.epoch;
+    this.renderSide();
+    while (this.queue.length && epoch === this.epoch && !this.destroyed) {
+      const e = this.queue.shift()!;
+      this.current = e;
+      try {
+        await this.playEvent(e, epoch);
+      } catch {
+        /* never let one animation stall the queue */
+      }
+      this.current = null;
+    }
+    if (epoch !== this.epoch || this.destroyed) return;
+    this.running = false;
+    this.focusId = "";
+    // Reconcile: anything the events didn't explain (or a missed event) snaps to the truth.
+    for (const s of this.ships()) this.shown.set(s.id, s.position);
+    this.placeAtRest();
+    this.bannerLive = false;
+    this.renderAll();
+  }
+
+  private async playEvent(e: SC2Event, epoch: number): Promise<void> {
+    const budget = sc2EventMs(e, this.speed());
+    const stale = () => epoch !== this.epoch || this.destroyed;
+    if (!(e.type === "TURN_START" && e.detail === "normal")) this.setBanner(e.text);
+    switch (e.type) {
+      case "DICE":
+      case "ROLLOFF_ROLL":
+        if (e.type === "DICE") this.focusId = e.player;
+        play("dice");
+        await this.rollDice([...e.dice], budget, stale);
+        // Only now (dice landed) does the side panel name the result.
+        this.lastDice = { who: e.player, dice: [...e.dice], total: e.amount };
+        break;
+      case "MOVE":
+        await this.animateMove(e, budget, stale);
+        break;
+      case "BUMP":
+        await this.animateBump(e.player, budget, stale);
+        break;
+      case "SWAP":
+        await this.animateSwap(e.player, e.target, e.from, e.to, budget, stale);
+        break;
+      case "CARD_DRAWN":
+        await this.showCard(e, budget);
+        break;
+      case "TURN_ORDER":
+        this.showOrder = true;
+        this.renderRolloff();
+        play("good");
+        await sleep(budget);
+        this.showOrder = false;
+        break;
+      case "BLOCK":
+        play("shield");
+        this.flashFx(e.player, "shield");
+        await sleep(budget);
+        break;
+      case "LOSE_TURNS":
+      case "TURN_SKIPPED":
+        play("bad");
+        await sleep(budget);
+        break;
+      case "EXTRA_TURNS":
+      case "DOUBLES":
+        play("good");
+        await sleep(budget);
+        break;
+      case "ABILITY":
+        play(e.detail === "emp_blast" ? "zap" : e.detail === "warp_swap" ? "warp" : "zap");
+        if (e.detail === "emp_blast") this.flashFx(e.player, "emp");
+        await sleep(budget);
+        break;
+      case "GAME_OVER":
+        play("win");
+        await sleep(budget);
+        break;
+      default:
+        await sleep(budget);
+    }
+    this.renderAll();
+  }
+
+  private setBanner(text: string): void {
+    this.banner = text;
+    this.bannerLive = true;
     this.paintBanner();
-    if (!this.bannerNow) return;
-    this.bannerTimer = setTimeout(() => this.nextBanner(), BANNER_MS[this.speed()] ?? BANNER_MS.normal);
   }
 
-  private paintBanner(): void {
-    const el = this.gameEl.querySelector<HTMLElement>(".sc2-banner");
-    if (!el) return;
-    const b = this.bannerNow;
-    el.innerHTML = b
-      ? `${b.dice.length ? `<span class="sc2-dice">${b.dice.map((d) => DIE[d] ?? d).join(" ")}</span>` : ""}<span>${escapeHtml(b.text)}</span>`
-      : `<span class="muted">${escapeHtml(this.statusLine())}</span>`;
-    el.classList.toggle("live", !!b);
+  /** Run fn(u) for u from 0 to 1 over ms (stops early on a snap). */
+  private tween(ms: number, stale: () => boolean, fn: (u: number) => void): Promise<void> {
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      const step = () => {
+        if (stale()) return resolve();
+        const u = Math.min(1, (performance.now() - t0) / Math.max(1, ms));
+        fn(u);
+        if (u >= 1) resolve();
+        else requestAnimationFrame(step);
+      };
+      step();
+    });
   }
 
-  private showCard(e: SC2Event): void {
+  private async animateMove(e: SC2Event, budget: number, stale: () => boolean): Promise<void> {
+    const sp = this.sprites.get(e.player);
+    if (!sp) return;
+    this.focusId = e.player;
+    const t = getTrack();
+    const from = e.from;
+    const to = e.to;
+    const reason = e.detail;
+    const done = () => {
+      this.shown.set(e.player, to);
+      this.placeAtRest();
+    };
+    if (reason === "tube" || reason === "black_hole" || reason === "black_hole_surfer") {
+      const curve = linkCurve(from, to, reason === "tube" ? "tube" : "hole");
+      if (reason === "tube") {
+        play("tube");
+        await this.tween(budget, stale, (u) => this.alongCurve(sp, curve, easeInOut(u), 0.85));
+      } else {
+        play("hole");
+        const spin = budget * 0.4;
+        const a0 = sp.angle;
+        await this.tween(spin, stale, (u) => {
+          sp.angle = a0 + u * Math.PI * 5;
+          sp.scale = 1 - u * 0.6;
+        });
+        await this.tween(budget - spin, stale, (u) => this.alongCurve(sp, curve, easeInOut(u), 0.4 + u * 0.6));
+      }
+      return done();
+    }
+    if (reason === "teleport") {
+      play("warp");
+      await this.tween(budget / 2, stale, (u) => {
+        sp.scale = 1 - u;
+        sp.opacity = 1 - u;
+      });
+      this.shown.set(e.player, to);
+      const p = t.pads[Math.max(0, Math.min(100, to))]!;
+      sp.x = p.x;
+      sp.y = p.y;
+      await this.tween(budget / 2, stale, (u) => {
+        sp.scale = u;
+        sp.opacity = u;
+      });
+      return done();
+    }
+    // Hop space by space (dice, cards, tube rider, tractor beam).
+    const hops = Math.abs(to - from);
+    if (hops === 0) {
+      await sleep(budget);
+      return done();
+    }
+    if (reason === "tractor_beam") play("zap");
+    const dir = to > from ? 1 : -1;
+    const per = Math.max(30, (budget - 150) / hops);
+    for (let k = 0; k < hops && !stale(); k++) {
+      const a = from + dir * k;
+      const b = a + dir;
+      const pa = t.pads[Math.max(0, Math.min(100, a))]!;
+      const pb = t.pads[Math.max(0, Math.min(100, b))]!;
+      play("hop", k);
+      const heading = Math.atan2(pb.x - pa.x, -(pb.y - pa.y));
+      await this.tween(per, stale, (u) => {
+        sp.x = pa.x + (pb.x - pa.x) * u;
+        sp.y = pa.y + (pb.y - pa.y) * u;
+        sp.angle = heading;
+        sp.scale = 1 + 0.28 * Math.sin(Math.PI * u);
+      });
+      this.shown.set(e.player, b);
+    }
+    await sleep(150);
+    done();
+  }
+
+  private alongCurve(sp: Sprite, c: Curve, u: number, scale: number): void {
+    const p = curvePoint(c, u);
+    sp.x = p.x;
+    sp.y = p.y;
+    sp.angle = curveHeading(c, u);
+    sp.scale = scale;
+  }
+
+  private async animateBump(id: string, budget: number, stale: () => boolean): Promise<void> {
+    const sp = this.sprites.get(id);
+    if (!sp) return;
+    this.focusId = id;
+    play("crash");
+    this.crash(true);
+    this.flashFx(id, "boom");
+    await sleep(budget * 0.35);
+    const start: Pt = { x: sp.x, y: sp.y };
+    const dock = getTrack().pads[0]!;
+    const a0 = sp.angle;
+    await this.tween(budget * 0.6, stale, (u) => {
+      const k = easeInOut(u);
+      sp.x = start.x + (dock.x - start.x) * k;
+      sp.y = start.y + (dock.y - start.y) * k - Math.sin(Math.PI * u) * 260;
+      sp.angle = a0 + u * Math.PI * 6;
+      sp.scale = 1 + Math.sin(Math.PI * u) * 0.4;
+    });
+    this.crash(false);
+    this.shown.set(id, 0);
+    this.placeAtRest();
+  }
+
+  private async animateSwap(a: string, b: string, aFrom: number, bFrom: number, budget: number, stale: () => boolean): Promise<void> {
+    const sa = this.sprites.get(a);
+    const sb = this.sprites.get(b);
+    if (!sa || !sb) return;
+    play("warp");
+    this.focusId = a;
+    const fade = (u: number) => {
+      for (const s of [sa, sb]) {
+        s.opacity = u;
+        s.scale = u;
+      }
+    };
+    await this.tween(budget / 2, stale, (u) => fade(1 - u));
+    this.shown.set(a, bFrom);
+    this.shown.set(b, aFrom);
+    this.placeAtRest();
+    await this.tween(budget / 2, stale, (u) => fade(u));
+    this.placeAtRest();
+  }
+
+  /** A quick burst at a ship: shield bubble, EMP ring or explosion. */
+  private flashFx(id: string, kind: "shield" | "emp" | "boom"): void {
+    const sp = this.sprites.get(id);
+    if (!sp) return;
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    g.setAttribute("transform", `translate(${sp.x.toFixed(1)} ${sp.y.toFixed(1)})`);
+    g.setAttribute("class", `sc2-fx-${kind}`);
+    g.innerHTML =
+      kind === "shield"
+        ? `<circle r="46" fill="#4CE6FF" fill-opacity="0.18" stroke="#4CE6FF" stroke-width="5"/>`
+        : kind === "emp"
+          ? `<circle r="30" fill="none" stroke="#4CE6FF" stroke-width="8"/>`
+          : `<circle r="34" fill="#F5B71A"/><circle r="22" fill="#E63E31"/><circle r="10" fill="#F2F6FB"/>`;
+    this.fxLayer.appendChild(g);
+    setTimeout(() => g.remove(), 1400);
+  }
+
+  private crash(on: boolean): void {
+    const el = this.stageEl.querySelector<HTMLElement>(".sc2-crash");
+    if (el) el.hidden = !on;
+    this.stageEl.classList.toggle("shake", on);
+  }
+
+  // ---- dice tray -----------------------------------------------------------
+
+  private async rollDice(final: number[], budget: number, stale: () => boolean): Promise<void> {
+    const tray = this.stageEl.querySelector<HTMLElement>(".sc2-dicetray")!;
+    tray.hidden = false;
+    tray.classList.add("rolling");
+    const tumble = budget * 0.6;
+    const t0 = performance.now();
+    while (performance.now() - t0 < tumble && !stale()) {
+      tray.innerHTML = final.map(() => dieHtml(1 + Math.floor(Math.random() * 6))).join("");
+      await sleep(80);
+    }
+    tray.classList.remove("rolling");
+    tray.innerHTML = final.map((d) => dieHtml(d)).join("") + `<span class="sc2-dicetotal">${final.reduce((a, b) => a + b, 0)}</span>`;
+    await sleep(budget - tumble);
+    this.hideDice();
+  }
+
+  private hideDice(): void {
+    const tray = this.stageEl?.querySelector<HTMLElement>(".sc2-dicetray");
+    if (tray) tray.hidden = true;
+  }
+
+  // ---- card reveal ---------------------------------------------------------
+
+  private async showCard(e: SC2Event, budget: number): Promise<void> {
     const info = cardInfo(e.card);
-    if (!info) return;
+    if (!info) return sleep(budget);
     const mine = e.player === this.myShip()?.id;
-    this.cardHost.dataset.key = String(e.seq);
+    play("card");
     this.cardHost.innerHTML = `<div class="sc2-modal-backdrop">
-      <div class="sc2-modal sc2-cardpanel" role="dialog" aria-label="${escapeAttr(info.name)}">
-        <div class="sc2-cardpanel-who">${escapeHtml(this.name(e.player))} drew</div>
-        <div class="sc2-cardpanel-name">${escapeHtml(info.name)}</div>
-        <div class="sc2-cardpanel-text">${escapeHtml(info.text)}</div>
-        ${mine ? `<button data-act="card-ok">OK</button>` : ""}
+      <div class="sc2-card3d" role="dialog" aria-label="${escapeAttr(info.name)}">
+        <div class="sc2-card-inner">
+          <div class="sc2-card-back"><span>SPACE<br>CHASE</span></div>
+          <div class="sc2-card-front">
+            <div class="sc2-card-who">${escapeHtml(this.name(e.player))} drew</div>
+            <div class="sc2-card-num">#${info.id}</div>
+            <div class="sc2-card-name">${escapeHtml(info.name)}</div>
+            <div class="sc2-card-text">${escapeHtml(info.text)}</div>
+            ${mine ? `<button class="primary" data-act="card-ok">OK</button>` : ""}
+          </div>
+        </div>
       </div></div>`;
-    if (this.cardTimer) clearTimeout(this.cardTimer);
-    this.cardTimer = setTimeout(() => this.closeCard(), mine ? CARD_SAFETY_MS : CARD_AUTO_CLOSE_MS);
+    if (mine) {
+      // The drawer studies it as long as they like (up to a safety limit).
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, CARD_SAFETY_MS);
+        this.cardOk = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+      this.cardOk = null;
+    } else {
+      await sleep(budget);
+    }
+    this.closeCard();
   }
 
   private closeCard(): void {
-    if (this.cardTimer) clearTimeout(this.cardTimer);
-    this.cardHost.innerHTML = "";
-    delete this.cardHost.dataset.key;
+    if (this.cardHost) this.cardHost.innerHTML = "";
+    const ok = this.cardOk;
+    this.cardOk = null;
+    ok?.();
   }
 
-  // ---- input ----
+  // ---- input ---------------------------------------------------------------
 
   private onClick = (ev: Event): void => {
     const btn = (ev.target as HTMLElement).closest<HTMLElement>("[data-act]");
@@ -244,7 +701,7 @@ export class SpaceChase2View implements GameView {
         const id = btn.dataset.target!;
         if (this.picked.has(id)) this.picked.delete(id);
         else if (this.picked.size < this.state.prompt.count) this.picked.add(id);
-        return this.render();
+        return this.renderSide();
       }
       case "confirm-picks":
         send({ type: "CHOOSE_PLAYERS", targetIds: [...this.picked] });
@@ -258,9 +715,10 @@ export class SpaceChase2View implements GameView {
         const j = act === "peek-up" ? i - 1 : i + 1;
         if (j < 0 || j >= this.peekOrder.length) return;
         [this.peekOrder[i], this.peekOrder[j]] = [this.peekOrder[j]!, this.peekOrder[i]!];
-        return this.render();
+        return this.renderSide();
       }
       case "peek-done":
+        this.peek = null;
         return send({ type: "REORDER", order: this.peekOrder.slice() });
       case "shield":
         return send({ type: "SHIELD", answer: btn.dataset.answer });
@@ -272,30 +730,87 @@ export class SpaceChase2View implements GameView {
         return this.room.send(LobbyMsg.SAVE, {});
       case "mute":
         setMuted(!isMuted());
-        return this.render();
+        return this.renderSide();
+      case "sfx":
+        setSfxOn(!isSfxOn());
+        return this.renderSide();
+      case "music":
+        setMusicOn(!isMusicOn());
+        return this.renderSide();
     }
   };
 
-  // ---- render ----
+  // ---- render --------------------------------------------------------------
 
+  private renderAll(): void {
+    if (this.destroyed || !this.sideEl) return;
+    this.paintBanner();
+    this.renderRolloff();
+    this.renderSide();
+    this.renderResult();
+  }
+
+  /** It's my decision AND everything before it has finished playing. */
   private isMyMove(): boolean {
     const mine = this.myShip();
-    if (!mine) return false;
-    if (this.state.result?.pending) return false;
+    if (!mine || this.busy() || this.state.result?.pending) return false;
     if (this.state.gamePhase === "rolloff") return [...this.state.rolloffPending].includes(mine.id);
     return this.state.prompt.kind !== "" && this.state.prompt.playerId === mine.id;
   }
 
   private statusLine(): string {
     const s = this.state;
-    if (s.gamePhase === "rolloff") return "Roll-off: highest roll goes first.";
+    if (s.gamePhase === "rolloff") return "Who goes first? Highest roll starts.";
     if (s.gamePhase === "over") return "Race over!";
     const cur = this.ship(s.currentPlayer);
     return cur ? `Round ${s.round} of ${s.config.turnLimit} · ${cur.nickname}'s turn` : "";
   }
 
-  private render(): void {
-    if (!this.gameEl) return;
+  private paintBanner(): void {
+    const el = this.stageEl?.querySelector<HTMLElement>(".sc2-banner");
+    if (!el) return;
+    el.textContent = this.bannerLive && this.banner ? this.banner : this.statusLine();
+    el.classList.toggle("live", this.bannerLive && !!this.banner);
+  }
+
+  private renderRolloff(): void {
+    const el = this.stageEl?.querySelector<HTMLElement>(".sc2-rolloff");
+    if (!el) return;
+    const show = this.state.gamePhase === "rolloff" || this.showOrder;
+    el.hidden = !show;
+    if (!show) return;
+    const order = [...this.state.turnOrder];
+    const pending = new Set(this.state.rolloffPending);
+    // Once the order is known, line the bays up in it.
+    const ships = this.showOrder ? this.ships().sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)) : this.ships();
+    const bays = ships
+      .map((s) => {
+        // Don't reveal a roll before its dice have finished tumbling.
+        const unplayed =
+          this.queue.filter((e) => e.type === "ROLLOFF_ROLL" && e.player === s.id).length +
+          (this.current?.type === "ROLLOFF_ROLL" && this.current.player === s.id ? 1 : 0);
+        const all = [...s.rolloffRolls];
+        const rolls = all.slice(0, Math.max(0, all.length - unplayed));
+        const place = this.showOrder ? order.indexOf(s.id) : -1;
+        const status =
+          place >= 0
+            ? `<b class="sc2-place">${ordinal(place + 1)}</b>`
+            : pending.has(s.id) || unplayed > 0 || rolls.length === 0
+              ? `<span class="muted">rolling…</span>`
+              : `<b>${rolls[rolls.length - 1]}</b>`;
+        return `<div class="sc2-baycell ${place === 0 ? "first" : ""}">
+          <svg viewBox="-40 -40 80 80" class="sc2-bayship" aria-hidden="true">${shipSvg(s.shipDesign, s.colorScheme)}</svg>
+          <div class="sc2-bayname">${escapeHtml(s.nickname)}</div>
+          <div class="sc2-baystatus">${status}</div>
+          ${rolls.length > 1 ? `<div class="muted sc2-bayrolls">rolls: ${rolls.join(", ")}</div>` : ""}
+        </div>`;
+      })
+      .join("");
+    el.innerHTML = `<div class="sc2-rolloff-title">${this.showOrder ? "Turn order" : "Who goes first?"}</div><div class="sc2-bays">${bays}</div>`;
+  }
+
+  private renderSide(): void {
+    if (!this.sideEl) return;
     const myMove = this.isMyMove();
     if (myMove && !this.wasMyMove) {
       turnChime();
@@ -303,76 +818,30 @@ export class SpaceChase2View implements GameView {
     }
     this.wasMyMove = myMove;
     if (this.state.prompt.kind !== "choose_players") this.picked.clear();
-
     const isHost = this.state.hostSessionId === this.me;
-    this.gameEl.innerHTML = `
-      <div class="sc2-main">
-        <div class="sc2-banner" aria-live="polite"></div>
-        ${this.renderBoard()}
+    this.sideEl.innerHTML = `
+      <div class="sc2-topbar">
+        <span class="sc2-status">${escapeHtml(this.statusLine())}</span>
+        <span class="sc2-topbtns">
+          ${isHost && this.state.gamePhase === "playing" && !this.state.result.pending ? `<button class="subtle sc2-ic" data-act="save" aria-label="Save game">💾</button>` : ""}
+          <button class="subtle sc2-ic" data-act="sfx" aria-label="${isSfxOn() ? "Turn sound effects off" : "Turn sound effects on"}">${isSfxOn() ? "🔊" : "🔈"}</button>
+          <button class="subtle sc2-ic ${isMusicOn() ? "" : "off"}" data-act="music" aria-label="${isMusicOn() ? "Turn music off" : "Turn music on"}">🎵</button>
+          <button class="subtle sc2-ic" data-act="mute" aria-label="${isMuted() ? "Turn the turn chime on" : "Turn the turn chime off"}">${isMuted() ? "🔕" : "🔔"}</button>
+        </span>
       </div>
-      <div class="sc2-side">
-        <div class="sc2-topbar">
-          <span class="sc2-status">${escapeHtml(this.statusLine())}</span>
-          <span class="sc2-topbtns">
-            ${isHost && this.state.gamePhase === "playing" && !this.state.result.pending ? `<button class="subtle sc2-ic" data-act="save" aria-label="Save game">💾</button>` : ""}
-            <button class="subtle sc2-ic" data-act="mute" aria-label="${isMuted() ? "Turn sounds on" : "Turn sounds off"}">${isMuted() ? "🔕" : "🔔"}</button>
-          </span>
-        </div>
-        <div class="sc2-prompt ${myMove ? "mine" : ""}">${this.renderPrompt()}<div class="sc2-countdown"></div></div>
-        ${this.renderLastRoll()}
-        ${this.renderShips()}
-        ${this.renderDeck()}
-        ${this.renderLog()}
-      </div>`;
-    wireInfoButtons(this.gameEl);
-    this.paintBanner();
+      <div class="sc2-prompt ${myMove ? "mine" : ""}">${this.renderPrompt(myMove)}<div class="sc2-countdown"></div></div>
+      ${this.renderLastRoll()}
+      ${this.renderShips()}
+      ${this.renderDeck()}
+      ${this.renderLog()}`;
+    wireInfoButtons(this.sideEl);
     this.updateCountdown();
-    this.renderResult();
-  }
-
-  /** Placeholder track: 10 x 10, snaking up from space 1 (bottom left) to 100. */
-  private renderBoard(): string {
-    const tubes = new Map<number, number>();
-    const holes = new Map<number, number>();
-    for (const l of this.state.tubes ?? []) tubes.set(l.from, l.to);
-    for (const l of this.state.holes ?? []) holes.set(l.from, l.to);
-    const shipsAt = new Map<number, SC2Ship[]>();
-    for (const s of this.ships()) {
-      const list = shipsAt.get(s.position) ?? [];
-      list.push(s);
-      shipsAt.set(s.position, list);
-    }
-    const token = (s: SC2Ship) => {
-      const c = colorOf(s.colorScheme);
-      const me = s.sessionId === this.me ? " me" : "";
-      const turn = s.id === this.state.currentPlayer ? " turn" : "";
-      return `<span class="sc2-token${me}${turn}" style="background:${c.primary};border-color:${c.sub}" aria-label="${escapeAttr(s.nickname)}">${escapeHtml(s.nickname.slice(0, 1).toUpperCase())}</span>`;
-    };
-    const cells: string[] = [];
-    for (let row = 9; row >= 0; row--) {
-      const nums = Array.from({ length: 10 }, (_, k) => row * 10 + k + 1);
-      if (row % 2 === 1) nums.reverse();
-      for (const n of nums) {
-        const t = tubes.get(n);
-        const h = holes.get(n);
-        const cls = t ? "tube" : h ? "hole" : n === 100 ? "finish" : "";
-        const mark = t ? `<span class="sc2-mark">🚀${t}</span>` : h ? `<span class="sc2-mark">🕳️${h}</span>` : "";
-        const here = shipsAt.get(n) ?? [];
-        cells.push(`<div class="sc2-cell ${cls}"><span class="sc2-num">${n}</span>${mark}<span class="sc2-tokens">${here.map(token).join("")}</span></div>`);
-      }
-    }
-    const atStart = shipsAt.get(0) ?? [];
-    return `<div class="sc2-board-wrap">
-      <div class="sc2-board" role="img" aria-label="Race track, spaces 1 to 100">${cells.join("")}</div>
-      <div class="sc2-start"><b>Start</b> ${atStart.map(token).join("") || '<span class="muted">empty</span>'}</div>
-      <div class="sc2-legend muted">🚀 boost tube (forward) · 🕳️ black hole (back) · placeholder board, art comes next</div>
-    </div>`;
   }
 
   private renderLastRoll(): string {
     const d = this.lastDice;
     if (!d) return "";
-    return `<div class="sc2-lastroll"><span class="sc2-dice">${d.dice.map((x) => DIE[x] ?? x).join(" ")}</span> ${escapeHtml(this.name(d.who))} rolled ${d.total}</div>`;
+    return `<div class="sc2-lastroll">${d.dice.map((x) => dieHtml(x, true)).join("")} <span>${escapeHtml(this.name(d.who))} rolled <b>${d.total}</b></span></div>`;
   }
 
   private renderShips(): string {
@@ -380,7 +849,6 @@ export class SpaceChase2View implements GameView {
     const rows = order.map((id) => {
       const s = this.ship(id);
       if (!s) return "";
-      const c = colorOf(s.colorScheme);
       const ab = s.ability ? SC2_ABILITY_INFO[s.ability as SC2AbilityId] : undefined;
       const badges = [
         s.shield ? `<span class="badge ok">🛡️ Shield</span>` : "",
@@ -390,14 +858,14 @@ export class SpaceChase2View implements GameView {
         s.isBot ? `<span class="badge">🤖 ${s.botLevel === "sneaky" ? "Sneaky" : "Easy"}</span>` : "",
         s.autopilot ? `<span class="badge warn">🤖 Autopilot</span>` : "",
       ].join("");
-      const rolls = this.state.gamePhase === "rolloff" && s.rolloffRolls.length ? ` · rolled ${[...s.rolloffRolls].join(", ")}` : "";
       const abText = ab ? `${ab.label}${ab.uses !== null ? ` (${s.abilityUses} left)` : ""}` : "";
+      const pos = this.shown.get(s.id) ?? s.position;
       return `<li class="sc2-shiprow ${s.id === this.state.currentPlayer ? "turn" : ""} ${s.sessionId === this.me ? "me" : ""}">
-        <span class="sc2-swatch" style="background:${c.primary};border-color:${c.sub}"></span>
-        <span class="sc2-shipname"><b>${escapeHtml(s.nickname)}</b> <span class="muted">${escapeHtml(SC2_SHIP_INFO[s.shipDesign as SC2ShipDesign]?.label ?? "")}${rolls}</span>
+        <svg viewBox="-34 -34 68 68" class="sc2-rowship" aria-hidden="true">${shipSvg(s.shipDesign, s.colorScheme)}</svg>
+        <span class="sc2-shipname"><b>${escapeHtml(s.nickname)}</b> <span class="muted">${escapeHtml(SC2_SHIP_INFO[s.shipDesign as SC2ShipDesign]?.label ?? "")}</span>
           ${ab ? `<span class="sc2-ability">${escapeHtml(abText)}${infoButton(ab.desc, ab.label)}</span>` : ""}
           <span class="sc2-badges">${badges}</span></span>
-        <span class="sc2-pos">${escapeHtml(spaceLabel(s.position))}</span>
+        <span class="sc2-pos">${escapeHtml(spaceLabel(pos))}</span>
       </li>`;
     });
     return `<ul class="sc2-ships">${rows.join("")}</ul>`;
@@ -418,21 +886,19 @@ export class SpaceChase2View implements GameView {
     return `<details class="sc2-log"><summary>Game log</summary><ol>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ol></details>`;
   }
 
-  private renderPrompt(): string {
+  private renderPrompt(myMove: boolean): string {
     const s = this.state;
     const mine = this.myShip();
     if (s.result?.pending) return `<p>The race is over!</p>`;
+    if (this.busy() && !myMove) return `<p class="muted">Watch the board…</p>`;
     if (s.gamePhase === "rolloff") {
       const waiting = [...s.rolloffPending];
-      if (mine && waiting.includes(mine.id)) {
-        return `<p><b>Roll to see who goes first.</b> Highest roll starts; ties roll again.</p><button class="primary" data-act="rolloff">🎲 Roll</button>`;
-      }
+      if (myMove) return `<p><b>Roll to see who goes first.</b> Highest roll starts; ties roll again.</p><button class="primary" data-act="rolloff">🎲 Roll</button>`;
       return `<p>Waiting for ${escapeHtml(waiting.map((id) => this.name(id)).join(", "))} to roll…</p>`;
     }
     const pr = s.prompt;
     if (!pr.kind) return `<p class="muted">…</p>`;
-    const actor = this.name(pr.playerId);
-    if (!mine || pr.playerId !== mine.id) return `<p>Waiting for <b>${escapeHtml(actor)}</b> ${this.waitingVerb(pr.kind)}…</p>`;
+    if (!mine || !myMove) return `<p>Waiting for <b>${escapeHtml(this.name(pr.playerId))}</b> ${waitingVerb(pr.kind)}…</p>`;
     const card = cardInfo(pr.card);
     const cardLine = card ? `<p class="sc2-prompt-card"><b>${escapeHtml(card.name)}:</b> ${escapeHtml(card.text)}</p>` : "";
     switch (pr.kind) {
@@ -446,8 +912,7 @@ export class SpaceChase2View implements GameView {
       case "roll":
         return `${cardLine}<p>Now roll the dice.</p><div class="sc2-btns"><button class="primary" data-act="roll">🎲 Roll dice</button>${this.afterburnerButton(mine)}</div>`;
       case "choose_player": {
-        const eligible = [...pr.eligible];
-        const btns = eligible
+        const btns = [...pr.eligible]
           .map((id) => {
             const label =
               id === mine.id
@@ -501,21 +966,6 @@ export class SpaceChase2View implements GameView {
     return "";
   }
 
-  private waitingVerb(kind: string): string {
-    switch (kind) {
-      case "action":
-        return "to roll or draw";
-      case "roll":
-        return "to roll";
-      case "shield":
-        return "to decide whether to use their Shield";
-      case "reorder":
-        return "to sort the next cards";
-      default:
-        return "to choose";
-    }
-  }
-
   private threatText(): string {
     const pr = this.state.prompt;
     const by = pr.by ? this.name(pr.by) : "";
@@ -550,34 +1000,30 @@ export class SpaceChase2View implements GameView {
     if (ab === "emp_blast") return `${head}<button data-act="ability" data-ability="emp_blast">⚡ EMP Blast</button>`;
     const others = this.ships().filter((s) => s.id !== mine.id && s.position > 0 && s.position < 100);
     const targets =
-      ab === "warp_swap"
-        ? others.filter((s) => s.position > mine.position && s.position - mine.position <= SC2_WARP_SWAP_RANGE)
-        : others;
+      ab === "warp_swap" ? others.filter((s) => s.position > mine.position && s.position - mine.position <= SC2_WARP_SWAP_RANGE) : others;
     if (targets.length === 0) return `${head}<p class="muted">No ship in range right now.</p>`;
     const verb = ab === "warp_swap" ? "Swap with" : "Pull back";
     return `${head}<div class="sc2-btns">${targets
-      .map(
-        (t) =>
-          `<button data-act="ability" data-ability="${ab}" data-target="${escapeAttr(t.id)}">${verb} ${escapeHtml(t.nickname)} <span class="muted">(${t.position})</span></button>`,
-      )
+      .map((t) => `<button data-act="ability" data-ability="${ab}" data-target="${escapeAttr(t.id)}">${verb} ${escapeHtml(t.nickname)} <span class="muted">(${t.position})</span></button>`)
       .join("")}</div>`;
   }
 
   private updateCountdown(): void {
-    const el = this.gameEl?.querySelector<HTMLElement>(".sc2-countdown");
+    const el = this.sideEl?.querySelector<HTMLElement>(".sc2-countdown");
     if (!el) return;
     const d = this.state.actionDeadline;
-    const left = d > 0 ? Math.ceil((d - Date.now()) / 1000) : 0;
+    const left = d > 0 && !this.busy() ? Math.ceil((d - Date.now()) / 1000) : 0;
     el.textContent = left > 0 ? `⏱ ${left}s` : "";
     el.classList.toggle("urgent", left > 0 && left <= 10);
   }
 
-  // ---- end-of-game beat (guarded sibling host, repainted only when it changes) ----
+  // ---- end-of-game beat (guarded sibling host) -----------------------------
 
   private renderResult(): void {
     const r = this.state.result;
-    if (!r?.pending) {
-      if (this.resultHost.dataset.key) {
+    // Let the final moves play out before the winner card covers the board.
+    if (!r?.pending || this.busy()) {
+      if (!r?.pending && this.resultHost.dataset.key) {
         this.resultHost.innerHTML = "";
         delete this.resultHost.dataset.key;
       }
@@ -600,7 +1046,8 @@ export class SpaceChase2View implements GameView {
     const seated = !!this.myShip();
     this.resultHost.innerHTML = `<div class="sc2-modal-backdrop">
       <div class="sc2-modal sc2-result" role="dialog" aria-label="Winner">
-        <div class="sc2-result-trophy">🏆</div>
+        <div class="sc2-result-title">${r.reason === "turn_limit" ? "TIME'S UP!" : "VICTORY!"}</div>
+        ${w ? `<svg viewBox="-40 -40 80 80" class="sc2-winship" aria-hidden="true">${shipSvg(w.shipDesign, w.colorScheme)}</svg>` : ""}
         <div class="sc2-result-name">${escapeHtml(w?.nickname ?? "Nobody")} wins!</div>
         <p>${escapeHtml(w?.nickname ?? "")} ${escapeHtml(why)}</p>
         <ol class="sc2-standings">${rows}</ol>
@@ -609,180 +1056,28 @@ export class SpaceChase2View implements GameView {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Lobby: hangar picks + host settings (CSS is global in style.css)
-// ---------------------------------------------------------------------------
-
-export function renderSpaceChase2LobbySettings(container: HTMLElement, room: Room<any, BaseState>, ctx: LobbySettingsContext): void {
-  const state = room.state as unknown as SC2State;
-  const players = [...state.players.values()] as unknown as SC2Player[];
-  const me = players.find((p) => p.sessionId === ctx.mySessionId);
-  const cfg = state.config;
-  const others = players.filter((p) => p.sessionId !== ctx.mySessionId);
-  const staged = !!state.loadedSave;
-
-  const hangar = me && !staged ? renderHangar(me, others, cfg.abilitiesOn, cfg.duplicateAbilities) : "";
-
-  const dis = ctx.isHost && !staged ? "" : "disabled";
-  const rows = SC2_SETTINGS.filter((s) => s.kind !== "cardList")
-    .map((s) => {
-      let valueText = "";
-      let control = "";
-      if (s.kind === "bool") {
-        const on = (cfg as unknown as Record<string, boolean>)[s.key] === true;
-        control = `<button class="sc2-toggle ${on ? "on" : ""}" data-toggle="${s.key}" ${dis} aria-pressed="${on}">${on ? "On" : "Off"}</button>`;
-      } else {
-        if (s.kind === "number") valueText = String((cfg as unknown as Record<string, number>)[s.key]);
-        else {
-          const raw = s.key === "deckReshuffles" ? (cfg.deckReshuffles < 0 ? "unlimited" : cfg.deckReshuffles) : (cfg as unknown as Record<string, unknown>)[s.key];
-          valueText = s.options.find((o) => o.value === raw)?.label ?? String(raw);
-        }
-        control = `<span class="wf-stepper">
-          <button data-step="${s.key}" data-dir="-1" ${dis} aria-label="Less ${escapeAttr(s.label)}">−</button>
-          <b class="wf-val">${escapeHtml(valueText)}</b>
-          <button data-step="${s.key}" data-dir="1" ${dis} aria-label="More ${escapeAttr(s.label)}">+</button>
-        </span>`;
-      }
-      return `<div class="wf-setrow"><span class="wf-setlabel">${escapeHtml(s.label)}${infoButton(s.hint, s.label)}</span>${control}</div>`;
-    })
-    .join("");
-
-  const off = new Set([...cfg.disabledCards]);
-  const cards = Object.values(SC2_CARD_INFO)
-    .sort((a, b) => a.id - b.id)
-    .map(
-      (c) =>
-        `<button class="sc2-cardchip ${off.has(c.id) ? "off" : ""}" data-card="${c.id}" ${dis} aria-pressed="${!off.has(c.id)}">${escapeHtml(c.name)}${c.copies > 1 ? ` ×${c.copies}` : ""}</button>`,
-    )
-    .join("");
-  const cardEditor = `<details class="sc2-cardeditor"><summary>Card editor (${41 - off.size} of 41 cards on)${infoButton("Tap a card to turn it on or off. Turning off 6-7 removes both copies.", "Card editor")}</summary><div class="sc2-cardgrid">${cards}</div></details>`;
-
-  const bots = players.filter((p) => p.isBot);
-  const botRows = bots
-    .map(
-      (b) => `<div class="sc2-botrow"><span>🤖 ${escapeHtml(b.nickname)}</span>
-      <button class="sc2-toggle ${b.botLevel === "sneaky" ? "on" : ""}" data-botlevel="${escapeAttr(b.sessionId)}" ${ctx.isHost ? "" : "disabled"}>${b.botLevel === "sneaky" ? "Sneaky" : "Easy"}</button></div>`,
-    )
-    .join("");
-  const seatsLeft = state.maxPlayers - state.players.size;
-  const addBots =
-    ctx.isHost && seatsLeft > 0 && !staged
-      ? `<div class="sc2-btns"><button class="wf-add-bot" data-addbot="easy">+ Computer (Easy)</button><button class="wf-add-bot" data-addbot="sneaky">+ Computer (Sneaky)</button></div>`
-      : "";
-
-  container.innerHTML = `<div class="sc2-lobby">
-    ${hangar}
-    <h3 class="sc2-h">Game settings</h3>
-    <div class="wf-setgrid">${rows}</div>
-    ${cardEditor}
-    ${botRows ? `<div class="sc2-bots">${botRows}</div>` : ""}
-    ${addBots}
-    ${ctx.isHost ? "" : '<div class="wf-lobby-note">The host sets the game settings.</div>'}
-    <div class="sc2-saves-block"></div>
-  </div>`;
-  wireInfoButtons(container);
-  renderSaveSlots(container.querySelector<HTMLElement>(".sc2-saves-block")!, room, { key: SAVES_KEY, isHost: ctx.isHost, loadedSave: state.loadedSave });
-
-  const sendConfig = (key: string, value: unknown) => room.send(SC2Msg.CONFIG, { key, value });
-  container.querySelectorAll<HTMLButtonElement>("[data-pick]").forEach((btn) =>
-    btn.addEventListener("click", () => room.send(SC2Msg.PICK, { [btn.dataset.pick!]: btn.dataset.value })),
-  );
-  if (ctx.isHost) {
-    container.querySelectorAll<HTMLButtonElement>("[data-step]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        const s = SC2_SETTINGS.find((x) => x.key === btn.dataset.step);
-        const c = (room.state as unknown as SC2State).config;
-        const dir = Number(btn.dataset.dir);
-        if (!s) return;
-        if (s.kind === "number") {
-          const cur = (c as unknown as Record<string, number>)[s.key]!;
-          const next = Math.min(s.max, Math.max(s.min, cur + dir * s.step));
-          if (next !== cur) sendConfig(s.key, next);
-        } else if (s.kind === "choice") {
-          const raw = s.key === "deckReshuffles" ? (c.deckReshuffles < 0 ? "unlimited" : c.deckReshuffles) : (c as unknown as Record<string, unknown>)[s.key];
-          const i = s.options.findIndex((o) => o.value === raw);
-          const j = Math.min(s.options.length - 1, Math.max(0, i + dir));
-          if (j !== i) sendConfig(s.key, s.options[j]!.value);
-        }
-      }),
-    );
-    container.querySelectorAll<HTMLButtonElement>("[data-toggle]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        const key = btn.dataset.toggle!;
-        sendConfig(key, !(room.state as unknown as SC2State).config[key as "abilitiesOn"]);
-      }),
-    );
-    container.querySelectorAll<HTMLButtonElement>("[data-card]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        const id = Number(btn.dataset.card);
-        const cur = new Set([...(room.state as unknown as SC2State).config.disabledCards]);
-        if (cur.has(id)) cur.delete(id);
-        else cur.add(id);
-        sendConfig("disabledCards", [...cur]);
-      }),
-    );
-    container.querySelectorAll<HTMLButtonElement>("[data-botlevel]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        const bot = (room.state as unknown as SC2State).players.get(btn.dataset.botlevel!) as unknown as SC2Player | undefined;
-        if (bot) room.send(SC2Msg.PICK, { sessionId: bot.sessionId, botLevel: bot.botLevel === "sneaky" ? "easy" : "sneaky" });
-      }),
-    );
-    container.querySelectorAll<HTMLButtonElement>("[data-addbot]").forEach((btn) =>
-      btn.addEventListener("click", () => room.send(LobbyMsg.ADD_BOT, { level: btn.dataset.addbot })),
-    );
+function waitingVerb(kind: string): string {
+  switch (kind) {
+    case "action":
+      return "to roll or draw";
+    case "roll":
+      return "to roll";
+    case "shield":
+      return "to decide whether to use their Shield";
+    case "reorder":
+      return "to sort the next cards";
+    default:
+      return "to choose";
   }
 }
 
-function renderHangar(me: SC2Player, others: SC2Player[], abilitiesOn: boolean, dupes: boolean): string {
-  const takenColors = new Map(others.map((p) => [p.colorScheme, p.nickname]));
-  const takenAbilities = new Map(others.map((p) => [p.ability, p.nickname]));
-  const designs = SC2_SHIP_DESIGNS.map(
-    (d) =>
-      `<button class="sc2-chip ${me.shipDesign === d ? "picked" : ""}" data-pick="shipDesign" data-value="${d}" aria-pressed="${me.shipDesign === d}">${escapeHtml(SC2_SHIP_INFO[d].label)}</button>`,
-  ).join("");
-  const colors = SC2_COLOR_SCHEMES.map((c) => {
-    const info = SC2_COLOR_INFO[c];
-    const by = takenColors.get(c);
-    const label = by ? `${info.label} (taken by ${by})` : info.label;
-    return `<button class="sc2-colorchip ${me.colorScheme === c ? "picked" : ""}" data-pick="colorScheme" data-value="${c}" ${by ? "disabled" : ""}
-      aria-pressed="${me.colorScheme === c}" aria-label="${escapeAttr(label)}"><span class="sc2-swatch" style="background:${info.primary};border-color:${info.sub}"></span><span>${escapeHtml(info.label)}</span></button>`;
-  }).join("");
-  const abilities = abilitiesOn
-    ? SC2_ABILITIES.map((a) => {
-        const info = SC2_ABILITY_INFO[a];
-        const by = !dupes ? takenAbilities.get(a) : undefined;
-        return `<span class="sc2-abilitypick"><button class="sc2-chip ${me.ability === a ? "picked" : ""}" data-pick="ability" data-value="${a}" ${by ? "disabled" : ""}
-          aria-pressed="${me.ability === a}" aria-label="${escapeAttr(by ? `${info.label} (taken by ${by})` : info.label)}">${escapeHtml(info.label)}</button>${infoButton(info.desc, info.label)}</span>`;
-      }).join("")
-    : "";
-  const c = SC2_COLOR_INFO[me.colorScheme as SC2ColorScheme];
-  return `<div class="sc2-hangar">
-    <h3 class="sc2-h">Your ship <span class="sc2-swatch big" style="background:${c?.primary};border-color:${c?.sub}"></span></h3>
-    <div class="sc2-pickrow"><span class="muted">Design</span><div class="sc2-chips">${designs}</div></div>
-    <div class="sc2-pickrow"><span class="muted">Color</span><div class="sc2-chips">${colors}</div></div>
-    ${abilitiesOn ? `<div class="sc2-pickrow"><span class="muted">Ability</span><div class="sc2-chips">${abilities}</div></div>` : ""}
-  </div>`;
+function ordinal(n: number): string {
+  return n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`;
 }
 
-// ---------------------------------------------------------------------------
-// Game-over summary (ended screen)
-// ---------------------------------------------------------------------------
-
-export function renderSpaceChase2GameSummary(container: HTMLElement, room: Room<any, BaseState>): void {
-  const state = room.state as unknown as SC2State;
-  const ships = [...(state.ships ?? [])];
-  if (ships.length === 0) return;
-  const order = state.result?.standings?.length ? [...state.result.standings] : ships.sort((a, b) => b.position - a.position).map((s) => s.id);
-  const abandoned = state.endReason === EndReason.ABANDONED;
-  const rows = order
-    .map((id, i) => {
-      const s = ships.find((x) => x.id === id);
-      if (!s) return "";
-      const c = colorOf(s.colorScheme);
-      return `<li class="sc2-shiprow"><span class="sc2-swatch" style="background:${c.primary};border-color:${c.sub}"></span>
-        <span class="sc2-shipname"><b>${!abandoned && i === 0 ? "🏆 " : `${i + 1}. `}${escapeHtml(s.nickname)}</b></span>
-        <span class="sc2-pos">${escapeHtml(spaceLabel(s.position))}</span></li>`;
-    })
-    .join("");
-  container.innerHTML = `<ul class="sc2-ships sc2-summary">${rows}</ul>`;
+/** A die face with pips (3 x 3 grid). */
+const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+function dieHtml(face: number, small = false): string {
+  const on = new Set(PIPS[face] ?? []);
+  return `<span class="sc2-die${small ? " small" : ""}" aria-label="${face}">${Array.from({ length: 9 }, (_, i) => `<i class="${on.has(i) ? "on" : ""}"></i>`).join("")}</span>`;
 }
