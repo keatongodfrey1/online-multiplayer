@@ -164,7 +164,8 @@ describe("spacechase2 engine - data + setup", () => {
     const n = E.normalizeSettings({ turnLimit: 99, deckReshuffles: 9, choiceTimerSeconds: 7, disabledCards: [3, 3, 99, 5] });
     assert.equal(n.turnLimit, 50);
     assert.equal(n.deckReshuffles, 5);
-    assert.equal(n.choiceTimerSeconds, 0);
+    assert.equal(n.choiceTimerSeconds, 60); // invalid value falls back to the 60 s default
+    assert.equal(E.normalizeSettings({ choiceTimerSeconds: 0 }).choiceTimerSeconds, 0); // Off is still allowed
     assert.deepEqual(n.disabledCards, [3, 5]);
     assert.equal(E.normalizeSettings({ deckReshuffles: "unlimited" }).deckReshuffles, "unlimited");
   });

@@ -91,7 +91,7 @@ export function normalizeSettings(partial: Partial<SC2Settings> = {}): SC2Settin
     for (const x of partial.disabledCards) if (Number.isInteger(x) && x >= 1 && x <= 41) ids.add(x);
     out.disabledCards = [...ids].sort((a, b) => a - b);
   }
-  if ([0, 10, 20, 30, 45].includes(Number(partial.choiceTimerSeconds))) out.choiceTimerSeconds = Number(partial.choiceTimerSeconds);
+  if ([0, 10, 20, 30, 45, 60].includes(Number(partial.choiceTimerSeconds))) out.choiceTimerSeconds = Number(partial.choiceTimerSeconds);
   if (partial.gameSpeed === "normal" || partial.gameSpeed === "fast" || partial.gameSpeed === "turbo") out.gameSpeed = partial.gameSpeed;
   return out;
 }

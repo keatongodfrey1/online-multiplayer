@@ -112,15 +112,16 @@ export const SC2_SETTINGS: readonly SC2Setting[] = [
     key: "choiceTimerSeconds",
     kind: "choice",
     label: "Choice timer",
-    default: 0,
+    default: 60,
     options: [
       { value: 0, label: "Off" },
       { value: 10, label: "10 s" },
       { value: 20, label: "20 s" },
       { value: 30, label: "30 s" },
       { value: 45, label: "45 s" },
+      { value: 60, label: "60 s" },
     ],
-    hint: "Time to make a choice. When it runs out, the game rolls for you.",
+    hint: "Time to make a choice. When it runs out, the game plays for you: it rolls, picks a random target, and keeps your Shield.",
   },
   {
     key: "gameSpeed",
@@ -148,7 +149,7 @@ export const SC2_DEFAULT_SETTINGS: SC2Settings = {
   doublesRollAgain: true,
   boardLayout: "classic",
   disabledCards: [],
-  choiceTimerSeconds: 0,
+  choiceTimerSeconds: 60,
   gameSpeed: "normal",
 };
 
