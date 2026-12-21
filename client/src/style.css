@@ -3516,3 +3516,25 @@ button.spl-gem.selected {
     animation: none;
   }
 }
+
+/* Space Chase pixel-art ships: keep pixels crisp, cycle the 3-frame flame strip. */
+.sc2-shipimg,
+.sc2-flamestrip {
+  image-rendering: pixelated;
+}
+.sc2-flamestrip {
+  animation: sc2-flameframes 0.3s steps(3) infinite;
+}
+@keyframes sc2-flameframes {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-384px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc2-flamestrip {
+    animation: none;
+  }
+}

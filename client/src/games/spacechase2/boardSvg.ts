@@ -9,6 +9,7 @@
  * (danger: black holes), Steel White pad lights #D6E0EC / #F2F6FB / #9AA8BA.
  */
 import { SC2_COLOR_INFO, SC2_SHIP_INFO, type SC2ColorScheme, type SC2ShipDesign } from "@backbone/shared";
+import { SHIP_ART } from "./shipArt.js";
 import { curvePath, getTrack, linkCurve, PAD_COUNT, PAD_SIZE, WORLD_W } from "./track.js";
 
 export const PAL = {
@@ -142,11 +143,36 @@ export function boardSvg(tubes: Link[], holes: Link[]): string {
     ${route}${trailSvg}${tubeSvg}${dockSvg}${pads.join("")}${finish}`;
 }
 
+/** Where the art lives (Vite serves client/public at the site root). */
+const ART = "/games/spacechase2";
+/** Ship sprite size in world units (the art is 1024 x 1024, ship centred). */
+const SHIP_SIZE = 72;
+
+/** One flame (3-frame strip, 128 x 256 per frame) hanging below a nozzle, animated by CSS. */
+function flameStrip(scheme: string, x: number, y: number, w: number): string {
+  const k = SHIP_SIZE / 1024;
+  const width = 150 * w * k;
+  const cx = (x - 512) * k;
+  const top = (y - 512) * k - 2;
+  return `<svg x="${(cx - width / 2).toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${(width * 2).toFixed(2)}" viewBox="0 0 128 256" overflow="hidden"><image class="sc2-flamestrip" href="${ART}/flames/flame_${scheme}_3f.png" width="384" height="256" preserveAspectRatio="none"/></svg>`;
+}
+
 /**
- * A ship sprite pointing up, centred on (0,0), in the player's color scheme.
- * A stand-in until the pixel-art ships arrive (one per design and color).
+ * A ship sprite pointing up, centred on (0,0), in the player's color scheme:
+ * the pixel art (plus its flames) when it has arrived, else a code-drawn
+ * stand-in.
  */
-export function shipSvg(design: string, scheme: string, label?: string): string {
+export function shipSvg(design: string, scheme: string): string {
+  const nozzles = SHIP_ART[design as SC2ShipDesign];
+  if (nozzles && scheme in SC2_COLOR_INFO) {
+    const h = SHIP_SIZE / 2;
+    return `<g class="sc2-shipart">${nozzles.map((n) => flameStrip(scheme, n.x, n.y, n.w)).join("")}<image class="sc2-shipimg" href="${ART}/ships/ship_${design}_${scheme}.png" x="${-h}" y="${-h}" width="${SHIP_SIZE}" height="${SHIP_SIZE}"/></g>`;
+  }
+  return codeShipSvg(design, scheme);
+}
+
+/** The code-drawn stand-in for designs whose art hasn't arrived yet. */
+function codeShipSvg(design: string, scheme: string): string {
   const c = SC2_COLOR_INFO[scheme as SC2ColorScheme] ?? SC2_COLOR_INFO.cobalt_dart;
   const twin = SC2_SHIP_INFO[design as SC2ShipDesign]?.twinEngine ?? false;
   const flame = (x: number) =>
@@ -161,5 +187,5 @@ export function shipSvg(design: string, scheme: string, label?: string): string 
     <rect x="-3" y="-2" width="6" height="18" fill="${c.sub}"/>
     <polygon points="0,-20 5,-9 0,-2 -5,-9" fill="${c.canopyBase}" stroke="${o}" stroke-width="1.5"/>
     <rect x="-2" y="-16" width="2" height="4" fill="${c.canopyGlint}"/>
-  </g>${label ? `<g class="sc2-tag"><rect x="-36" y="34" width="72" height="20" fill="${o}" stroke="${c.primary}" stroke-width="2"/><text y="49" text-anchor="middle">${label}</text></g>` : ""}`;
+  </g>`;
 }

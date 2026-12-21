@@ -10,7 +10,7 @@ approved files into the game.
 3. Keep each ZIP under 25 MB (GitHub's limit for web uploads).
 4. Click **Commit changes**.
 
-Don't rename the ZIPs; the names below tell Claude what's inside.
+Don't rename the ZIPs; the names below tell Claude what's inside. Uploading an unzipped folder with the same name (e.g. `dart_wing/`) works too.
 
 ## ZIPs we're expecting
 
@@ -20,11 +20,11 @@ Don't rename the ZIPs; the names below tell Claude what's inside.
 - [ ] `apex_dart.zip`
 - [ ] `prism_moth.zip`
 - [ ] `valkyrie_spike.zip`
-- [ ] `dart_wing.zip`
-- [ ] `astro_comet.zip`
-- [ ] `chunky_monkey.zip`
+- [x] `dart_wing.zip` (received as a folder, checked, in the game)
+- [x] `astro_comet.zip` (received as a folder, checked, in the game)
+- [x] `chunky_monkey.zip` (received as a folder, checked, in the game)
 - [ ] `phantom_mantis.zip`
-- [ ] `flames.zip`
+- [x] `flames.zip` (received as a folder, checked, in the game)
 
 **Game assets** (the 16 asset chats)
 - [ ] `board_pieces.zip` (chat 1)
