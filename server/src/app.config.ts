@@ -2,12 +2,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { defineRoom, defineServer, monitor, playground, WebSocketTransport } from "colyseus";
-import { ARENA, CATAN, PAPERIO, PERFECT_PALACE, SPACE_CHASE, SPLENDOR, TICTACTOE, WATER_FIGHT } from "@backbone/shared";
+import { ARENA, CATAN, PAPERIO, PERFECT_PALACE, SPACE_CHASE, SPACE_CHASE_2, SPLENDOR, TICTACTOE, WATER_FIGHT } from "@backbone/shared";
 import { ArenaRoom } from "./games/arena/ArenaRoom.js";
 import { CatanRoom } from "./games/catan/CatanRoom.js";
 import { PaperIoRoom } from "./games/paperio/PaperIoRoom.js";
 import { PerfectPalaceRoom } from "./games/perfectpalace/PerfectPalaceRoom.js";
 import { SpaceChaseRoom } from "./games/spacechase/SpaceChaseRoom.js";
+import { SpaceChase2Room } from "./games/spacechase2/SpaceChase2Room.js";
 import { SplendorRoom } from "./games/splendor/SplendorRoom.js";
 import { TicTacToeRoom } from "./games/tictactoe/TicTacToeRoom.js";
 import { WaterFightRoom } from "./games/waterfight/WaterFightRoom.js";
@@ -49,6 +50,7 @@ const server = defineServer({
     [PERFECT_PALACE]: defineRoom(PerfectPalaceRoom),
     [PAPERIO]: defineRoom(PaperIoRoom),
     [WATER_FIGHT]: defineRoom(WaterFightRoom),
+    [SPACE_CHASE_2]: defineRoom(SpaceChase2Room),
   },
 
   express: (app) => {

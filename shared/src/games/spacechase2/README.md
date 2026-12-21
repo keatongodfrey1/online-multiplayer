@@ -1,6 +1,6 @@
 # Space Chase (v2): `spacechase2`
 
-The rules engine for the new Space Chase. The game design lives in a separate repo, **keatongodfrey1/Space-Chase**. Attach it when working on this game:
+The new Space Chase: a pure rules engine (`engine/`), the synced schema (`index.ts`), the room (`server/src/games/spacechase2/`) and the view (`client/src/games/spacechase2/`). The game design lives in a separate repo, **keatongodfrey1/Space-Chase**. Attach it when working on this game:
 
 - `design/GAME_DESIGN.md`: source of truth for rules, settings, board, cards, abilities, ships and color schemes, and the status / next steps list
 - `design/STYLE_GUIDE.md`, `design/ASSET_CHECKLIST.md`, `design/prompts/`: art style, the list of images still needed, image-generator prompts
@@ -13,9 +13,16 @@ Rule rulings decided with the owner (Dec 20, 2026), beyond the design doc:
 - Tractor Beam, Warp Swap and EMP Blast: free action, once per turn, before rolling or drawing; doubles and extra turns count as new turns.
 
 Online-play decisions (Dec 21, 2026), for the room (phase 2):
-- A player who leaves and doesn't reconnect within the framework's grace period is taken over by an Easy bot; if they rejoin they get their ship back.
-- Choice timer defaults to 60 s (options Off/10/20/30/45/60; the host can change it). On timeout the game plays for that player: it rolls, picks a random legal target/option, and answers Shield prompts with Keep (`defaultAction`).
+- A player who leaves and doesn't reconnect within the framework's grace period is taken over by an Easy bot; anyone who joins with the room code can take that ship back. A player whose connection drops is flown by the bot after 8 s until they reconnect.
+- Choice timer defaults to 60 s (options Off/10/20/30/45/60; the host can change it). On timeout the game plays for that player: it rolls, picks a legal target/option for them, and answers Shield prompts with Keep (`defaultAction`).
 - Satellite's peek and the deck order are private to the drawer (others only see that the deck is being rearranged).
 - The game ends as soon as one ship reaches 100; everyone else is ranked by position (`standings`).
+
+How the room works (phase 2):
+- The room is a thin adapter: it routes `SC2Msg.ACTION` to whoever the engine is waiting on (`playersToAct`) and runs one timer for bots, dropped players and timeouts. New engine action types must be added to `server/src/games/spacechase2/sanitize.ts` (and new prompt kinds to `AWAIT_KINDS` in `save.ts`); `server/test/spacechase2.test.ts` sends every action type from a real client.
+- Lobby: each player picks design, color (one per player) and ability (one per player unless Duplicate abilities is on) with `SC2Msg.PICK`; the host changes settings with `SC2Msg.CONFIG`, checked against `SC2_SETTINGS`.
+- Engine player ids are `p0`..`p5` in seat order; events and the prompt refer to ships by these ids.
+- Show, don't hide: every engine event becomes a public `SC2Event` with a ready-made line naming the players. The Satellite peek is sent only to the drawer (`SC2Msg.PEEK`) and re-sent after a refresh.
+- The view uses a placeholder 10 x 10 board until the pixel art lands (phase 3).
 
 The old game (`spacechase`, and `Space Chase/` at the repo root) is reference only and will be removed once this one is playable.

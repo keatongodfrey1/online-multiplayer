@@ -188,7 +188,6 @@ export interface GameState {
   awaiting: Awaiting | null;
   queue: Step[];
   nextBatch: number;
-  /** Whether the most recent blockable step was blocked by a shield. */
   winner: PlayerId | null;
   winReason: WinReason | null;
 }

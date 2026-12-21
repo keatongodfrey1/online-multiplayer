@@ -2,7 +2,7 @@
  * Every game registers itself here with one entry.
  * The home screen's "create a game" menu is generated from this list.
  */
-import { ARENA, CATAN, PAPERIO, PERFECT_PALACE, SPACE_CHASE, SPLENDOR, TICTACTOE, WATER_FIGHT } from "@backbone/shared";
+import { ARENA, CATAN, PAPERIO, PERFECT_PALACE, SC2_DESCRIPTION, SPACE_CHASE, SPACE_CHASE_2, SPLENDOR, TICTACTOE, WATER_FIGHT } from "@backbone/shared";
 import type { GameDefinition } from "../framework/GameView.js";
 import {
   renderWaterFightGameSummary,
@@ -22,6 +22,11 @@ import {
   renderSpaceChaseLobbySettings,
   SpaceChaseView,
 } from "./spacechase/SpaceChaseView.js";
+import {
+  renderSpaceChase2GameSummary,
+  renderSpaceChase2LobbySettings,
+  SpaceChase2View,
+} from "./spacechase2/SpaceChase2View.js";
 import {
   renderSplendorGameSummary,
   renderSplendorLobbySettings,
@@ -65,6 +70,15 @@ export const games: GameDefinition[] = [
     createView: () => new SpaceChaseView(),
     renderLobbySettings: renderSpaceChaseLobbySettings,
     renderGameSummary: renderSpaceChaseGameSummary,
+  },
+  {
+    gameType: SPACE_CHASE_2,
+    // "(new)" while the old Space Chase is still listed; drop it when that one is removed.
+    displayName: "Space Chase (new)",
+    description: `${SC2_DESCRIPTION} 2-6 players.`,
+    createView: () => new SpaceChase2View(),
+    renderLobbySettings: renderSpaceChase2LobbySettings,
+    renderGameSummary: renderSpaceChase2GameSummary,
   },
   {
     gameType: PERFECT_PALACE,
