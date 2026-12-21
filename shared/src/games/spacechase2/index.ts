@@ -12,6 +12,7 @@ import { ArraySchema, Schema, type } from "@colyseus/schema";
 import { BasePlayer, BaseState } from "../../state.js";
 
 export * from "./constants.js";
+export * from "./pacing.js";
 export * as SpaceChase2Engine from "./engine/index.js";
 
 export const SC2Msg = {

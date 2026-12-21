@@ -146,6 +146,7 @@ describe("space chase 2 room", () => {
     const clients: SdkRoom[] = [];
     for (let i = 0; i < humans; i++) clients.push(await colyseus.connectTo(room as any, { nickname: `Player${i}` }));
     room.botDelayOverrideMs = 20;
+    room.animationScale = 0; // don't wait for on-screen animations
     room.revealHoldMs = 60;
     room.state.config.choiceTimerSeconds = 0; // tests drive every choice
     return { room, clients };
@@ -455,6 +456,37 @@ describe("space chase 2 room", () => {
     assert.ok(room.state.events.some((ev) => ev.player === "p2" && ev.type !== "TURN_START"), "p2 took a turn on its own");
   });
 
+  it("waits for the animations before a computer acts or a countdown starts", async function () {
+    this.timeout(15_000);
+    const { room, clients } = await startedGame(1, 9, async (r, cs) => {
+      cs[0]!.send(LobbyMsg.ADD_BOT, {});
+      await until(() => r.state.players.size === 2);
+      // Real on-screen timing from the very first decision (set before the start,
+      // or the bot's first roll is already scheduled on the test's zero timing).
+      r.animationScale = 1;
+      r.botDelayOverrideMs = 1000; // long enough that the human's roll-off always lands first
+      r.state.config.gameSpeed = "turbo";
+      r.state.config.choiceTimerSeconds = 30;
+    });
+    room.engine.forcedDice.push(6, 6, 2, 1);
+    clients[0]!.send(SC2Msg.ACTION, { type: "ROLLOFF" });
+    // The bot rolls after the human's roll-off dice have been shown, not straight away.
+    await sleep(150);
+    assert.strictEqual(room.engine.rolloff.pending.length, 1, "the bot hasn't rolled during the dice animation");
+    await until(() => room.engine.phase === "playing", 5000);
+    const shown = Date.now();
+    // The human's countdown starts after the turn-order animation, so it's more than the 30 s timer away.
+    assert.ok(room.state.actionDeadline - shown > 30_000, "countdown starts after the animations");
+    room.engine.forcedDice.push(1, 2);
+    const before = room.engine;
+    clients[0]!.send(SC2Msg.ACTION, { type: "ROLL" });
+    await until(() => room.engine !== before);
+    await sleep(200);
+    assert.strictEqual(room.engine.turn!.playerId, "p1", "bot's turn");
+    assert.strictEqual(room.engine.players[1]!.position, 0, "the bot waits while the human's roll and move play out");
+    await until(() => room.engine.players[1]!.position > 0 || room.engine.turn!.playerId === "p0", 6000);
+  });
+
   // ---- ending, rematch, saves ----
 
   it("holds a winner beat, then ends with the winner; rematch starts fresh", async () => {
@@ -500,6 +532,7 @@ describe("space chase 2 room", () => {
     const room2 = (await colyseus.createRoom(SPACE_CHASE_2, {})) as unknown as SpaceChase2Room;
     const h2 = await colyseus.connectTo(room2 as any, { nickname: "Player0" });
     room2.botDelayOverrideMs = 20;
+    room2.animationScale = 0;
     h2.send(LobbyMsg.LOAD, blob);
     await until(() => room2.state.loadedSave !== "" && room2.state.players.size === 2);
     h2.send(LobbyMsg.START, {});

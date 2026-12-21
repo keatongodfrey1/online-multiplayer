@@ -1157,3 +1157,16 @@ describe("spacechase2 engine - bot vs bot fuzz", () => {
     assert.deepEqual(E.chooseBotAction(k.s, "p1", rng), { type: "CHOOSE_PLAYER", playerId: "p1", targetId: "p3" });
   });
 });
+
+describe("space chase 2 pacing table", () => {
+  it("times moves by distance and scales with game speed", async () => {
+    const { sc2EventMs, sc2MoveMs, SC2_MAX_HOP_MOVE_MS } = await import("@backbone/shared");
+    const move = (from: number, to: number, detail = "dice") => ({ type: "MOVE", from, to, detail });
+    assert.ok(sc2EventMs(move(0, 10), "normal") > sc2EventMs(move(0, 3), "normal"), "longer moves take longer");
+    assert.strictEqual(sc2MoveMs(0, 99, "card"), SC2_MAX_HOP_MOVE_MS, "capped");
+    assert.strictEqual(sc2EventMs(move(4, 18, "tube"), "normal"), sc2MoveMs(4, 18, "tube"));
+    const card = { type: "CARD_DRAWN", from: 0, to: 0, detail: "" };
+    assert.ok(sc2EventMs(card, "turbo") < sc2EventMs(card, "fast") && sc2EventMs(card, "fast") < sc2EventMs(card, "normal"));
+    assert.ok(sc2EventMs({ type: "SOMETHING_NEW", from: 0, to: 0, detail: "" }, "normal") > 0, "unknown events still get a beat");
+  });
+});

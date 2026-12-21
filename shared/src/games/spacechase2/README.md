@@ -23,6 +23,7 @@ How the room works (phase 2):
 - Lobby: each player picks design, color (one per player) and ability (one per player unless Duplicate abilities is on) with `SC2Msg.PICK`; the host changes settings with `SC2Msg.CONFIG`, checked against `SC2_SETTINGS`.
 - Engine player ids are `p0`..`p5` in seat order; events and the prompt refer to ships by these ids.
 - Show, don't hide: every engine event becomes a public `SC2Event` with a ready-made line naming the players. The Satellite peek is sent only to the drawer (`SC2Msg.PEEK`) and re-sent after a refresh.
-- The view uses a placeholder 10 x 10 board until the pixel art lands (phase 3).
+- Phase 3 view (`client/src/games/spacechase2/`): `track.ts` lays 100 pads along a winding route that climbs up the screen (tested: pads never overlap, the route always climbs); `boardSvg.ts` draws the board in the style-guide palette (code-drawn stand-ins until the pixel-art tiles and ships arrive); `SpaceChase2View.ts` plays every public event in order from a queue (dice tumble, hop-by-hop moves, tube and black-hole flights, warps, CRASH!, card flips) with a camera that follows the action; `sfx.ts` synthesizes the sound effects and music (per-device switches, unlocked by the first tap).
+- Timing is one shared table, `pacing.ts`: the client paces each animation by it, and the room waits that long (`busyUntil`) before a computer acts or a countdown starts, so nobody's clock runs while the board is still moving. Ships are drawn from the animation's positions, and your own prompt appears only once the queue has finished.
 
 The old game (`spacechase`, and `Space Chase/` at the repo root) is reference only and will be removed once this one is playable.
