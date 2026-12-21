@@ -2806,3 +2806,424 @@ button.spl-gem.selected {
 .fw-info-popover:focus {
   outline: none;
 }
+
+/* ===================== Space Chase (v2) =====================
+   Global (the lobby hangar/settings render while the in-game view is
+   unmounted). Phase-2 placeholder board; the pixel-art screens replace the
+   board look later, the layout and prompts stay. Dark tokens only. */
+#app:has(.sc2) {
+  max-width: none;
+  padding: 12px;
+}
+#app:has(.sc2) .room {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#app:has(.sc2) .room-header,
+#app:has(.sc2) #phase-root {
+  width: min(1180px, 100%);
+}
+.sc2 {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sc2-main,
+.sc2-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+@media (min-width: 900px) and (min-height: 600px) and (orientation: landscape) {
+  .sc2 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+    align-items: start;
+  }
+}
+.sc2-banner {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-size: 1.05rem;
+}
+.sc2-banner.live {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+  font-weight: 600;
+}
+.sc2-dice {
+  font-size: 2rem;
+  line-height: 1;
+  letter-spacing: 2px;
+}
+.sc2-board-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sc2-board {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 2px;
+  width: min(100%, 78vh);
+  margin: 0 auto;
+}
+.sc2-cell {
+  position: relative;
+  aspect-ratio: 1;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px;
+  overflow: hidden;
+  font-size: 0.62rem;
+}
+.sc2-cell.tube {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, var(--card));
+}
+.sc2-cell.hole {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, var(--card));
+}
+.sc2-cell.finish {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 18%, var(--card));
+}
+.sc2-num {
+  color: var(--muted);
+}
+.sc2-mark {
+  position: absolute;
+  right: 2px;
+  top: 1px;
+  font-size: 0.58rem;
+}
+.sc2-tokens {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+}
+.sc2-token {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 50%;
+  border: 2px solid;
+  color: var(--bg);
+  font-weight: 800;
+  font-size: 0.7rem;
+}
+.sc2-token.me {
+  outline: 2px solid var(--text);
+}
+.sc2-token.turn {
+  box-shadow: 0 0 0 3px var(--warn);
+}
+.sc2-start {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sc2-legend {
+  font-size: 0.8rem;
+  text-align: center;
+}
+.sc2-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sc2-topbtns {
+  display: inline-flex;
+  gap: 6px;
+}
+.sc2-ic {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.sc2-prompt {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+.sc2-prompt.mine {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 10%, var(--card));
+}
+.sc2-prompt p {
+  margin: 0 0 8px;
+}
+.sc2-prompt-card {
+  color: var(--warn);
+}
+.sc2-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sc2-btns.col {
+  flex-direction: column;
+}
+.sc2-btns button.picked,
+.sc2-chip.picked,
+.sc2-colorchip.picked {
+  border: 2px solid var(--ok);
+  background: color-mix(in srgb, var(--ok) 18%, var(--card));
+}
+.sc2-free {
+  margin-top: 6px;
+}
+.sc2-countdown {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.sc2-countdown.urgent {
+  color: var(--warn);
+  font-weight: 700;
+}
+.sc2-peek {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sc2-peek li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sc2-peek-n {
+  width: 1.6rem;
+  text-align: center;
+  color: var(--muted);
+}
+.sc2-peek-name {
+  flex: 1;
+}
+.sc2-lastroll {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sc2-ships {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sc2-shiprow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+.sc2-shiprow.turn {
+  border-color: var(--warn);
+}
+.sc2-shiprow.me .sc2-shipname b {
+  color: var(--accent);
+}
+.sc2-shipname {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.sc2-ability {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.sc2-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.sc2 .badge.ok,
+.sc2-lobby .badge.ok {
+  color: var(--ok);
+  border: 1px solid var(--ok);
+  background: transparent;
+}
+.sc2-pos {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sc2-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 3px solid;
+  flex: none;
+}
+.sc2-swatch.big {
+  width: 24px;
+  height: 24px;
+  vertical-align: middle;
+}
+.sc2-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+.sc2-log ol {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.sc2-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70; /* below the turn toast (90) and the reconnect overlay (100) */
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 8vh;
+}
+.sc2-modal {
+  width: min(420px, 92vw);
+  background: var(--card);
+  color: var(--text);
+  border: 2px solid var(--accent);
+  border-radius: 16px;
+  padding: 18px;
+  text-align: center;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+}
+.sc2-cardpanel-who {
+  color: var(--muted);
+}
+.sc2-cardpanel-name {
+  font-size: 1.6rem;
+  font-weight: 800;
+  margin: 6px 0;
+  color: var(--warn);
+}
+.sc2-cardpanel-text {
+  font-size: 1.1rem;
+  margin-bottom: 12px;
+}
+.sc2-result-trophy {
+  font-size: 3rem;
+}
+.sc2-result-name {
+  font-size: 1.8rem;
+  font-weight: 800;
+  color: var(--warn);
+}
+.sc2-standings {
+  list-style: none;
+  padding: 0;
+  text-align: left;
+  width: fit-content;
+  margin: 8px auto 14px;
+}
+
+/* ---- lobby hangar + settings ---- */
+.sc2-lobby {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sc2-h {
+  margin: 6px 0 2px;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sc2-hangar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sc2-pickrow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sc2-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sc2-chip,
+.sc2-colorchip,
+.sc2-cardchip {
+  padding: 8px 10px;
+  min-height: 44px;
+  font-size: 0.85rem;
+}
+.sc2-colorchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sc2-abilitypick {
+  display: inline-flex;
+  align-items: center;
+}
+.sc2-toggle {
+  min-width: 72px;
+}
+.sc2-toggle.on {
+  border: 2px solid var(--ok);
+  color: var(--ok);
+}
+.sc2-cardgrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.sc2-cardchip.off {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.sc2-bots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sc2-botrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sc2-summary {
+  margin: 4px 0;
+}

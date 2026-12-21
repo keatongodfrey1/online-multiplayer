@@ -8,3 +8,4 @@ export * from "./games/catan/index.js";
 export * from "./games/perfectpalace/index.js";
 export * from "./games/paperio/index.js";
 export * from "./games/waterfight/index.js";
+export * from "./games/spacechase2/index.js";

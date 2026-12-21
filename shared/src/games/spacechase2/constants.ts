@@ -121,7 +121,7 @@ export const SC2_SETTINGS: readonly SC2Setting[] = [
       { value: 45, label: "45 s" },
       { value: 60, label: "60 s" },
     ],
-    hint: "Time to make a choice. When it runs out, the game plays for you: it rolls, picks a random target, and keeps your Shield.",
+    hint: "Time to make a choice. When it runs out, the game plays for you: it rolls, picks a target, and keeps your Shield.",
   },
   {
     key: "gameSpeed",
