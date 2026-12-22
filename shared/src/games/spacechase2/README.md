@@ -20,7 +20,7 @@ Online-play decisions (Dec 21, 2026), for the room (phase 2):
 
 How the room works (phase 2):
 - The room is a thin adapter: it routes `SC2Msg.ACTION` to whoever the engine is waiting on (`playersToAct`) and runs one timer for bots, dropped players and timeouts. New engine action types must be added to `server/src/games/spacechase2/sanitize.ts` (and new prompt kinds to `AWAIT_KINDS` in `save.ts`); `server/test/spacechase2.test.ts` sends every action type from a real client.
-- Lobby: each player picks design, color (one per player) and ability (one per player unless Duplicate abilities is on) with `SC2Msg.PICK`; the host changes settings with `SC2Msg.CONFIG`, checked against `SC2_SETTINGS`.
+- Before the race: each player picks design, color (one per player) and ability (one per player unless Duplicate abilities is on) with `SC2Msg.PICK`; the host changes settings with `SC2Msg.CONFIG`, checked against `SC2_SETTINGS`.
 - Engine player ids are `p0`..`p5` in seat order; events and the prompt refer to ships by these ids.
 - Show, don't hide: every engine event becomes a public `SC2Event` with a ready-made line naming the players. The Satellite peek is sent only to the drawer (`SC2Msg.PEEK`) and re-sent after a refresh.
 - Phase 3 view (`client/src/games/spacechase2/`): `track.ts` lays 100 pads along a winding route that climbs up the screen (tested: pads never overlap, the route always climbs); `boardSvg.ts` lays the artist's tiles, tubes, trails, dock and gate along it (split into bands so the view can hide what's off screen); `SpaceChase2View.ts` plays every public event in order from a queue (dice tumble, hop-by-hop moves, tube and black-hole flights, warps, CRASH!, card flips) with a camera that follows the action; `sfx.ts` synthesizes the sound effects and music (per-device switches, unlocked by the first tap).
@@ -30,7 +30,14 @@ How it looks (Dec 22, 2026): everything on this game's screens should look like 
 - Type is three pixel fonts in `client/public/games/spacechase2/fonts/` (Jersey 25 for titles and big numbers, 15 for text, 10 for small print; SIL Open Font License). `.sc2-chrome` is the metal title style.
 - `cardFace.ts` holds each card's big result ("ALL SHIPS +3") and colors the key words of the owner's rule text without changing it. A test keeps the two in agreement. Text shrinks to fit the frame's windows in code (`fitCard`).
 - `cutscene.ts` plays full-screen scenes for big moments only (bumped to Start, swaps, EMP Blast, losing 2+ turns, tube rides and black holes of 20+ spaces). `sc2CutsceneFor` in `pacing.ts` decides, so the room waits for the scene too; Turbo skips them. Other events slam a title banner onto the board (`bannerFor`).
-- `fx.ts` plays the effect strips on the board; `howToPlay.ts` is the five-panel guide, opened from the lobby and in game.
-- The shared lobby, header and results are restyled by CSS only, scoped with `:has(.sc2, .sc2-lobby, .sc2-summary)` so no other game changes. No emoji: use the kit's icons. `pixelIcons.ts` draws four stand-ins (save, bell on, bell off, timer) until the artist's versions arrive.
+- `fx.ts` plays the effect strips on the board; `howToPlay.ts` is the five-panel guide, opened from the main menu and the pause menu.
+- No emoji: use the kit's icons. `icon("...")` in `menuButton.ts` draws one.
+
+Its own screens, start to finish (Dec 22, 2026). The owner rejected the old one-page lobby ("this long page is all wrong"): the game never shows Game Night's pages, fills the window, and has one step per screen.
+- `titleScreen.ts`: loading, press start, main menu, and play (name, new game or a friend's code). `settings.ts`: music and effects volume, turn chime, full screen (per device). `menuParts.ts` lists the art the loading screen waits for.
+- `hangar.ts`: pick the ship, then its color, then its ability, one at a time in the big bay (swipe, wheel, arrow keys or buttons) with the next five in the small bays. The big bay is a carousel that follows the finger. The ability step plays each ability as a looping scene in the big bay (`abilityDemo.ts`: a drawing plus timed keys per part) starring the player's own ship, with its uses as lights. The color step shows only the ships: no color name and no swatches (owner's call, Dec 22, 2026). Then the launch bay: everyone's ships, the code, CPUs, and the host's rules, card deck and saved races. A pick is sent on Select; `ready` tells the others who is still choosing (it doesn't hold up the launch).
+- `pauseMenu.ts` and `SC2Msg.PAUSE`: any player can pause the race for everyone, and any player can resume it. The room stops its clocks, ignores actions, and moves every deadline back by the length of the pause.
+- `results.ts`: the podium, rematch and main menu.
+- Placing things on painted rooms: the room is a box with the art's own shape, and everything in it is placed by percent (`.sc2-bays-stage`, `.sc2-podium-stage`, `.sc2-console` in `style.css`). The hangar art has SELECT SHIP painted in, so a sign covers it on the other steps.
 
 The old game (`spacechase`, and `Space Chase/` at the repo root) is reference only. It stays, with its menu entry, until the owner asks to retire it.

@@ -3,7 +3,7 @@
  * pieces, not one painted image") and the ships, as SVG. The pieces are the artist's pixel art (client/public/games/spacechase2),
  * laid out along the geometry in track.ts.
  */
-import { SC2_COLOR_INFO, type SC2ShipDesign } from "@backbone/shared";
+import { SC2_CARD_KEY_BY_ID, SC2_COLOR_INFO, type SC2ShipDesign } from "@backbone/shared";
 import { SHIP_ART } from "./shipArt.js";
 import {
   alongCurve,
@@ -211,9 +211,15 @@ function flameStrip(scheme: string, x: number, y: number, w: number): string {
 }
 
 /** A ship sprite pointing up, centred on (0,0), in the player's colors, with a flame on every nozzle. */
-export function shipSvg(design: string, scheme: string): string {
+/** A card's illustration. */
+export function cardArt(id: number): string {
+  return `${ART}/cards/card_art_${SC2_CARD_KEY_BY_ID[id]}.webp`;
+}
+
+/** `big` uses the larger picture (for a ship shown close up). */
+export function shipSvg(design: string, scheme: string, big = false): string {
   const d = design in SHIP_ART ? (design as SC2ShipDesign) : "star_lance";
   const c = scheme in SC2_COLOR_INFO ? scheme : "cobalt_dart";
   const h = SHIP_SIZE / 2;
-  return `<g class="sc2-shipart">${SHIP_ART[d].map((n) => flameStrip(c, n.x, n.y, n.w)).join("")}<image href="${ART}/ships/ship_${d}_${c}.png" x="${-h}" y="${-h}" width="${SHIP_SIZE}" height="${SHIP_SIZE}"/></g>`;
+  return `<g class="sc2-shipart">${SHIP_ART[d].map((n) => flameStrip(c, n.x, n.y, n.w)).join("")}<image href="${ART}/ships/${big ? `big/ship_${d}_${c}.webp` : `ship_${d}_${c}.png`}" x="${-h}" y="${-h}" width="${SHIP_SIZE}" height="${SHIP_SIZE}"/></g>`;
 }

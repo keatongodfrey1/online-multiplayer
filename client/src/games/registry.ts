@@ -22,11 +22,10 @@ import {
   renderSpaceChaseLobbySettings,
   SpaceChaseView,
 } from "./spacechase/SpaceChaseView.js";
-import {
-  renderSpaceChase2GameSummary,
-  renderSpaceChase2LobbySettings,
-  SpaceChase2View,
-} from "./spacechase2/SpaceChase2View.js";
+import { HangarScreen } from "./spacechase2/hangar.js";
+import { ResultsScreen } from "./spacechase2/results.js";
+import { SpaceChase2View } from "./spacechase2/SpaceChase2View.js";
+import { openTitleScreen as openSpaceChase2Title } from "./spacechase2/titleScreen.js";
 import {
   renderSplendorGameSummary,
   renderSplendorLobbySettings,
@@ -76,9 +75,9 @@ export const games: GameDefinition[] = [
     // "(new)" while the old Space Chase is still listed; drop it when that one is removed.
     displayName: "Space Chase (new)",
     description: `${SC2_DESCRIPTION} 2-6 players.`,
+    openTitleScreen: openSpaceChase2Title,
+    ownScreens: { lobby: () => new HangarScreen(), results: () => new ResultsScreen() },
     createView: () => new SpaceChase2View(),
-    renderLobbySettings: renderSpaceChase2LobbySettings,
-    renderGameSummary: renderSpaceChase2GameSummary,
   },
   {
     gameType: PERFECT_PALACE,

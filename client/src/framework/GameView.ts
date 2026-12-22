@@ -9,6 +9,23 @@ import type { BaseState } from "@backbone/shared";
 
 export interface GameViewContext {
   mySessionId: string;
+  /** Give up this player's seat and leave the room (for a game's own menu; ask first). */
+  leave(): void;
+}
+
+/** What a game's own title screen can do (see GameDefinition.openTitleScreen). */
+export interface TitleScreenContext {
+  /** The name this device used last ("" = none yet). */
+  nickname: string;
+  /** "title" when arriving from Game Night; "menu" when coming back from a room. */
+  startAt: "title" | "menu";
+  /** Something to tell the player ("You were removed from the game by the host."). */
+  notice?: string;
+  /** Create a room / join one by code. Success replaces the screen; failure rejects with a readable message. */
+  create(nickname: string): Promise<void>;
+  join(code: string, nickname: string): Promise<void>;
+  /** Back to the Game Night home screen. */
+  quit(): void;
 }
 
 export interface GameView {
@@ -30,6 +47,20 @@ export interface GameDefinition {
   displayName: string;
   /** Short description for the create menu. */
   description: string;
+  /**
+   * Optional front door: the game's own title screen and main menu, shown
+   * between Game Night and the lobby, and again after leaving a room. Returns
+   * its cleanup. Without one, Game Night creates the room straight away.
+   */
+  openTitleScreen?(root: HTMLElement, ctx: TitleScreenContext): () => void;
+  /**
+   * Optional full-screen lobby and results, drawn entirely by the game: Game
+   * Night then shows no page, header or card of its own around it, in any
+   * phase. Each is a GameView mounted once for its phase, so it keeps its own
+   * place and redraws itself from room.onStateChange. New games should have
+   * this. (renderLobbySettings and renderGameSummary are for games without it.)
+   */
+  ownScreens?: { lobby(): GameView; results(): GameView };
   /** Factory - a fresh view per mounted game. */
   createView(): GameView;
   /**

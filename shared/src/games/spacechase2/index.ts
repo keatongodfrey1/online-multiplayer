@@ -29,6 +29,8 @@ export const SC2Msg = {
    *   { type: "SHIELD", answer: "block" | "keep" }
    */
   ACTION: "spacechase2/action",
+  /** Pause or resume the game for everyone; any player in the race may do either. Payload: { on: boolean }. */
+  PAUSE: "spacechase2/pause",
   /** Host-only, lobby-only. Payload: { key: keyof SC2Settings, value } (see SC2_SETTINGS). */
   CONFIG: "spacechase2/config",
   /**
@@ -56,6 +58,8 @@ export class SC2Player extends BasePlayer {
   @type("string") ability = "";
   /** Bots only: "easy" | "sneaky". */
   @type("string") botLevel = "";
+  /** Lobby: finished choosing a ship, color and ability (the others see "Choosing" until then). */
+  @type("boolean") ready = false;
 }
 
 /** The host's game settings (mirrors SC2Settings; deckReshuffles -1 = unlimited). */
@@ -225,4 +229,6 @@ export class SC2State extends BaseState {
   @type(SC2Result) result = new SC2Result();
   /** Epoch ms the current choice times out (0 = no countdown). */
   @type("float64") actionDeadline = 0;
+  /** Engine id of whoever paused the game ("" = running). Stops every clock for everyone. */
+  @type("string") pausedBy = "";
 }

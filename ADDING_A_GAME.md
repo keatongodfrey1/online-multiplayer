@@ -131,6 +131,31 @@ site-wide preference). See SplendorView and CatanView for the pattern.
 },
 ```
 
+**Give the game its own screens.** A new or refreshed game should look like a
+real video game from its first screen to its last, not like a page inside Game
+Night. Draw every screen yourself, full screen, one step per screen, and don't
+borrow the look of Game Night's shared pages:
+
+```ts
+  openTitleScreen: openFooTitle,   // title screen + main menu, before the room exists
+  ownScreens: { lobby: () => new FooLobby(), results: () => new FooResults() },
+```
+
+- `openTitleScreen(root, ctx)` runs when the player picks the game (and again
+  after they leave a room). It calls `ctx.create()`, `ctx.join()` or
+  `ctx.quit()`, and returns its cleanup.
+- With `ownScreens`, the framework shows no header, card or page of its own in
+  any phase. `lobby()`, `createView()` and `results()` are `GameView`s, each
+  mounted once for its phase; they send the usual `LobbyMsg`s themselves and
+  leave with `ctx.leave()`. The reconnect notice still appears on top.
+- Pausing belongs to the room: stop its clocks and ignore actions, so it
+  pauses for everyone. See `handlePause` in `SpaceChase2Room.ts`.
+
+`client/src/games/spacechase2/` (`titleScreen.ts`, `hangar.ts`, `results.ts`,
+`pauseMenu.ts`, `settings.ts`) is the example to follow.
+
+The two hooks below are for older games that still use the shared lobby page.
+
 Optional: if your game has pre-game settings (e.g. Splendor's turn timer),
 add `renderLobbySettings` to the entry. The lobby calls it on every
 re-render with an empty container; read current values from `room.state`,

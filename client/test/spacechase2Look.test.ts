@@ -2,13 +2,15 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { SC2_ABILITIES, SC2_CARD_INFO, SC2_CARD_KEYS } from "@backbone/shared/games/spacechase2/constants";
+import { SC2_ABILITIES, SC2_CARD_INFO, SC2_CARD_KEYS, SC2_SURFER_DROP, SC2_TRACTOR_PULL } from "@backbone/shared/games/spacechase2/constants";
 import { SC2_CUTSCENE_MS, SC2_SPEED_FACTOR, sc2CutsceneFor, sc2EventMs } from "../../shared/src/games/spacechase2/pacing.js";
+import { DEMO_ART, demoCheck } from "../src/games/spacechase2/abilityDemo.js";
 import { CARD_HEADLINE, cardTextHtml, headlineHtml } from "../src/games/spacechase2/cardFace.js";
 import { cutsceneHtml, sceneUrl } from "../src/games/spacechase2/cutscene.js";
 import { FX, fxUrl } from "../src/games/spacechase2/fx.js";
 import { HOW_TO_PLAY } from "../src/games/spacechase2/howToPlay.js";
-import { pixelIcon } from "../src/games/spacechase2/pixelIcons.js";
+import { around } from "../src/games/spacechase2/menuParts.js";
+import { parseVolume } from "../src/games/spacechase2/sfx.js";
 
 const PUBLIC = fileURLToPath(new URL("../public", import.meta.url));
 const has = (url: string) => assert.ok(existsSync(PUBLIC + url), `missing ${url}`);
@@ -31,6 +33,36 @@ before(() => {
 after(() => {
   g.document = real.document;
   g.window = real.window;
+});
+
+describe("space chase 2 menus", () => {
+  it("the picker wraps around both ends", () => {
+    const l = ["a", "b", "c"] as const;
+    assert.deepStrictEqual([around(l, "c", 1), around(l, "a", -1), around(l, "a", 5), around(l, "b", 0)], ["a", "c", "c", "b"]);
+  });
+
+  it("every ability has a demo with its pictures on disk and its timing in order", () => {
+    const fetched = new Set<string>(DEMO_ART);
+    DEMO_ART.forEach(has);
+    for (const id of SC2_ABILITIES) {
+      const { loop, still, times, html } = demoCheck(id);
+      assert.ok(still > 0 && still < loop, id);
+      for (const t of times) assert.ok(t[0]! >= 0 && t.at(-1)! <= loop && t.every((x, i) => !i || x > t[i - 1]!), `${id}: ${t}`);
+      const art = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]!);
+      assert.ok(art.length > 2, id);
+      for (const url of art) assert.ok(fetched.has(url), `${id} doesn't fetch ${url} first`);
+    }
+    assert.ok(demoCheck("tractor_beam").html.includes(`>-${SC2_TRACTOR_PULL}<`));
+    assert.ok(demoCheck("black_hole_surfer").html.includes(`>-${SC2_SURFER_DROP}<`));
+  });
+
+  it("reads saved volumes, the old on/off switches, and junk", () => {
+    assert.strictEqual(parseVolume("off"), 0);
+    assert.strictEqual(parseVolume("4"), 4);
+    assert.strictEqual(parseVolume("99"), 10);
+    assert.strictEqual(parseVolume("-3"), 0);
+    for (const v of [null, "on", "", "loud"]) assert.strictEqual(parseVolume(v), parseVolume(null));
+  });
 });
 
 describe("space chase 2 card faces", () => {
@@ -87,10 +119,7 @@ describe("space chase 2 scenes", () => {
     for (const p of HOW_TO_PLAY) has(`/games/spacechase2/screens/${p.img}.webp`);
   });
 
-  it("the stand-in icons are whole 14 by 14 pictures", () => {
-    for (const n of ["save", "bell_on", "bell_off", "timer"] as const) {
-      const xs = [...pixelIcon(n).matchAll(/<rect x="(\d+)" y="(\d+)"/g)];
-      assert.ok(xs.length > 60 && xs.every((m) => +m[1]! < 14 && +m[2]! < 14), n);
-    }
+  it("the small icons are there", () => {
+    for (const n of ["save", "bell_on", "bell_off", "timer", "pause", "settings", "cpu"]) has(`/games/spacechase2/ui/icon_${n}.png`);
   });
 });

@@ -7,7 +7,8 @@
 import type { Room } from "@colyseus/sdk";
 import type { BaseState } from "@backbone/shared";
 import { GameClient, friendlyJoinError } from "./framework/GameClient.js";
-import { clearSession } from "./framework/session.js";
+import type { GameDefinition } from "./framework/GameView.js";
+import { clearSession, loadNickname, saveNickname } from "./framework/session.js";
 import { installWakeUpHandler } from "./framework/wakeUp.js";
 import { getGame } from "./games/registry.js";
 import { HomeScreen } from "./lobby/HomeScreen.js";
@@ -21,9 +22,47 @@ const client = new GameClient();
 let currentRoom: Room<any, BaseState> | undefined;
 installWakeUpHandler(() => currentRoom);
 
+/** Cleanup for the game title screen on show, if any. */
+let closeTitle: (() => void) | undefined;
+
+function leaveTitle(): void {
+  closeTitle?.();
+  closeTitle = undefined;
+}
+
+/** A game's own title screen (only for games that have one). */
+function showTitle(game: GameDefinition, startAt: "title" | "menu", notice?: string): void {
+  leaveTitle();
+  app.innerHTML = "";
+  const enter = async (open: () => Promise<Room<any, BaseState>>): Promise<void> => {
+    let room: Room<any, BaseState>;
+    try {
+      room = await open();
+    } catch (error) {
+      throw new Error(friendlyJoinError(error));
+    }
+    enterRoom(room, room.name || game.gameType);
+  };
+  closeTitle = game.openTitleScreen!(app, {
+    nickname: loadNickname(),
+    startAt,
+    notice,
+    create: (nickname) => enter(() => client.create(game.gameType, nickname)),
+    join: (code, nickname) => enter(() => client.join(code, nickname)),
+    quit: () => showHome(),
+  });
+}
+
 function showHome(notice?: string, prefillCode?: string): void {
+  leaveTitle();
   const home = new HomeScreen({
     async onCreate(gameType, nickname) {
+      const game = getGame(gameType);
+      if (game?.openTitleScreen) {
+        if (nickname) saveNickname(nickname);
+        showTitle(game, "title");
+        return;
+      }
       try {
         const room = await client.create(gameType, nickname);
         enterRoom(room, gameType);
@@ -68,12 +107,14 @@ function enterRoom(room: Room<any, BaseState>, gameType: string): void {
     showHome("That game type is not available in this client.");
     return;
   }
+  leaveTitle();
   currentRoom = room;
   const screen = new RoomScreen(room, game, {
     onExit(notice) {
       currentRoom = undefined;
       clearSession();
-      showHome(notice);
+      if (game.openTitleScreen) showTitle(game, "menu", notice);
+      else showHome(notice);
     },
   });
   screen.mount(app);
