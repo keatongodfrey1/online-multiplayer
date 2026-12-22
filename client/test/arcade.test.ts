@@ -8,8 +8,8 @@ const game = (gameType: string) => ({ gameType, displayName: `The ${gameType} ga
 describe("arcade machines", () => {
   it("every machine's pictures and clips exist", () => {
     for (const c of CABINETS) {
-      if (c.art) assert.ok(existsSync(`public/arcade/${c.art}.webp`), c.art);
-      if (c.attract) for (const e of ["webp", "webm", "mp4"]) assert.ok(existsSync(`public/arcade/${c.attract}.${e}`), `${c.attract}.${e}`);
+      assert.ok(existsSync(`public/arcade/${c.art}.webp`), c.art);
+      for (const e of c.clip ? ["webp", "webm", "mp4"] : ["webp"]) assert.ok(existsSync(`public/arcade/${c.attract}.${e}`), `${c.attract}.${e}`);
     }
   });
   it("leaves out the old Space Chase, and games this client doesn't have", () => {

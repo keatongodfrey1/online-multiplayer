@@ -151,11 +151,9 @@ body:has(.arc) {
 .arc-cab > * {
   filter: brightness(var(--light, 1));
 }
-.arc-body {
+.arc-body,
+.arc-shine img {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
 }
 /* The glossy floor. */
 .arc-shine {
@@ -179,6 +177,29 @@ body:has(.arc) {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+/* A painted scene drifts, so the machine never looks switched off. */
+.arc-still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.arc-cab.on .arc-still {
+  animation: arc-drift 9s ease-in-out infinite alternate;
+}
+@keyframes arc-drift {
+  from { transform: scale(1.03); }
+  to { transform: scale(1.22) translate(-2.5%, 3%); }
+}
+.arc-press {
+  position: absolute;
+  inset: auto 0 5%;
+  font: 400 6.4cqw/1 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow: 0.5cqw 0 0 #0b0917, -0.5cqw 0 0 #0b0917, 0 0.5cqw 0 #0b0917, 0 -0.5cqw 0 #0b0917, 0 1cqw 0 #0b0917;
 }
 /* Glass: scan lines, dark corners and one hard glint. */
 .arc-crt > i {
@@ -210,7 +231,10 @@ body:has(.arc) {
   font-size: 6cqw;
   color: var(--amber);
 }
-.arc-cab.on .arc-insert em {
+.arc-cab:not(.on) .arc-press {
+  visibility: hidden;
+}
+.arc-cab.on :is(.arc-insert em, .arc-press) {
   animation: arc-blink 1.1s steps(1) infinite;
 }
 @keyframes arc-blink {
@@ -340,8 +364,18 @@ body:has(.arc) {
   text-transform: uppercase;
   color: #dbe5f5;
 }
-.arc button.arc-plate.yes {
-  color: var(--amber);
+.arc button.arc-press-btn {
+  border: 18px solid transparent;
+  border-image: url("/arcade/btn_blank.webp") 46 fill / 18px stretch;
+  padding: 3px 22px;
+  font: 400 26px/1.1 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow: 2px 0 0 #0d2b45, -2px 0 0 #0d2b45, 0 2px 0 #0d2b45, 0 -2px 0 #0d2b45, 0 3px 0 #0d2b45;
+}
+.arc button.arc-press-btn:active {
+  border-image-source: url("/arcade/btn_blank_pressed.webp");
+  transform: translateY(2px);
 }
 .arc button:active > .arc-plate,
 .arc button.arc-plate:active {

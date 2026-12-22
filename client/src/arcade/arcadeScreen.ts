@@ -6,7 +6,7 @@
 import { NICKNAME_MAX_LENGTH } from "@backbone/shared";
 import { escapeAttr, escapeHtml } from "../framework/dom.js";
 import { games } from "../games/registry.js";
-import { BODY, cleanCode, MARQUEE, machines, marquee, offset, place, SCREEN, type Cabinet } from "./cabinets.js";
+import { BODY, cleanCode, MARQUEE, machines, marquee, offset, PAINTING, place, SCREEN, type Cabinet } from "./cabinets.js";
 import "./arcade.css";
 
 export interface ArcadeContext {
@@ -318,7 +318,7 @@ export function openArcade(root: HTMLElement, ctx: ArcadeContext): () => void {
         <h2 class="arc-neon">${invited ? "Your friend is waiting" : "Who's playing?"}</h2>
         <span class="arc-plate wide"><input id="arc-name" name="name" maxlength="${NICKNAME_MAX_LENGTH}" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" aria-label="Your name" placeholder="Your name" value="${escapeAttr(name)}"></span>
         <p class="arc-say ${problem ? "bad" : ""}" role="status">${escapeHtml(problem || (invited ? `Game code ${code}` : ""))}</p>
-        <div class="arc-asks"><button type="button" class="arc-plate" data-do="back">Back</button><button type="submit" class="arc-plate yes">${next === "join" ? "Join" : next === "start" ? "Play" : "Done"}</button></div>
+        <div class="arc-asks"><button type="button" class="arc-plate" data-do="back">Back</button><button type="submit" class="arc-press-btn">${next === "join" ? "Join" : next === "start" ? "Play" : "Done"}</button></div>
       </form>`
     );
   };
@@ -412,7 +412,7 @@ export function openArcade(root: HTMLElement, ctx: ArcadeContext): () => void {
   draw();
   settle();
   hudText();
-  void lightsOn(el, cabs[middle()]!).then(() => {
+  void lightsOn([0, 1, n - 1].map((d) => cabs[(middle() + d) % n]!)).then(() => {
     if (closed) return;
     el.classList.remove("dark");
     if (ctx.from) surface();
@@ -441,15 +441,18 @@ const pct = (part: number, whole: number) => `${((part / whole) * 100).toFixed(3
 function cabinetHtml(c: Cabinet): string {
   const box = (r: typeof SCREEN) => `left:${pct(r.x, BODY.w)};top:${pct(r.y, BODY.h)};width:${pct(r.w, BODY.w)};height:${pct(r.h, BODY.h)}`;
   const m = marquee(c.name);
-  const shows = c.attract
-    ? `<video muted loop playsinline preload="none" poster="${ART}/${c.attract}.webp" disablepictureinpicture tabindex="-1"><source src="${ART}/${c.attract}.webm" type="video/webm"><source src="${ART}/${c.attract}.mp4" type="video/mp4"></video>`
-    : `<span class="arc-insert"><b>${m.lines.map(escapeHtml).join("<br>")}</b><em>Press start</em></span>`;
+  const still = `${ART}/${c.attract}.webp`;
+  const shows = c.clip
+    ? `<video muted loop playsinline preload="none" poster="${still}" disablepictureinpicture tabindex="-1"><source src="${ART}/${c.attract}.webm" type="video/webm"><source src="${ART}/${c.attract}.mp4" type="video/mp4"></video>`
+    : c.attract
+      ? `<img class="arc-still" src="${still}" alt="" draggable="false"><em class="arc-press">Press start</em>`
+      : `<span class="arc-insert"><b>${m.lines.map(escapeHtml).join("<br>")}</b><em>Press start</em></span>`;
   const body = `${ART}/${c.art ?? "cabinet_space_chase"}.webp`;
   return `<div class="arc-cab" aria-hidden="true">
       <span class="arc-crt" style="${box(SCREEN)}">${shows}<i></i></span>
-      <img class="arc-body" src="${body}" alt="" draggable="false">
+      <img class="arc-body" style="${box(PAINTING)}" src="${body}" alt="" draggable="false">
       ${c.art ? "" : `<span class="arc-marquee" style="${box(MARQUEE)};--size:${m.size.toFixed(2)}">${m.lines.map(escapeHtml).join("<br>")}</span>`}
-      <img class="arc-shine" src="${body}" alt="" draggable="false">
+      <span class="arc-shine"><img style="${box(PAINTING)}" src="${body}" alt="" draggable="false"></span>
     </div>`;
 }
 
@@ -462,14 +465,14 @@ function fill(b: HTMLElement, code: string, i: number): void {
   b.classList.toggle("wait", i === code.length);
 }
 
-/** The lights come on once the room, the sign and the first machine are painted. */
-async function lightsOn(el: HTMLElement, first: HTMLElement): Promise<void> {
+/** The lights come on once the room, the sign and the machines in front are painted. */
+async function lightsOn(front: HTMLElement[]): Promise<void> {
   const tall = window.innerWidth < window.innerHeight;
   const load = (src: string) => {
     const img = new Image();
     img.src = src;
     return img.decode().catch(() => {}); // a missing picture never locks the door
   };
-  const art = [`${ART}/room${tall ? "_portrait" : ""}.webp`, `${ART}/sign.webp`, `${ART}/btn_start.webp`, first.querySelector<HTMLImageElement>(".arc-body")!.src];
+  const art = [`${ART}/room${tall ? "_portrait" : ""}.webp`, `${ART}/sign.webp`, `${ART}/btn_start.webp`, ...front.map((cab) => cab.querySelector<HTMLImageElement>(".arc-body")!.src)];
   await Promise.race([Promise.all([...art.map(load), document.fonts?.load('20px "SC2 Title"'), document.fonts?.load('20px "SC2 Text"')]), new Promise((r) => setTimeout(r, LIGHTS_ON_MS))]);
 }
