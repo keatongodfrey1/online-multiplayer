@@ -4784,19 +4784,15 @@ button.sc2-bay:hover .sc2-bayin,
   color: var(--accent);
   text-shadow: 0 0 10px var(--accent);
 }
-/* The lit sign that hangs over the wall's own SELECT SHIP. */
+/* The words on the sign painted over the bays. */
 .sc2-sign {
   position: absolute;
-  left: 27.5%;
-  top: 6.6%;
-  width: 45.5%;
-  height: 16.4%;
-  box-sizing: border-box;
+  left: 30.2%;
+  top: 10.4%;
+  width: 39.8%;
+  height: 10.2%;
   display: grid;
   place-items: center;
-  border: solid transparent;
-  border-width: 1.6vh 2vh;
-  border-image: url("/games/spacechase2/ui/ui_button_blank.png") 40 46 fill / 2.4vh 2.8vh stretch;
   white-space: nowrap;
   font-size: calc(var(--room) * 0.052);
 }
@@ -5259,10 +5255,10 @@ button.sc2-bay:hover .sc2-bayin,
     font-size: clamp(0.62rem, 3.3vw, 1rem);
   }
   .sc2-sign {
-    left: 10%;
-    top: 4.4%;
-    width: 80%;
-    height: 8.4%;
+    left: 15.8%;
+    top: 5.6%;
+    width: 68.4%;
+    height: 6%;
     font-size: calc(var(--room) * 0.094);
   }
   .sc2-screen {

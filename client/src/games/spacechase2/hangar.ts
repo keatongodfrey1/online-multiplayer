@@ -409,12 +409,11 @@ export class HangarScreen implements GameView {
     if (focus) this.el.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
   }
 
-  /** The painted room with something in each bay. `sign` covers the words painted on the wall. */
+  /** The painted room with its sign lettered and something in each bay. */
   private roomHtml(title: string, bays: string): string {
-    const sign = title === TITLE.ship ? "" : `<div class="sc2-sign" aria-hidden="true"><span class="sc2-chrome">${title}</span></div>`;
     return `<div class="sc2-backwall" aria-hidden="true"></div>
       <h1 class="sc2-sr">${title}</h1>
-      <div class="sc2-bays-stage">${sign}${bays}</div>`;
+      <div class="sc2-bays-stage"><div class="sc2-sign" aria-hidden="true"><span class="sc2-chrome">${title}</span></div>${bays}</div>`;
   }
 
   private pickerHtml(p: Picker): string {
