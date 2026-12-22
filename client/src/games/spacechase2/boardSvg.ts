@@ -1,30 +1,30 @@
 /**
  * Draws the race track (built in code, per GAME_DESIGN 7a: "build it from
- * pieces, not one painted image") and the ships, as SVG in the style-guide
- * palette. These are code-drawn stand-ins until the pixel-art tiles and ship
- * sprites arrive; the layout and animation don't change when they do.
- *
- * Palette: Midnight Void #10101A, Cosmic Purple #4B2671, Station Steel
- * #64748B, Electric Cyan #4CE6FF (good: boosts), Crimson Hazard #E63E31
- * (danger: black holes), Steel White pad lights #D6E0EC / #F2F6FB / #9AA8BA.
+ * pieces, not one painted image") and the ships, as SVG. The pieces are the artist's pixel art (client/public/games/spacechase2),
+ * laid out along the geometry in track.ts.
  */
-import { SC2_COLOR_INFO, SC2_SHIP_INFO, type SC2ColorScheme, type SC2ShipDesign } from "@backbone/shared";
+import { SC2_COLOR_INFO, type SC2ShipDesign } from "@backbone/shared";
 import { SHIP_ART } from "./shipArt.js";
-import { curvePath, curvePoint, getTrack, linkCurve, PAD_COUNT, PAD_SIZE, WORLD_W } from "./track.js";
+import {
+  alongCurve,
+  curveLength,
+  curvePath,
+  curvePoint,
+  DOCK_H,
+  DOCK_PAD_Y,
+  DOCK_W,
+  GATE_SIZE,
+  getTrack,
+  linkCurve,
+  PAD_COUNT,
+  PAD_SIZE,
+  WORLD_W,
+} from "./track.js";
 
 /** Where the art lives (Vite serves client/public at the site root). */
 export const ART = "/games/spacechase2";
 
-export const PAL = {
-  void: "#10101A",
-  purple: "#4B2671",
-  steel: "#64748B",
-  cyan: "#4CE6FF",
-  crimson: "#E63E31",
-  light: "#D6E0EC",
-  lightHi: "#F2F6FB",
-  lightLo: "#9AA8BA",
-};
+export const PAL = { void: "#10101A", lightHi: "#F2F6FB" };
 
 export interface Link {
   from: number;
@@ -71,6 +71,46 @@ function stationSpots(tubes: Link[], holes: Link[]): { x: number; y: number }[] 
   return picked.sort((a, b) => b.y - a.y);
 }
 
+/** Height of one board band. The view hides bands that are off screen, to keep scrolling smooth. */
+export const BAND_H = 400;
+
+/** One layer of the board, split into bands by height. */
+class Layer {
+  private bands = new Map<number, string[]>();
+  add(y: number, svg: string): void {
+    const b = Math.floor(y / BAND_H);
+    const list = this.bands.get(b);
+    if (list) list.push(svg);
+    else this.bands.set(b, [svg]);
+  }
+  html(): string {
+    return [...this.bands].map(([b, items]) => `<g class="sc2-band" data-band="${b}">${items.join("")}</g>`).join("");
+  }
+}
+
+const deg = (rad: number) => ((rad * 180) / Math.PI).toFixed(1);
+
+/** An art piece centred on a point and turned to a heading. */
+function piece(file: string, x: number, y: number, w: number, h: number, angle = "0"): string {
+  return `<image href="${ART}/board/${file}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angle})" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" preserveAspectRatio="none"/>`;
+}
+
+/** A looping strip animation, centred on a point: `frames` square frames side by side. */
+function strip(file: string, cls: string, x: number, y: number, size: number, px: number, frames: number): string {
+  return `<svg x="${(x - size / 2).toFixed(1)}" y="${(y - size / 2).toFixed(1)}" width="${size}" height="${size}" viewBox="0 0 ${px} ${px}" overflow="hidden"><image class="${cls}" href="${ART}/board/${file}" width="${px * frames}" height="${px}"/></svg>`;
+}
+
+/** Plain pads: the art fills 102 of 128 px, so this draws a pad PAD_SIZE wide. */
+const TILE = (PAD_SIZE * 128) / 102;
+/** Boost, crater and black-hole pads are a little larger so they stand out. */
+const SPECIAL = 64;
+const SPECIAL_TILE = (SPECIAL * 128) / 102;
+const HOLE_TILE = (SPECIAL * 128) / 122;
+/** Boost tube: 28 wide in the world (44 px in the art). */
+const TUBE_K = 28 / 44;
+/** Meteor trail: 17 wide in the world (35 px in the art). */
+const TRAIL_K = 17 / 35;
+
 /** The whole static board as SVG markup (ships are added separately). */
 export function boardSvg(tubes: Link[], holes: Link[]): string {
   const t = getTrack();
@@ -80,90 +120,82 @@ export function boardSvg(tubes: Link[], holes: Link[]): string {
   // Parallax layers drift by up to PARALLAX x the camera travel, so they cover extra height.
   const mid = `<g class="sc2-bg-mid">${tiles(`${bg}/bg_nebula_mid.webp`, LAYER_TILE_H, -H * 0.4, H * 1.1)}</g>`;
   const near = `<g class="sc2-bg-near">${tiles(`${bg}/bg_debris_near.webp`, LAYER_TILE_H, -H * 0.1, H * 1.3)}</g>`;
-  const stations = stationSpots(tubes, holes)
-    .map((p, i) => `<image href="${bg}/station_chunk_${(i % 4) + 1}.png" x="${(p.x - 120).toFixed(0)}" y="${(p.y - 80).toFixed(0)}" width="240" height="160" opacity="0.9"/>`)
-    .join("");
 
-  const tubeSvg = tubes
-    .map((l) => {
-      const d = curvePath(linkCurve(l.from, l.to, "tube"));
-      return `<g class="sc2-tube">
-        <path d="${d}" stroke="${PAL.cyan}" stroke-opacity="0.18" stroke-width="40" fill="none" stroke-linecap="round"/>
-        <path d="${d}" stroke="${PAL.void}" stroke-width="26" fill="none" stroke-linecap="round"/>
-        <path d="${d}" stroke="#0E4A5C" stroke-width="20" fill="none" stroke-linecap="round"/>
-        <path class="sc2-tube-flow" d="${d}" stroke="${PAL.cyan}" stroke-width="6" fill="none" stroke-dasharray="18 22" stroke-linecap="square"/>
-      </g>`;
-    })
-    .join("");
+  const stations = new Layer();
+  stationSpots(tubes, holes).forEach((p, i) => stations.add(p.y, piece(`station_chunk_${(i % 4) + 1}.png`, p.x, p.y, 240, 160)));
 
-  const trailSvg = holes
-    .map((l) => {
-      const c = linkCurve(l.from, l.to, "hole");
-      const end = c.p1;
-      return `<g class="sc2-trail">
-        <path d="${curvePath(c)}" stroke="${PAL.crimson}" stroke-opacity="0.75" stroke-width="7" fill="none" stroke-dasharray="12 14"/>
-        <circle cx="${end.x.toFixed(1)}" cy="${end.y.toFixed(1)}" r="38" fill="none" stroke="${PAL.crimson}" stroke-opacity="0.5" stroke-width="4" stroke-dasharray="6 8"/>
-      </g>`;
-    })
-    .join("");
-
-  const holeStarts = new Set(holes.map((h) => h.from));
-  const tubeStarts = new Set(tubes.map((x) => x.from));
-  const half = PAD_SIZE / 2;
-  const pads: string[] = [];
-  for (let n = 1; n < PAD_COUNT; n++) {
-    const p = t.pads[n]!;
-    const variant = n % 3;
-    const face = variant === 0 ? "#2B3343" : variant === 1 ? "#2F3848" : "#283040";
-    const lights = [
-      [-half + 5, -half + 5],
-      [half - 11, -half + 5],
-      [-half + 5, half - 11],
-      [half - 11, half - 11],
-    ]
-      .map(([x, y]) => `<rect x="${x}" y="${y}" width="6" height="6" fill="${PAL.light}"/><rect x="${x}" y="${y}" width="3" height="3" fill="${PAL.lightHi}"/>`)
-      .join("");
-    const vortex = holeStarts.has(n)
-      ? `<g class="sc2-vortex"><circle r="40" fill="${PAL.purple}" opacity="0.85"/><path d="M0 -34 A34 34 0 0 1 34 0 M0 34 A34 34 0 0 1 -34 0" stroke="${PAL.crimson}" stroke-width="7" fill="none"/><path d="M-20 -6 A20 20 0 0 1 14 -14 M20 6 A20 20 0 0 1 -14 14" stroke="#FF9A3C" stroke-width="5" fill="none"/><circle r="8" fill="${PAL.lightHi}"/></g>`
-      : "";
-    const ring = tubeStarts.has(n) ? `<rect x="${-half - 5}" y="${-half - 5}" width="${PAD_SIZE + 10}" height="${PAD_SIZE + 10}" fill="none" stroke="${PAL.cyan}" stroke-width="4"/>` : "";
-    pads.push(`<g transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})">
-      <rect x="${-half}" y="${-half}" width="${PAD_SIZE}" height="${PAD_SIZE}" fill="${PAL.void}"/>
-      <rect x="${-half + 3}" y="${-half + 3}" width="${PAD_SIZE - 6}" height="${PAD_SIZE - 6}" fill="${face}"/>
-      <rect x="${-half + 3}" y="${-half + 3}" width="${PAD_SIZE - 6}" height="4" fill="#4A5568"/>
-      <rect x="${-half + 3}" y="${-half + 3}" width="4" height="${PAD_SIZE - 6}" fill="#4A5568"/>
-      <rect x="${-half + 3}" y="${half - 7}" width="${PAD_SIZE - 6}" height="4" fill="#1A202C"/>
-      ${lights}${ring}${vortex}
-      <text class="sc2-padnum" y="7" text-anchor="middle">${n}</text>
-    </g>`);
+  // Catwalk from the dock, between every pad, and up to the gate.
+  const route = new Layer();
+  for (let n = 0; n < PAD_COUNT; n++) {
+    const a = t.pads[n]!;
+    const b = t.pads[n + 1]!;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const angle = deg(Math.atan2(b.x - a.x, -(b.y - a.y)));
+    const count = Math.max(1, Math.round(len / 72));
+    for (let k = 0; k < count; k++) {
+      const f = (k + 0.5) / count;
+      const y = a.y + (b.y - a.y) * f;
+      route.add(y, piece("catwalk_straight.png", a.x + (b.x - a.x) * f, y, 72, len / count + 4, angle));
+    }
   }
 
+  // Black-hole trails: a stream of fire falling to a meteor just short of the crater.
+  const trails = new Layer();
+  const slice = 64 * TRAIL_K;
+  for (const l of holes) {
+    const c = linkCurve(l.from, l.to, "hole");
+    for (const q of alongCurve(c, 38, 66, slice)) trails.add(q.p.y, piece("meteor_slice.png", q.p.x, q.p.y, slice, slice + 1.5, deg(q.heading + Math.PI)));
+    const head = alongCurve(c, curveLength(c) - 62, 0, 1e9)[0];
+    if (head) trails.add(head.p.y, piece("meteor_head.png", head.p.x, head.p.y, 58, 58, deg(head.heading + Math.PI)));
+  }
+
+  // Boost tubes: short glass sections along the curve, a collar at each end, and light running through.
+  const tubeLayer = new Layer();
+  const flows: string[] = [];
+  const glass = 64 * TUBE_K;
+  const cap = 128 * TUBE_K;
+  for (const l of tubes) {
+    const c = linkCurve(l.from, l.to, "tube");
+    for (const q of alongCurve(c, 60, 50, glass)) tubeLayer.add(q.p.y, piece("tube_slice.png", q.p.x, q.p.y, glass, glass + 2, deg(q.heading)));
+    // In the art, "tube_top" has its collar at the bottom, so it is the lower end.
+    const [a] = alongCurve(c, 62, 0, 1e9);
+    const [b] = alongCurve(c, curveLength(c) - 62, 0, 1e9);
+    if (a) tubeLayer.add(a.p.y, piece("tube_top.png", a.p.x, a.p.y, cap, cap, deg(a.heading)));
+    if (b) tubeLayer.add(b.p.y, piece("tube_bottom.png", b.p.x, b.p.y, cap, cap, deg(b.heading)));
+    flows.push(`<path class="sc2-tube-flow" d="${curvePath(c)}" stroke="${PAL.lightHi}" stroke-opacity="0.7" stroke-width="5" fill="none" stroke-dasharray="10 30"/>`);
+  }
+
+  const holeStarts = new Set(holes.map((h) => h.from));
+  const holeEnds = new Set(holes.map((h) => h.to));
+  const tubeStarts = new Set(tubes.map((x) => x.from));
+  const tubeEnds = new Set(tubes.map((x) => x.to));
+  const pads = new Layer();
+  const specials = new Layer();
+  for (let n = 1; n < PAD_COUNT; n++) {
+    const p = t.pads[n]!;
+    const num = (y: number) => `<text class="sc2-padnum" x="${p.x.toFixed(1)}" y="${(p.y + y).toFixed(1)}" text-anchor="middle">${n}</text>`;
+    // On special pads the number sits low, so it doesn't cover the ring, vortex or crater.
+    if (holeStarts.has(n)) specials.add(p.y, strip("tile_blackhole_entry_8f.png", "sc2-strip-hole", p.x, p.y, HOLE_TILE, 128, 8) + num(28));
+    else if (tubeStarts.has(n)) specials.add(p.y, piece("tile_boost_entry.png", p.x, p.y, SPECIAL_TILE, SPECIAL_TILE) + num(28));
+    else if (tubeEnds.has(n)) specials.add(p.y, piece("tile_boost_exit.png", p.x, p.y, SPECIAL_TILE, SPECIAL_TILE) + num(28));
+    else if (holeEnds.has(n)) specials.add(p.y, piece("tile_crater.png", p.x, p.y, SPECIAL_TILE, SPECIAL_TILE) + num(28));
+    else pads.add(p.y, piece(`tile_platform_${(n % 3) + 1}.png`, p.x, p.y, TILE, TILE) + num(7));
+  }
+
+  const ends = new Layer();
   const fin = t.pads[PAD_COUNT]!;
-  const finish = `<g transform="translate(${fin.x.toFixed(1)} ${fin.y.toFixed(1)})">
-    <circle r="92" fill="${PAL.purple}" opacity="0.5"/>
-    <circle class="sc2-gate" r="74" fill="none" stroke="${PAL.cyan}" stroke-width="12" stroke-dasharray="26 12"/>
-    <circle r="56" fill="${PAL.void}" stroke="${PAL.lightHi}" stroke-width="4"/>
-    <circle r="40" fill="${PAL.cyan}" opacity="0.35"/>
-    <circle r="16" fill="${PAL.lightHi}"/>
-    <text class="sc2-gatelabel" y="-104" text-anchor="middle">FINISH · 100</text>
-  </g>`;
-
+  // The gate's glowing core sits a little below the middle of its frame.
+  ends.add(fin.y, `${strip("finish_gate_8f.webp", "sc2-strip-gate", fin.x, fin.y - GATE_SIZE * 0.03, GATE_SIZE, 320, 8)}<text class="sc2-gatelabel" x="${fin.x.toFixed(1)}" y="${(fin.y + GATE_SIZE / 2 + 12).toFixed(1)}" text-anchor="middle">FINISH · 100</text>`);
   const dock = t.pads[0]!;
-  const dockSvg = `<g transform="translate(${dock.x.toFixed(1)} ${dock.y.toFixed(1)})">
-    <rect x="-200" y="-46" width="400" height="92" fill="${PAL.void}"/>
-    <rect x="-196" y="-42" width="392" height="84" fill="#2B3343"/>
-    <rect x="-196" y="-42" width="392" height="6" fill="#4A5568"/>
-    ${[-180, -110, -40, 30, 100, 170].map((x) => `<rect x="${x}" y="30" width="14" height="6" fill="#F5B71A"/><rect x="${x + 14}" y="30" width="14" height="6" fill="${PAL.void}"/>`).join("")}
-    <text class="sc2-docklabel" y="88" text-anchor="middle">START DOCK</text>
-  </g>`;
-
-  const route = `<path d="${t.routePath}" stroke="${PAL.void}" stroke-width="30" fill="none" stroke-linejoin="round"/>
-    <path d="${t.routePath}" stroke="${PAL.steel}" stroke-width="20" fill="none" stroke-linejoin="round"/>
-    <path d="${t.routePath}" stroke="${PAL.lightLo}" stroke-width="2" fill="none" stroke-dasharray="4 10"/>`;
+  const dockTop = dock.y - DOCK_H * DOCK_PAD_Y;
+  ends.add(
+    dock.y,
+    `${piece("start_dock.png", dock.x, dockTop + DOCK_H / 2, DOCK_W, DOCK_H)}<text class="sc2-docklabel" x="${dock.x.toFixed(1)}" y="${(dockTop + DOCK_H + 16).toFixed(1)}" text-anchor="middle">START DOCK</text>`,
+  );
 
   return `<rect x="0" y="0" width="${WORLD_W}" height="${H}" fill="${PAL.void}"/>
-    <g class="sc2-bg">${far}${mid}${near}</g>${stations}
-    ${route}${trailSvg}${tubeSvg}${dockSvg}${pads.join("")}${finish}`;
+    <g class="sc2-bg">${far}${mid}${near}</g>${stations.html()}${route.html()}
+    <g class="sc2-trails">${trails.html()}</g>${tubeLayer.html()}<g>${flows.join("")}</g>${pads.html()}${specials.html()}${ends.html()}`;
 }
 
 /** Ship sprite size in world units (the art is 1024 x 1024, ship centred). */
@@ -178,35 +210,10 @@ function flameStrip(scheme: string, x: number, y: number, w: number): string {
   return `<svg x="${(cx - width / 2).toFixed(2)}" y="${top.toFixed(2)}" width="${width.toFixed(2)}" height="${(width * 2).toFixed(2)}" viewBox="0 0 128 256" overflow="hidden"><image class="sc2-flamestrip" href="${ART}/flames/flame_${scheme}_3f.png" width="384" height="256" preserveAspectRatio="none"/></svg>`;
 }
 
-/**
- * A ship sprite pointing up, centred on (0,0), in the player's color scheme:
- * the pixel art (plus its flames) when it has arrived, else a code-drawn
- * stand-in.
- */
+/** A ship sprite pointing up, centred on (0,0), in the player's colors, with a flame on every nozzle. */
 export function shipSvg(design: string, scheme: string): string {
-  const nozzles = SHIP_ART[design as SC2ShipDesign];
-  if (nozzles && scheme in SC2_COLOR_INFO) {
-    const h = SHIP_SIZE / 2;
-    return `<g class="sc2-shipart">${nozzles.map((n) => flameStrip(scheme, n.x, n.y, n.w)).join("")}<image class="sc2-shipimg" href="${ART}/ships/ship_${design}_${scheme}.png" x="${-h}" y="${-h}" width="${SHIP_SIZE}" height="${SHIP_SIZE}"/></g>`;
-  }
-  return codeShipSvg(design, scheme);
-}
-
-/** The code-drawn stand-in for designs whose art hasn't arrived yet. */
-function codeShipSvg(design: string, scheme: string): string {
-  const c = SC2_COLOR_INFO[scheme as SC2ColorScheme] ?? SC2_COLOR_INFO.cobalt_dart;
-  const twin = SC2_SHIP_INFO[design as SC2ShipDesign]?.twinEngine ?? false;
-  const flame = (x: number) =>
-    `<g class="sc2-flame" transform="translate(${x} 0)"><polygon points="-5,16 5,16 0,34" fill="${c.flameEdge}"/><polygon points="-3,16 3,16 0,28" fill="${c.flameMid}"/><polygon points="-1.5,16 1.5,16 0,22" fill="${c.flameCore}"/></g>`;
-  const flames = twin ? flame(-6) + flame(6) : flame(0);
-  const o = PAL.void;
-  return `<g class="sc2-shipart">
-    ${flames}
-    <polygon points="-10,0 -26,16 -24,20 -10,14" fill="${c.sub}" stroke="${o}" stroke-width="2"/>
-    <polygon points="10,0 26,16 24,20 10,14" fill="${c.sub}" stroke="${o}" stroke-width="2"/>
-    <polygon points="0,-28 10,-8 10,16 -10,16 -10,-8" fill="${c.primary}" stroke="${o}" stroke-width="2.5"/>
-    <rect x="-3" y="-2" width="6" height="18" fill="${c.sub}"/>
-    <polygon points="0,-20 5,-9 0,-2 -5,-9" fill="${c.canopyBase}" stroke="${o}" stroke-width="1.5"/>
-    <rect x="-2" y="-16" width="2" height="4" fill="${c.canopyGlint}"/>
-  </g>`;
+  const d = design in SHIP_ART ? (design as SC2ShipDesign) : "star_lance";
+  const c = scheme in SC2_COLOR_INFO ? scheme : "cobalt_dart";
+  const h = SHIP_SIZE / 2;
+  return `<g class="sc2-shipart">${SHIP_ART[d].map((n) => flameStrip(c, n.x, n.y, n.w)).join("")}<image href="${ART}/ships/ship_${d}_${c}.png" x="${-h}" y="${-h}" width="${SHIP_SIZE}" height="${SHIP_SIZE}"/></g>`;
 }

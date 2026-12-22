@@ -25,7 +25,7 @@ import type { LobbySettingsContext } from "../../framework/GameView.js";
 import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import { infoButton, wireInfoButtons } from "../../framework/infoPopover.js";
 import { renderSaveSlots } from "../../framework/saveSlots.js";
-import { shipSvg } from "./boardSvg.js";
+import { ART, shipSvg } from "./boardSvg.js";
 
 export const SAVES_KEY = "spacechase2-saves";
 
@@ -87,7 +87,7 @@ export function renderSpaceChase2LobbySettings(container: HTMLElement, room: Roo
   const bots = players.filter((p) => p.isBot);
   const botRows = bots
     .map(
-      (b) => `<div class="sc2-botrow"><span>🤖 ${escapeHtml(b.nickname)}</span>
+      (b) => `<div class="sc2-botrow"><span><img class="sc2-icon" src="${ART}/ui/icon_cpu.png" alt="" width="24" height="24"> ${escapeHtml(b.nickname)}</span>
       <button class="sc2-botlevel ${b.botLevel === "sneaky" ? "on" : ""}" data-botlevel="${escapeAttr(b.sessionId)}" ${ctx.isHost ? "" : "disabled"}>${b.botLevel === "sneaky" ? "Sneaky" : "Easy"}</button></div>`,
     )
     .join("");
@@ -205,9 +205,8 @@ export function renderSpaceChase2GameSummary(container: HTMLElement, room: Room<
     .map((id, i) => {
       const s = ships.find((x) => x.id === id);
       if (!s) return "";
-      const c = colorOf(s.colorScheme);
-      return `<li class="sc2-shiprow"><span class="sc2-swatch" style="background:${c.primary};border-color:${c.sub}"></span>
-        <span class="sc2-shipname"><b>${!abandoned && i === 0 ? "🏆 " : `${i + 1}. `}${escapeHtml(s.nickname)}</b></span>
+      return `<li class="sc2-shiprow"><svg viewBox="-34 -34 68 68" class="sc2-rowship" aria-hidden="true">${shipSvg(s.shipDesign, s.colorScheme)}</svg>
+        <span class="sc2-shipname"><b>${!abandoned && i === 0 ? `<img class="sc2-icon" src="${ART}/ui/ui_crown.png" alt="1." width="32" height="24"> ` : `${i + 1}. `}${escapeHtml(s.nickname)}</b></span>
         <span class="sc2-pos">${escapeHtml(spaceLabel(s.position))}</span></li>`;
     })
     .join("");

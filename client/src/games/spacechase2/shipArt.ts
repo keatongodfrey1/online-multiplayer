@@ -1,12 +1,11 @@
-/** Which ship designs have their pixel art, and where their engine nozzles are. */
+/** Where the engine nozzles are on each ship design's pixel art. */
 import type { SC2ShipDesign } from "@backbone/shared/games/spacechase2/constants";
 
 /**
- * Ship designs whose pixel art has arrived (all 13 colors each), with each
- * engine nozzle measured on the 1024 x 1024 art: centre x, bottom y, and a
- * flame size factor. Designs not listed here use the code-drawn stand-in.
+ * Each design's engine nozzles, measured on the 1024 x 1024 art: centre x,
+ * bottom y, and a flame size factor.
  */
-export const SHIP_ART: Partial<Record<SC2ShipDesign, { x: number; y: number; w: number }[]>> = {
+export const SHIP_ART: Record<SC2ShipDesign, { x: number; y: number; w: number }[]> = {
   star_lance: [{ x: 511, y: 890, w: 0.8 }],
   aether_blade: [{ x: 511, y: 920, w: 0.7 }],
   apex_dart: [
