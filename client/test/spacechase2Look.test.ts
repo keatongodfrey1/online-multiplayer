@@ -8,6 +8,8 @@ import { CARD_HEADLINE, cardTextHtml, headlineHtml } from "../src/games/spacecha
 import { cutsceneHtml, sceneUrl } from "../src/games/spacechase2/cutscene.js";
 import { FX, fxUrl } from "../src/games/spacechase2/fx.js";
 import { HOW_TO_PLAY } from "../src/games/spacechase2/howToPlay.js";
+import { around } from "../src/games/spacechase2/menuParts.js";
+import { parseVolume } from "../src/games/spacechase2/sfx.js";
 import { pixelIcon } from "../src/games/spacechase2/pixelIcons.js";
 
 const PUBLIC = fileURLToPath(new URL("../public", import.meta.url));
@@ -31,6 +33,21 @@ before(() => {
 after(() => {
   g.document = real.document;
   g.window = real.window;
+});
+
+describe("space chase 2 menus", () => {
+  it("the picker wraps around both ends", () => {
+    const l = ["a", "b", "c"] as const;
+    assert.deepStrictEqual([around(l, "c", 1), around(l, "a", -1), around(l, "a", 5), around(l, "b", 0)], ["a", "c", "c", "b"]);
+  });
+
+  it("reads saved volumes, the old on/off switches, and junk", () => {
+    assert.strictEqual(parseVolume("off"), 0);
+    assert.strictEqual(parseVolume("4"), 4);
+    assert.strictEqual(parseVolume("99"), 10);
+    assert.strictEqual(parseVolume("-3"), 0);
+    for (const v of [null, "on", "", "loud"]) assert.strictEqual(parseVolume(v), parseVolume(null));
+  });
 });
 
 describe("space chase 2 card faces", () => {

@@ -93,6 +93,7 @@ export interface ParsedPick {
   /** "" = no ability. */
   ability?: string;
   botLevel?: "easy" | "sneaky";
+  ready?: boolean;
 }
 
 /** Rebuild a lobby pick (each field optional; unknown values are dropped, not guessed). */
@@ -104,6 +105,7 @@ export function parsePick(payload: unknown): ParsedPick | null {
   if (inSet(SC2_COLOR_SCHEMES, payload.colorScheme)) out.colorScheme = payload.colorScheme;
   if (inSet(SC2_ABILITIES, payload.ability)) out.ability = payload.ability;
   if (payload.botLevel === "easy" || payload.botLevel === "sneaky") out.botLevel = payload.botLevel;
+  if (typeof payload.ready === "boolean") out.ready = payload.ready;
   return out;
 }
 

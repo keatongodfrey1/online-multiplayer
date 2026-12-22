@@ -43,18 +43,18 @@ import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import { infoButton, wireInfoButtons } from "../../framework/infoPopover.js";
 import { hookSaveData } from "../../framework/saveSlots.js";
-import { flashToast, isMuted, setMuted, turnChime } from "../../framework/turnAlert.js";
+import { flashToast, turnChime } from "../../framework/turnAlert.js";
 import { cardTextHtml, headlineHtml } from "./cardFace.js";
 import { type BannerName, bannerImg, cutsceneHtml, preloadScenes } from "./cutscene.js";
 import { BoardFx, spriteHtml } from "./fx.js";
 import { closeHowToPlay, openHowToPlay } from "./howToPlay.js";
 import { pixelIcon } from "./pixelIcons.js";
-import { ART, BAND_H, boardSvg, PARALLAX, shipSvg } from "./boardSvg.js";
-import { abilityIcon, colorOf, SAVES_KEY, spaceLabel } from "./lobby.js";
-import { installAudioUnlock, isMusicOn, isSfxOn, play, setMusicOn, setSfxOn, wantMusic } from "./sfx.js";
+import { ART, BAND_H, boardSvg, cardArt, PARALLAX, shipSvg } from "./boardSvg.js";
+import { abilityIcon, colorOf, ordinal, SAVES_KEY, spaceLabel } from "./labels.js";
+import { pauseHtml } from "./pauseMenu.js";
+import { closeSettings, isSettingsOpen, openSettings } from "./settings.js";
+import { installAudioUnlock, play, wantMusic } from "./sfx.js";
 import { type Curve, curveHeading, curvePoint, dockPoint, getTrack, linkCurve, type Pt, restPoint, WORLD_W } from "./track.js";
-
-export { renderSpaceChase2GameSummary, renderSpaceChase2LobbySettings } from "./lobby.js";
 
 const saveTurnLabel = (blob: any) => Math.max(1, Number(blob?.engine?.round) || 1);
 /** More than this many new events at once (a reconnect, a sleeping tab): jump to now. */
@@ -62,10 +62,6 @@ const BURST_SNAP = 14;
 /** The drawer's card waits for OK, up to this long. */
 const CARD_SAFETY_MS = 12_000;
 
-/** The card's illustration. */
-function cardArt(id: number): string {
-  return `${ART}/cards/card_art_${SC2_CARD_KEY_BY_ID[id]}.webp`;
-}
 /** A small pixel-art icon (decorative: the words next to it carry the meaning). */
 function icon(name: string, size = 20): string {
   return `<img class="sc2-icon" src="${ART}/ui/${name}.png" alt="" width="${size}" height="${size}">`;
@@ -116,6 +112,14 @@ export class SpaceChase2View implements GameView {
   private sceneHost!: HTMLElement;
   private cardHost!: HTMLElement;
   private resultHost!: HTMLElement;
+  private pauseHost!: HTMLElement;
+  private leaveRoom!: () => void;
+  /** Someone only watching can't pause the race: the button opens the menu for them alone. */
+  private menuOpen = false;
+  /** The pause menu is asking "Leave the race?". */
+  private leaving = false;
+  /** The crew list is open over the board (phones). */
+  private crewOpen = false;
   private unbinds: (() => void)[] = [];
   private tick?: ReturnType<typeof setInterval>;
   private raf = 0;
@@ -160,10 +164,12 @@ export class SpaceChase2View implements GameView {
     this.root = root;
     this.room = room;
     this.me = ctx.mySessionId;
+    this.leaveRoom = () => ctx.leave();
     root.innerHTML = `<div class="sc2">
         <div class="sc2-main">
           <div class="sc2-stage">
             <div class="sc2-banner" aria-live="polite"></div>
+            <div class="sc2-topbtns"><button class="sc2-ic" data-act="settings" aria-label="Settings">${icon("icon_settings", 32)}</button><button class="sc2-ic" data-act="pause" aria-label="Pause">${icon("icon_pause", 32)}</button></div>
             <svg class="sc2-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Race track"><g class="sc2-world"></g><g class="sc2-ground"></g><g class="sc2-ships"></g><g class="sc2-fx"></g></svg>
             <div class="sc2-rail" aria-hidden="true"></div>
             <div class="sc2-dicetray" hidden></div>
@@ -171,7 +177,7 @@ export class SpaceChase2View implements GameView {
           </div>
         </div>
         <div class="sc2-side"></div>
-      </div><div class="sc2-scene-host"></div><div class="sc2-card-host"></div><div class="sc2-result-host"></div>`;
+      </div><div class="sc2-scene-host"></div><div class="sc2-card-host"></div><div class="sc2-result-host"></div><div class="sc2-pause-host"></div>`;
     closeHowToPlay();
     this.stageEl = root.querySelector<HTMLElement>(".sc2-stage")!;
     this.sideEl = root.querySelector<HTMLElement>(".sc2-side")!;
@@ -183,7 +189,9 @@ export class SpaceChase2View implements GameView {
     this.sceneHost = root.querySelector<HTMLElement>(".sc2-scene-host")!;
     this.cardHost = root.querySelector<HTMLElement>(".sc2-card-host")!;
     this.resultHost = root.querySelector<HTMLElement>(".sc2-result-host")!;
-    for (const el of [this.sideEl, this.cardHost, this.resultHost, this.stageEl]) el.addEventListener("click", this.onClick);
+    this.pauseHost = root.querySelector<HTMLElement>(".sc2-pause-host")!;
+    for (const el of [this.sideEl, this.cardHost, this.resultHost, this.stageEl, this.pauseHost]) el.addEventListener("click", this.onClick);
+    document.addEventListener("keydown", this.onKey);
 
     // Prime on the newest event so a refresh never replays history; show ships where they are.
     this.lastSeq = this.maxSeq();
@@ -218,7 +226,9 @@ export class SpaceChase2View implements GameView {
     document.removeEventListener("visibilitychange", this.onVisibility);
     wantMusic(false);
     closeHowToPlay();
-    for (const el of [this.sideEl, this.cardHost, this.resultHost, this.stageEl]) el?.removeEventListener("click", this.onClick);
+    closeSettings();
+    document.removeEventListener("keydown", this.onKey);
+    for (const el of [this.sideEl, this.cardHost, this.resultHost, this.stageEl, this.pauseHost]) el?.removeEventListener("click", this.onClick);
   }
 
   private onState = (): void => {
@@ -883,17 +893,66 @@ export class SpaceChase2View implements GameView {
         return openHowToPlay(btn);
       case "save":
         return this.room.send(LobbyMsg.SAVE, {});
-      case "mute":
-        setMuted(!isMuted());
-        return this.renderSide();
-      case "sfx":
-        setSfxOn(!isSfxOn());
-        return this.renderSide();
-      case "music":
-        setMusicOn(!isMusicOn());
+      case "settings":
+        play("tick");
+        return openSettings(btn);
+      case "pause":
+        return this.setPause(true);
+      case "resume":
+        return this.setPause(false);
+      case "leave":
+      case "leave-no":
+        play("tick");
+        this.leaving = act === "leave";
+        return this.renderPause();
+      case "leave-yes":
+        return this.leaveRoom();
+      case "crew":
+        this.crewOpen = !this.crewOpen;
+        play("tick");
         return this.renderSide();
     }
   };
+
+  private onKey = (ev: KeyboardEvent): void => {
+    if (isSettingsOpen() || document.querySelector(".sc2-howto-host")) return;
+    if (ev.key === "Escape" || ev.key === "p" || ev.key === "P") this.setPause(!this.isPaused());
+  };
+
+  // ---- pause ---------------------------------------------------------------
+
+  private isPaused(): boolean {
+    return this.menuOpen || this.state.pausedBy !== "";
+  }
+
+  private setPause(on: boolean): void {
+    if (this.state.result?.pending || this.state.gamePhase === "over") return;
+    play(on ? "bad" : "good");
+    this.leaving = false;
+    this.menuOpen = on && !this.myShip();
+    if (this.myShip()) this.room.send(SC2Msg.PAUSE, { on });
+    this.renderPause();
+  }
+
+  private renderPause(): void {
+    const s = this.state;
+    const html =
+      this.isPaused() && !s.result?.pending
+        ? pauseHtml({
+            by: this.menuOpen ? "" : this.name(s.pausedBy),
+            mine: this.ship(s.pausedBy)?.sessionId === this.me,
+            code: s.roomCode,
+            canSave: s.hostSessionId === this.me && s.gamePhase === "playing",
+            canResume: this.menuOpen || !!this.myShip(),
+            leaving: this.leaving,
+          })
+        : "";
+    if (this.pauseHost.dataset.html === html) return;
+    this.pauseHost.dataset.html = html;
+    this.pauseHost.innerHTML = html;
+    if (!html) this.leaving = false;
+    else this.pauseHost.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  }
 
   // ---- render --------------------------------------------------------------
 
@@ -903,6 +962,7 @@ export class SpaceChase2View implements GameView {
     this.renderRolloff();
     this.renderSide();
     this.renderResult();
+    this.renderPause();
   }
 
   /** It's my decision AND everything before it has finished playing. */
@@ -975,23 +1035,19 @@ export class SpaceChase2View implements GameView {
     }
     this.wasMyMove = myMove;
     if (this.state.prompt.kind !== "choose_players") this.picked.clear();
-    const isHost = this.state.hostSessionId === this.me;
+    const scroll = this.sideEl.querySelector(".sc2-details")?.scrollTop ?? 0;
+    this.stageEl.querySelector<HTMLElement>(".sc2-topbtns")!.hidden = !!this.state.result?.pending;
     this.sideEl.innerHTML = `
-      <div class="sc2-topbar">
-        <span class="sc2-status">${escapeHtml(this.statusLine())}</span>
-        <span class="sc2-topbtns">
-          ${isHost && this.state.gamePhase === "playing" && !this.state.result.pending ? `<button class="subtle sc2-ic" data-act="save" aria-label="Save game">${pixelIcon("save")}</button>` : ""}
-          <button class="subtle sc2-ic" data-act="sfx" aria-label="${isSfxOn() ? "Turn sound effects off" : "Turn sound effects on"}">${icon(isSfxOn() ? "icon_sound_on" : "icon_sound_off", 28)}</button>
-          <button class="subtle sc2-ic" data-act="music" aria-label="${isMusicOn() ? "Turn music off" : "Turn music on"}">${icon(isMusicOn() ? "icon_music_on" : "icon_music_off", 28)}</button>
-          <button class="subtle sc2-ic" data-act="mute" aria-label="${isMuted() ? "Turn the turn chime on" : "Turn the turn chime off"}">${pixelIcon(isMuted() ? "bell_off" : "bell_on")}</button>
-          <button class="subtle sc2-ic" data-act="howto" aria-label="How to play">${icon("icon_info", 28)}</button>
-        </span>
-      </div>
       <div class="sc2-prompt ${myMove ? "mine" : ""}">${this.renderPrompt(myMove)}<div class="sc2-countdown"></div></div>
-      ${this.renderLastRoll()}
-      ${this.renderShips()}
-      ${this.renderDeck()}
-      ${this.renderLog()}`;
+      ${this.renderStrip()}
+      <div class="sc2-details ${this.crewOpen ? "open" : ""}">
+        ${this.renderShips()}
+        ${this.renderLastRoll()}
+        ${this.renderDeck()}
+        ${this.renderLog()}
+        <button class="sc2-framebtn" data-act="crew">Back to the race</button>
+      </div>`;
+    this.sideEl.querySelector(".sc2-details")!.scrollTop = scroll;
     wireInfoButtons(this.sideEl);
     this.updateCountdown();
   }
@@ -1002,8 +1058,23 @@ export class SpaceChase2View implements GameView {
     return `<div class="sc2-lastroll">${d.dice.map((x, i) => dieHtml(x, i, true)).join("")} <span>${escapeHtml(this.name(d.who))} rolled <b>${d.total}</b></span></div>`;
   }
 
+  private crewOrder(): string[] {
+    return this.state.turnOrder.length ? [...this.state.turnOrder] : this.ships().map((s) => s.id);
+  }
+
+  /** Everyone's ship and space on one line (phones). Tapping it opens the full list. */
+  private renderStrip(): string {
+    const cells = this.crewOrder().map((id) => {
+      const s = this.ship(id);
+      if (!s) return "";
+      const flag = s.lostTurns ? "status_lost_turn" : s.shield ? "status_shield" : s.spaceSuit ? "status_space_suit" : "";
+      return `<span class="sc2-mini ${id === this.state.currentPlayer ? "turn" : ""} ${s.sessionId === this.me ? "me" : ""}"><svg viewBox="-34 -34 68 68" aria-hidden="true">${shipSvg(s.shipDesign, s.colorScheme)}</svg>${this.shown.get(id) ?? s.position}${flag ? icon(flag, 16) : ""}</span>`;
+    });
+    return `<button class="sc2-strip" data-act="crew" aria-label="Show the crew, deck and log">${cells.join("")}</button>`;
+  }
+
   private renderShips(): string {
-    const order = this.state.turnOrder.length ? [...this.state.turnOrder] : this.ships().map((s) => s.id);
+    const order = this.crewOrder();
     const rows = order.map((id) => {
       const s = this.ship(id);
       if (!s) return "";
@@ -1048,7 +1119,7 @@ export class SpaceChase2View implements GameView {
 
   private renderLog(): string {
     const lines = [...(this.state.log ?? [])].slice(-12).reverse();
-    return `<details class="sc2-log"><summary>Game log</summary><ol>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ol></details>`;
+    return `<div class="sc2-log"><ol>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ol></div>`;
   }
 
   private renderPrompt(myMove: boolean): string {
@@ -1281,10 +1352,6 @@ function waitingVerb(kind: string): string {
     default:
       return "to choose";
   }
-}
-
-function ordinal(n: number): string {
-  return n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`;
 }
 
 /** A die face from the dice art: the first die gunmetal, the second purple (so two dice read apart). */

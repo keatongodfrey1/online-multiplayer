@@ -17,7 +17,7 @@ import {
   SpaceChase2Engine,
 } from "@backbone/shared";
 import { SpaceChase2Room } from "../src/games/spacechase2/SpaceChase2Room.js";
-import { ACTION_TYPES, parseAction } from "../src/games/spacechase2/sanitize.js";
+import { ACTION_TYPES, parseAction, parsePick } from "../src/games/spacechase2/sanitize.js";
 import { parseSave, serializeSave } from "../src/games/spacechase2/save.js";
 import { sleep, until } from "./StubRoom.js";
 
@@ -60,6 +60,11 @@ describe("space chase 2 sanitize", () => {
     assert.strictEqual(parseAction({ type: "REORDER", order: [0, 5] }, "p0"), null);
     assert.strictEqual(parseAction({ type: "SHIELD", answer: "maybe" }, "p0"), null);
     assert.strictEqual(parseAction({ type: "CHOOSE_OPTION", option: "8" }, "p0"), null);
+  });
+
+  it("a pick's ready flag must be a real boolean", () => {
+    assert.strictEqual(parsePick({ ready: true })?.ready, true);
+    assert.strictEqual(parsePick({ ready: "yes" })?.ready, undefined);
   });
 });
 
@@ -454,6 +459,69 @@ describe("space chase 2 room", () => {
     await act(room, clients[1]!, { type: "ROLL" });
     await until(() => room.engine.turn?.playerId === "p0" && room.engine.round === 2, 5000);
     assert.ok(room.state.events.some((ev) => ev.player === "p2" && ev.type !== "TURN_START"), "p2 took a turn on its own");
+  });
+
+  it("shows who has finished choosing a ship; computers are always ready", async () => {
+    const { room, clients } = await lobby(2);
+    clients[0]!.send(LobbyMsg.ADD_BOT, {});
+    await until(() => room.state.players.size === 3);
+    const ready = () => [...room.state.players.values()].map((p: any) => p.ready);
+    assert.deepStrictEqual(ready(), [false, false, true]);
+    clients[1]!.send(SC2Msg.PICK, { ready: true });
+    await until(() => ready()[1] === true);
+    clients[1]!.send(SC2Msg.PICK, { ready: false });
+    await until(() => ready()[1] === false);
+  });
+
+  it("pause stops the game for everyone, and the countdown carries on where it was", async function () {
+    this.timeout(15_000);
+    const { room, clients } = await startedGame(2, 42, (r) => {
+      r.state.config.choiceTimerSeconds = 30;
+    });
+    await rollOff(room, clients);
+    await until(() => room.state.actionDeadline > 0);
+    const left = room.state.actionDeadline - Date.now();
+
+    clients[1]!.send(SC2Msg.PAUSE, { on: "yes" });
+    clients[1]!.send(SC2Msg.PAUSE, { on: true });
+    await until(() => room.state.pausedBy === "p1");
+    assert.strictEqual(room.state.actionDeadline, 0, "no countdown while paused");
+    const before = room.engine;
+    clients[0]!.send(SC2Msg.ACTION, { type: "ROLL" });
+    await sleep(400);
+    assert.strictEqual(room.engine, before, "nobody can act while paused");
+
+    clients[0]!.send(SC2Msg.PAUSE, { on: false }); // anyone may resume
+    await until(() => room.state.pausedBy === "");
+    const after = room.state.actionDeadline - Date.now();
+    assert.ok(Math.abs(after - left) < 250, `the pause cost nobody time (${left} then ${after})`);
+    await act(room, clients[0]!, { type: "ROLL" });
+  });
+
+  it("computers wait out a pause, and a pause ends when the pauser leaves for good", async function () {
+    this.timeout(15_000);
+    const { room, clients } = await startedGame(2, 9, async (r, cs) => {
+      cs[0]!.send(LobbyMsg.ADD_BOT, {});
+      await until(() => r.state.players.size === 3);
+      r.botDelayOverrideMs = 400;
+    });
+    clients[0]!.send(SC2Msg.PAUSE, { on: true });
+    await until(() => room.state.pausedBy === "p0");
+    const before = room.engine;
+    await sleep(700);
+    assert.strictEqual(room.engine, before, "the computer didn't roll");
+    await clients[0]!.leave();
+    await until(() => room.state.pausedBy === "", 5000);
+    await until(() => room.engine !== before, 5000);
+  });
+
+  it("someone only watching can't pause the race", async () => {
+    const { room, clients } = await startedGame(2);
+    room.state.ships[1]!.sessionId = "";
+    (room as any).seatOrder[1] = "";
+    clients[1]!.send(SC2Msg.PAUSE, { on: true });
+    await sleep(100);
+    assert.strictEqual(room.state.pausedBy, "");
   });
 
   it("waits for the animations before a computer acts or a countdown starts", async function () {

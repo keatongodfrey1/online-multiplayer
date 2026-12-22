@@ -43,15 +43,16 @@ export class RoomScreen {
 
   mount(root: HTMLElement): void {
     this.root = root;
+    const own = !!this.game.ownScreens;
     root.innerHTML = `
-      <div class="room">
-        <header class="room-header">
+      <div class="room ${own ? "own-screens" : ""}">
+        ${own ? "" : `<header class="room-header">
           <div>
             <span class="game-name">${escapeHtml(this.game.displayName)}</span>
             <span class="room-code" title="Share this code">${escapeHtml(this.room.roomId)}</span>
           </div>
           <button id="leave-btn" class="subtle">Leave</button>
-        </header>
+        </header>`}
         <div id="phase-root"></div>
         <div id="reconnect-overlay" class="overlay" hidden>
           <div class="overlay-box">Reconnecting&hellip;</div>
@@ -59,7 +60,7 @@ export class RoomScreen {
       </div>
     `;
 
-    root.querySelector<HTMLButtonElement>("#leave-btn")!.addEventListener("click", () => {
+    root.querySelector<HTMLButtonElement>("#leave-btn")?.addEventListener("click", () => {
       if (this.room.state.phase === Phase.PLAYING) {
         if (!confirm("Leave the game? Your seat will be given up.")) return;
       }
@@ -120,6 +121,20 @@ export class RoomScreen {
     if (!state || !state.players) return; // first state not arrived yet
     const phaseRoot = this.root.querySelector<HTMLElement>("#phase-root")!;
 
+    const own = this.game.ownScreens;
+    if (own) {
+      if (this.mountedPhase === state.phase) return;
+      this.mountedPhase = state.phase;
+      this.teardownView();
+      phaseRoot.innerHTML = `<div id="game-root"></div>`;
+      this.view = state.phase === Phase.LOBBY ? own.lobby() : state.phase === Phase.ENDED ? own.results() : this.game.createView();
+      this.view.mount(phaseRoot.querySelector<HTMLElement>("#game-root")!, this.room, {
+        mySessionId: this.room.sessionId,
+        leave: () => this.exitToHome(),
+      });
+      return;
+    }
+
     if (state.phase === Phase.PLAYING) {
       if (this.mountedPhase !== Phase.PLAYING) {
         this.mountedPhase = Phase.PLAYING;
@@ -128,6 +143,7 @@ export class RoomScreen {
         this.view = this.game.createView();
         this.view.mount(phaseRoot.querySelector<HTMLElement>("#game-root")!, this.room, {
           mySessionId: this.room.sessionId,
+          leave: () => this.exitToHome(),
         });
       }
       this.renderStatusBar();
@@ -302,7 +318,7 @@ export class RoomScreen {
     this.game.renderGameSummary?.(
       phaseRoot.querySelector<HTMLElement>("#game-summary")!,
       this.room,
-      { mySessionId: this.room.sessionId }
+      { mySessionId: this.room.sessionId, leave: () => this.exitToHome() }
     );
     phaseRoot.querySelector<HTMLButtonElement>("#rematch-btn")?.addEventListener("click", () => {
       this.room.send(LobbyMsg.REMATCH, {});

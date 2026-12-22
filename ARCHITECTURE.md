@@ -55,7 +55,8 @@ client/   - the website (Vite + vanilla TS, no UI framework).
             src/framework/:    GameClient (connect/join/resume),
                                session (localStorage), GameView interface.
             src/lobby/:        HomeScreen (create/join forms),
-                               RoomScreen (lobby/ended chrome, overlay).
+                               RoomScreen (lobby/ended chrome, overlay; steps
+                               aside for games with `ownScreens`).
             src/games/<game>/: one view class per game + registry.ts.
 ```
 

@@ -81,6 +81,8 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
   private dueAt = new Map<string, number>();
   /** Until when the clients are still animating what already happened (epoch ms). */
   private busyUntil = 0;
+  /** When the game was paused (epoch ms), 0 = running. The game's own clock stops here. */
+  private pausedAt = 0;
   private eventSeq = 0;
   /** The Satellite peek last sent to each session (re-sent on reconnect). */
   private lastPeek = new Map<string, { card: number; peek: number[] }>();
@@ -101,6 +103,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     this.onMessage(SC2Msg.CONFIG, (client, payload) => this.handleConfig(client, payload));
     this.onMessage(SC2Msg.PICK, (client, payload) => this.handlePick(client, payload));
     this.onMessage(SC2Msg.CONTINUE, (client) => this.handleContinue(client));
+    this.onMessage(SC2Msg.PAUSE, (client, payload) => this.handlePause(client, payload));
   }
 
   private lobbyPlayers(): SC2Player[] {
@@ -155,10 +158,12 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
       target.ability = pick.ability;
     }
     if (pick.botLevel && target.isBot) target.botLevel = pick.botLevel;
+    if (pick.ready !== undefined && !target.isBot) target.ready = pick.ready;
   }
 
   protected override onBotAdded(bot: SC2Player, options: unknown): void {
     const level = (options as { level?: unknown; difficulty?: unknown } | null) ?? {};
+    bot.ready = true;
     bot.botLevel = level.level === "sneaky" || level.difficulty === "sneaky" ? "sneaky" : "easy";
   }
 
@@ -200,6 +205,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     this.eventSeq = 0;
     this.dueAt.clear();
     this.busyUntil = 0;
+    this.clearPause();
     this.lastPeek.clear();
     this.resetResult();
     const players = this.lobbyPlayers();
@@ -270,6 +276,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     const i = load?.seats.findIndex((s) => s.isBot && s.nickname.toLowerCase() === savedSeat.nickname.toLowerCase()) ?? -1;
     const p = i >= 0 ? load!.engine.players[i] : undefined;
     bot.botLevel = load?.seats[i]?.botLevel ?? "easy";
+    bot.ready = true;
     if (p) {
       bot.shipDesign = p.shipDesign;
       bot.colorScheme = p.colorScheme;
@@ -311,7 +318,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
   }
 
   private handleAction(client: Client, payload: unknown): void {
-    if (this.state.phase !== Phase.PLAYING || !this.engine || this.engine.phase === "over") return;
+    if (this.state.phase !== Phase.PLAYING || !this.engine || this.engine.phase === "over" || this.pausedAt) return;
     const id = this.idOfSession(client.sessionId);
     if (!id || !SC2.playersToAct(this.engine).includes(id)) return;
     const action = parseAction(payload, id);
@@ -357,7 +364,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
       this.pushEvent(row);
       ms += sc2EventMs(row, this.engine.settings.gameSpeed);
     }
-    if (ms > 0) this.busyUntil = Math.max(Date.now(), this.busyUntil) + ms * this.animationScale;
+    if (ms > 0) this.busyUntil = Math.max(this.gameNow(), this.busyUntil) + ms * this.animationScale;
   }
 
   private pushEvent(row: ReturnType<typeof describeEvent> & object): void {
@@ -395,6 +402,42 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     this.clients.getById(sid)?.send(SC2Msg.PEEK, payload);
   }
 
+  // ---- pause ---------------------------------------------------------------
+
+  /** The game's clock: real time, except that it stands still while paused. */
+  private gameNow(): number {
+    return this.pausedAt || Date.now();
+  }
+
+  /** Anyone in the race can pause it, and anyone can resume it (so nobody can hold it hostage). */
+  private handlePause(client: Client, payload: unknown): void {
+    if (this.state.phase !== Phase.PLAYING || !this.engine || this.engine.phase === "over") return;
+    const id = this.idOfSession(client.sessionId);
+    const on = (payload as { on?: unknown } | null)?.on;
+    if (!id || typeof on !== "boolean" || on === !!this.pausedAt) return;
+    this.setPaused(on ? id : "");
+    this.scheduleAuto(null);
+  }
+
+  /** Stop the clocks for ship `id`, or ("") start them again. */
+  private setPaused(id: string): void {
+    if (id) {
+      this.pausedAt = Date.now();
+      this.state.pausedBy = id;
+    } else {
+      // Push every clock back by the length of the pause, so nobody loses time to it.
+      const late = Date.now() - this.pausedAt;
+      this.busyUntil += late;
+      for (const [k, t] of this.dueAt) this.dueAt.set(k, t + late);
+      this.clearPause();
+    }
+  }
+
+  private clearPause(): void {
+    this.pausedAt = 0;
+    this.state.pausedBy = "";
+  }
+
   // ---- auto-play: bots, dropouts, timeouts ---------------------------------
 
   private botDelay(): number {
@@ -422,7 +465,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     this.autoTimer = undefined;
     if (this.state.phase !== Phase.PLAYING || !this.engine || this.engine.phase === "over") return;
     const toAct = SC2.playersToAct(this.engine);
-    const now = Date.now();
+    const now = this.gameNow();
     // Clocks start once the screens have finished showing what just happened.
     const base = Math.max(now, this.busyUntil);
     for (const id of [...this.dueAt.keys()]) if (!toAct.includes(id)) this.dueAt.delete(id);
@@ -439,7 +482,8 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
       const lp = this.state.players.get(this.sessionOfId(id));
       if (!this.isComputer(id) && lp?.connected) humanDeadline = Math.min(humanDeadline, this.dueAt.get(id)!);
     }
-    this.state.actionDeadline = Number.isFinite(humanDeadline) ? humanDeadline : 0;
+    this.state.actionDeadline = Number.isFinite(humanDeadline) && !this.pausedAt ? humanDeadline : 0;
+    if (this.pausedAt) return; // resuming schedules again
     const next = Math.min(...toAct.map((id) => this.dueAt.get(id)!));
     if (!Number.isFinite(next)) return; // timer off: wait for the humans
     this.autoTimer = this.clock.setTimeout(() => this.autoPlay(), Math.max(0, next - now));
@@ -584,7 +628,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     if (this.state.phase !== Phase.PLAYING || !this.engine) return;
     const id = this.idOfSession(player.sessionId);
     // A dropped player's pending choice is flown for them after a short grace.
-    const base = Math.max(Date.now(), this.busyUntil);
+    const base = Math.max(this.gameNow(), this.busyUntil);
     if (id && this.dueAt.has(id)) this.dueAt.set(id, Math.min(this.dueAt.get(id)!, base + this.dropGraceMs));
     this.syncFromEngine();
     this.scheduleAuto(null);
@@ -609,6 +653,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     const i = this.seatOrder.indexOf(player.sessionId);
     if (i < 0) return;
     this.seatOrder[i] = ""; // a computer (Easy) flies the ship from here
+    if (this.state.pausedBy === `p${i}`) this.setPaused(""); // nobody is left waiting on their pause
     this.lastPeek.delete(player.sessionId);
     if (this.state.players.size < this.minPlayers) return; // the framework ends it "abandoned"
     this.pushEvent({
@@ -653,6 +698,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     this.resultTimer?.clear();
     this.resultTimer = undefined;
     this.dueAt.clear();
+    this.clearPause();
     this.lastPeek.clear();
     this.state.actionDeadline = 0;
     this.state.currentPlayer = "";

@@ -6,7 +6,7 @@
  * Audio is gesture-gated (browser autoplay rules): nothing plays until the
  * player's first tap/key on the page unlocks the AudioContext. Effects asked
  * for before that are silently skipped, never queued. Sound effects and music
- * are separate per-device switches (saved in localStorage).
+ * have separate per-device volumes, 0 to 10 (saved in localStorage).
  */
 
 const SFX_KEY = "sc2-sfx";
@@ -14,44 +14,59 @@ const MUSIC_KEY = "sc2-music";
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+let sfxBus: GainNode | null = null;
+let musicBus: GainNode | null = null;
 let musicGain: GainNode | null = null;
 let musicTimer: ReturnType<typeof setInterval> | null = null;
 let musicStep = 0;
 let unlocked = false;
 let installed = false;
 
-function readPref(key: string): boolean {
+export const VOLUME_MAX = 10;
+const DEFAULT_VOLUME = 7;
+
+/** A saved volume. "on" / "off" is what this device saved when these were switches. */
+export function parseVolume(raw: string | null): number {
+  if (raw === "off") return 0;
+  const n = raw === null || raw === "on" || raw === "" ? NaN : Number(raw);
+  return Number.isFinite(n) ? Math.min(VOLUME_MAX, Math.max(0, Math.round(n))) : DEFAULT_VOLUME;
+}
+function readPref(key: string): number {
   try {
-    return localStorage.getItem(key) !== "off";
+    return parseVolume(localStorage.getItem(key));
   } catch {
-    return true;
+    return DEFAULT_VOLUME;
   }
 }
-function writePref(key: string, on: boolean): void {
+function writePref(key: string, v: number): void {
   try {
-    localStorage.setItem(key, on ? "on" : "off");
+    localStorage.setItem(key, String(v));
   } catch {
     /* private mode: keep the in-memory choice */
   }
 }
+/** Loudness by step: squared, because ears hear equal steps that way. The default step is 1. */
+const gainFor = (v: number) => (v / DEFAULT_VOLUME) ** 2;
 
-let sfxOn = readPref(SFX_KEY);
-let musicOn = readPref(MUSIC_KEY);
+let sfxVolume = readPref(SFX_KEY);
+let musicVolume = readPref(MUSIC_KEY);
 
-export function isSfxOn(): boolean {
-  return sfxOn;
+export function getSfxVolume(): number {
+  return sfxVolume;
 }
-export function isMusicOn(): boolean {
-  return musicOn;
+export function getMusicVolume(): number {
+  return musicVolume;
 }
-export function setSfxOn(on: boolean): void {
-  sfxOn = on;
-  writePref(SFX_KEY, on);
+export function setSfxVolume(v: number): void {
+  sfxVolume = parseVolume(String(v));
+  writePref(SFX_KEY, sfxVolume);
+  if (sfxBus) sfxBus.gain.value = gainFor(sfxVolume);
 }
-export function setMusicOn(on: boolean): void {
-  musicOn = on;
-  writePref(MUSIC_KEY, on);
-  if (on) startMusic();
+export function setMusicVolume(v: number): void {
+  musicVolume = parseVolume(String(v));
+  writePref(MUSIC_KEY, musicVolume);
+  if (musicBus) musicBus.gain.value = gainFor(musicVolume);
+  if (musicVolume > 0) startMusic();
   else stopMusic();
 }
 
@@ -68,9 +83,15 @@ export function installAudioUnlock(): void {
       master = ctx.createGain();
       master.gain.value = 0.5;
       master.connect(ctx.destination);
+      sfxBus = ctx.createGain();
+      sfxBus.gain.value = gainFor(sfxVolume);
+      sfxBus.connect(master);
+      musicBus = ctx.createGain();
+      musicBus.gain.value = gainFor(musicVolume);
+      musicBus.connect(master);
       void ctx.resume();
       unlocked = true;
-      if (musicOn && musicWanted) startMusic();
+      if (musicWanted) startMusic();
     } catch {
       /* no audio on this device */
     }
@@ -93,7 +114,7 @@ function tone(freq: number, dur: number, opts: { type?: OscillatorType; vol?: nu
   if (opts.to) o.frequency.exponentialRampToValueAtTime(Math.max(20, opts.to), t0 + dur);
   g.gain.setValueAtTime(opts.vol ?? 0.12, t0);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(opts.dest ?? master!);
+  o.connect(g).connect(opts.dest ?? sfxBus!);
   o.start(t0);
   o.stop(t0 + dur + 0.02);
 }
@@ -126,15 +147,15 @@ function noise(dur: number, opts: { vol?: number; delay?: number; lowpass?: numb
   const g = c.createGain();
   g.gain.setValueAtTime(opts.vol ?? 0.2, t0);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  node.connect(g).connect(master!);
+  node.connect(g).connect(sfxBus!);
   src.start(t0);
 }
 
 export type Sfx = "dice" | "hop" | "tube" | "hole" | "crash" | "card" | "shield" | "warp" | "zap" | "bad" | "good" | "win" | "tick";
 
-/** Play one effect (no-op when effects are off or audio isn't unlocked yet). */
+/** Play one effect (no-op when effects are at 0 or audio isn't unlocked yet). */
 export function play(s: Sfx, n = 0): void {
-  if (!sfxOn || !ready()) return;
+  if (!sfxVolume || !ready()) return;
   switch (s) {
     case "dice":
       for (let i = 0; i < 6; i++) noise(0.05, { vol: 0.25, delay: i * 0.09 + Math.random() * 0.03, highpass: 1800 });
@@ -194,19 +215,19 @@ const SCALE = [220, 261.63, 293.66, 329.63, 392, 440, 523.25];
 const BASS = [110, 110, 87.31, 98];
 const PATTERN = [0, 2, 4, 2, 5, 4, 2, 1, 0, 2, 4, 6, 5, 4, 2, 4];
 
-/** The game screen wants music (mount) or not (unmount); it plays only if it's on and unlocked. */
+/** A Space Chase screen wants music, or the player has left for Game Night; it plays only if it's turned up and unlocked. */
 export function wantMusic(on: boolean): void {
   musicWanted = on;
-  if (on && musicOn) startMusic();
+  if (on) startMusic();
   else stopMusic();
 }
 
 function startMusic(): void {
   const c = ready();
-  if (!c || musicTimer || !musicWanted) return;
+  if (!c || musicTimer || !musicWanted || !musicVolume) return;
   musicGain = c.createGain();
   musicGain.gain.value = 0.18;
-  musicGain.connect(master!);
+  musicGain.connect(musicBus!);
   const stepMs = 260;
   musicTimer = setInterval(() => {
     if (!musicGain) return;
