@@ -4632,19 +4632,26 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   inset: 0;
   display: grid;
   place-items: center;
-  translate: var(--drag, 0) 0;
 }
-.sc2-bay:not(.big) .sc2-bayin {
-  translate: calc(var(--drag, 0px) * 0.4) 0;
+/* Three ships side by side; the frame shows the middle one until a swipe. */
+.sc2-bay.reel {
+  clip-path: inset(0 3.5%); /* the frame's inner edge */
+  cursor: grab;
 }
-.sc2-bayin > * {
+.sc2-bay.reel .sc2-bayin {
+  translate: calc(var(--drag, 0px) + var(--at) * 100%) 0;
+}
+.settling .sc2-bay.reel .sc2-bayin {
+  transition: translate 0.24s ease-out;
+}
+.sc2-bayin > :not(.sc2-stamp) {
   width: 100%;
   height: 100%;
   min-height: 0;
   object-fit: contain;
   overflow: visible;
 }
-.sc2-bay.big .sc2-bayin > * {
+.sc2-bay.big .sc2-bayin > :not(.sc2-stamp) {
   animation: sc2-hover 2.4s ease-in-out infinite;
 }
 @keyframes sc2-hover {
@@ -4674,7 +4681,7 @@ button.sc2-bay:hover .sc2-bayin,
 .sc2-bay.open .sc2-bayin {
   filter: drop-shadow(0 0 8px var(--accent));
 }
-.sc2-bay.taken .sc2-bayin {
+.sc2-bayin.taken > :not(.sc2-stamp) {
   filter: grayscale(0.7) brightness(0.45);
 }
 .sc2-stamp {
@@ -4689,7 +4696,7 @@ button.sc2-bay:hover .sc2-bayin,
   text-transform: uppercase;
   transform: translate(-50%, -50%) rotate(-8deg);
 }
-.big > .sc2-stamp {
+.big .sc2-stamp {
   font-size: 1.8rem;
 }
 .sc2-baytag {
@@ -4789,13 +4796,16 @@ button.sc2-bay:hover .sc2-bayin,
   box-sizing: border-box;
   width: 11px;
   height: 11px;
-  border: 1px solid #8fa3bd; /* so a dark color still shows on the dark plate */
-  background: var(--c, #46546b);
+  border: 2px solid transparent;
+  background: #46546b;
 }
 .sc2-nameplate i.on {
-  border: 2px solid #fff;
-  background: var(--c, var(--accent));
+  border-color: #fff;
+  background: var(--accent);
   box-shadow: 0 0 6px var(--accent);
+}
+.sc2-picker .sc2-go {
+  min-width: 170px;
 }
 .sc2-hudline {
   max-width: 32em;
@@ -5368,7 +5378,11 @@ body:has(.sc2, .sc2-screen) .overlay-box {
   .sc2-confetti,
   .sc2-firework,
   .sc2-blink,
-  .sc2-bayin > * {
+  .sc2-bay.big .sc2-bayin > :not(.sc2-stamp),
+  button.sc2-bay > * {
     animation: none;
+  }
+  .settling .sc2-bay.reel .sc2-bayin {
+    transition: none;
   }
 }

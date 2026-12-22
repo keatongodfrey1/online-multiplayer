@@ -152,14 +152,29 @@ export class HangarScreen implements GameView {
     return this.crew().find((o) => o.sessionId !== this.ctx.mySessionId && o[FIELD[p]] === value)?.nickname ?? "";
   }
 
-  private move(by: number): void {
+  /** `dragged` is how far (px) a swipe had already pulled the bay. */
+  private move(by: number, dragged = 0): void {
     const p = this.page;
     if ((p !== "ship" && p !== "color" && p !== "ability") || this.waiting || this.asking || !by) return;
     (this.pick as Record<Picker, string>)[p] = around(this.list(p), this.pick[p] as string, by);
     play("hop", 3);
     this.paint();
     const from = by > 0 ? "from-right" : "from-left";
-    for (const b of this.el.querySelectorAll(".sc2-bay > *")) b.classList.add(from);
+    for (const b of this.el.querySelectorAll("button.sc2-bay > *")) b.classList.add(from);
+    this.settle(dragged + Math.sign(by) * this.bayWidth());
+  }
+
+  private bayWidth(): number {
+    return this.el.querySelector<HTMLElement>(".sc2-bay.reel")?.offsetWidth ?? 0;
+  }
+
+  /** Let the big bay's row of ships roll from `px` off centre to rest. */
+  private settle(px: number): void {
+    this.el.classList.remove("settling");
+    this.el.style.setProperty("--drag", `${px}px`);
+    void this.el.offsetWidth; // start from there, not from wherever it was
+    this.el.classList.add("settling");
+    this.el.style.setProperty("--drag", "0px");
   }
 
   private select(): void {
@@ -305,25 +320,31 @@ export class HangarScreen implements GameView {
     return (c as unknown as Record<string, unknown>)[key];
   }
 
-  /** The bay's contents follow the finger; letting go past SWIPE_PX moves on. */
+  /** A carousel: the ships in the big bay follow the finger, and letting go past SWIPE_PX moves on. */
   private onDown = (ev: PointerEvent): void => {
     this.dragged = false;
     if (!(ev.target as HTMLElement).closest(".sc2-bays-stage")) return;
+    if (this.waiting || this.asking) return;
     if (this.page === "ship" || this.page === "color" || this.page === "ability") this.dragFrom = { x: ev.clientX, id: ev.pointerId };
   };
   private onMove = (ev: PointerEvent): void => {
     if (this.dragFrom?.id !== ev.pointerId) return;
     const dx = ev.clientX - this.dragFrom.x;
     if (Math.abs(dx) > 8) this.dragged = true;
-    this.el.style.setProperty("--drag", `${Math.max(-90, Math.min(90, dx * 0.6))}px`);
+    this.el.classList.remove("settling");
+    this.el.style.setProperty("--drag", `${this.pull(dx)}px`);
   };
   private onUp = (ev: PointerEvent): void => {
     if (this.dragFrom?.id !== ev.pointerId) return;
     const dx = ev.clientX - this.dragFrom.x;
     this.dragFrom = null;
-    this.el.style.setProperty("--drag", "0px");
-    if (ev.type === "pointerup" && Math.abs(dx) >= SWIPE_PX) this.move(dx < 0 ? 1 : -1);
+    if (ev.type === "pointerup" && Math.abs(dx) >= SWIPE_PX) this.move(dx < 0 ? 1 : -1, this.pull(dx));
+    else this.settle(this.pull(dx));
   };
+  private pull(dx: number): number {
+    const w = this.bayWidth();
+    return Math.max(-w, Math.min(w, dx));
+  }
   private onWheel = (ev: WheelEvent): void => {
     const d = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
     // One notch (or one trackpad flick) is one ship.
@@ -401,27 +422,36 @@ export class HangarScreen implements GameView {
     const name = (v: string): string =>
       p === "ship" ? SC2_SHIP_INFO[v as SC2ShipDesign].label : p === "color" ? SC2_COLOR_INFO[v as SC2ColorScheme].label : SC2_ABILITY_INFO[v as SC2AbilityId].label;
     const by = this.takenBy(p, cur);
-    let bays = `<div class="sc2-bay big ${by ? "taken" : ""}"><div class="sc2-bayin">${look(cur, true)}</div>${by ? `<b class="sc2-stamp">Taken</b>` : ""}</div>`;
+    // The big bay is a carousel: the one before and the one after wait just out of sight.
+    const cell = (v: string, big: boolean, at = 0): string => {
+      const off = this.takenBy(p, v);
+      return `<div class="sc2-bayin ${off ? "taken" : ""}" style="--at:${at}">${look(v, big)}${off ? `<b class="sc2-stamp">Taken</b>` : ""}</div>`;
+    };
+    let bays = `<div class="sc2-bay big reel">${[-1, 0, 1].map((at) => cell(around(all, cur, at), true, at)).join("")}</div>`;
     for (let i = 1; i <= 5; i++) {
       const v = around(all, cur, i);
       const off = this.takenBy(p, v);
-      bays += `<button class="sc2-bay b${i} ${off ? "taken" : ""}" data-go="step" data-value="${i}" aria-label="${escapeAttr(name(v) + (off ? `, taken by ${off}` : ""))}"><div class="sc2-bayin">${look(v, false)}</div>${off ? `<b class="sc2-stamp">Taken</b>` : ""}</button>`;
+      bays += `<button class="sc2-bay b${i}" data-go="step" data-value="${i}" aria-label="${escapeAttr(name(v) + (off ? `, taken by ${off}` : ""))}">${cell(v, false)}</button>`;
     }
-    const pips = all
-      .map((v) => `<i class="${v === cur ? "on" : ""}" ${p === "color" ? `style="--c:${SC2_COLOR_INFO[v as SC2ColorScheme].primary}"` : ""}></i>`)
-      .join("");
+    const pips = all.map((v) => `<i class="${v === cur ? "on" : ""}"></i>`).join("");
+    const select = `<button class="sc2-framebtn sc2-go" data-go="select" ${by || this.waiting ? "disabled" : ""}>Select</button>`;
+    const back = `<button class="sc2-framebtn" data-go="back">${p === "ship" ? "Leave" : "Back"}</button>`;
+    // Colors show no name or swatches: the ship itself says it all (screen readers still get the name).
+    const plate =
+      p === "color"
+        ? `<span class="sc2-sr" aria-live="polite">${escapeHtml(name(cur))}</span>${select}`
+        : `<div class="sc2-nameplate" aria-live="polite"><b>${escapeHtml(name(cur))}</b><span class="sc2-pips" aria-hidden="true">${pips}</span></div>`;
     const line = by ? `${escapeHtml(by)} is flying with this one.` : p === "ability" ? escapeHtml(SC2_ABILITY_INFO[cur as SC2AbilityId].desc) : "";
     return `${this.roomHtml(TITLE[p], bays)}
       <div class="sc2-hud">
         <div class="sc2-picker">
           <button class="sc2-arrow left" data-go="step" data-value="-1" aria-label="Previous"></button>
-          <div class="sc2-nameplate" aria-live="polite"><b>${escapeHtml(name(cur))}</b><span class="sc2-pips" aria-hidden="true">${pips}</span></div>
+          ${plate}
           <button class="sc2-arrow" data-go="step" data-value="1" aria-label="Next"></button>
         </div>
         ${p === "ship" ? "" : `<p class="sc2-hudline">${line}</p>`}
         <div class="sc2-hudbtns">
-          <button class="sc2-framebtn" data-go="back">${p === "ship" ? "Leave" : "Back"}</button>
-          <button class="sc2-framebtn sc2-go" data-go="select" ${by || this.waiting ? "disabled" : ""}>Select</button>
+          ${back}${p === "color" ? "" : select}
         </div>
       </div>`;
   }
