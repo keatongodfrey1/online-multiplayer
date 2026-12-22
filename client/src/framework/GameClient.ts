@@ -114,6 +114,12 @@ export class GameClient {
 }
 
 /** Map a join failure to a message a player can act on. */
+/** The server said no to the name, so asking for another one helps. */
+export function isNameProblem(error: unknown): boolean {
+  const code = (error as { code?: number })?.code;
+  return code === JoinError.INVALID_NICKNAME || code === JoinError.DUPLICATE_NICKNAME;
+}
+
 export function friendlyJoinError(error: unknown): string {
   const e = error as { code?: number; message?: string };
   switch (e?.code) {

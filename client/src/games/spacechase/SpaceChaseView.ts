@@ -43,7 +43,7 @@ import {
 import type { GameView, GameViewContext, LobbySettingsContext } from "../../framework/GameView.js";
 import { hookSaveData, renderSaveSlots } from "../../framework/saveSlots.js";
 import { clockChime, flashToast, isMuted, setMuted, turnChime } from "../../framework/turnAlert.js";
-import { escapeHtml } from "../../lobby/HomeScreen.js";
+import { escapeHtml } from "../../framework/dom.js";
 
 const SAVES_KEY = "spacechase-saves";
 const scTurnLabel = (blob: any): number => blob?.engine?.turnCount ?? 1;

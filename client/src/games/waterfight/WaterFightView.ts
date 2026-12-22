@@ -19,7 +19,7 @@ import {
   type WaterFightState,
 } from "@backbone/shared";
 import type { GameView, GameViewContext, LobbySettingsContext } from "../../framework/GameView.js";
-import { escapeAttr, escapeHtml } from "../../lobby/HomeScreen.js";
+import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import { flashToast, isMuted, setMuted, turnChime } from "../../framework/turnAlert.js";
 import { hookSaveData, renderSaveSlots } from "../../framework/saveSlots.js";
 import { infoButton, wireInfoButtons } from "../../framework/infoPopover.js";

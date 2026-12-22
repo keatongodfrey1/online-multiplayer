@@ -1,0 +1,579 @@
+/* Game Night's arcade. --cab is a machine's width; everything in the row is
+   sized from it, and it's sized from the window so a whole machine always fits. */
+body:has(.arc) {
+  overflow: hidden;
+  background: #0b0917;
+}
+.arc {
+  --amber: #ffb13d;
+  --pink: #ff3da5;
+  --cyan: #4ce6ff;
+  --floor: 15.5dvh;
+  --cab: min(35dvh, 34vw);
+  --panel: min(25vw, 280px);
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  background: #0b0917;
+  color: #fff;
+  font: 20px/1.15 "SC2 Text", system-ui, sans-serif;
+  letter-spacing: 0.3px;
+  text-align: center;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.arc :is(h2, p) {
+  margin: 0;
+}
+.arc button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.arc button:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 4px;
+}
+.arc [hidden] {
+  display: none !important;
+}
+.arc-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* ---- the room ---- */
+.arc-world {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.arc.dark :is(.arc-world, .arc-hud) {
+  opacity: 0;
+}
+.arc:not(.dark) .arc-world {
+  animation: arc-on 0.7s steps(1) both;
+}
+@keyframes arc-on {
+  0% { filter: brightness(0.15); }
+  18% { filter: brightness(0.85); }
+  28% { filter: brightness(0.25); }
+  46% { filter: brightness(1.15); }
+  56% { filter: brightness(0.6); }
+  70%, 100% { filter: none; }
+}
+.arc-room {
+  position: absolute;
+  inset: 0 -1.5%;
+  background: url("/arcade/room.webp") 50% 62% / cover;
+  transform: translateX(calc(var(--lean, 0) * 1%));
+}
+.arc-room::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 62%, rgba(9, 7, 20, 0.72));
+}
+.arc-sign {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: min(33dvh, 30vw);
+  aspect-ratio: 759 / 468;
+  transform: translateX(-50%);
+  transform-origin: 50% 0;
+  background: url("/arcade/sign.webp") center / 100% 100%;
+  animation: arc-sway 7s ease-in-out infinite alternate, arc-buzz 9s steps(1) infinite;
+}
+@keyframes arc-sway {
+  from { transform: translateX(-50%) rotate(-0.5deg); }
+  to { transform: translateX(-50%) rotate(0.5deg); }
+}
+@keyframes arc-buzz {
+  0%, 71%, 73%, 76%, 100% { filter: none; }
+  72%, 75% { filter: brightness(0.66); }
+}
+/* Bulbs run round the sign, four to a wave. */
+.arc-sign i {
+  position: absolute;
+  width: 2.7%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  background: #fff3c4;
+  box-shadow: 0 0 0 2px var(--amber), 0 0 12px 3px rgba(255, 177, 61, 0.75);
+  opacity: 0;
+  animation: arc-bulb 1.2s steps(1) infinite;
+  animation-delay: calc(var(--i) * 0.3s);
+}
+@keyframes arc-bulb {
+  0% { opacity: 1; }
+  25%, 100% { opacity: 0; }
+}
+
+/* ---- the machines ---- */
+.arc-row {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+}
+.arc-row:active {
+  cursor: grabbing;
+}
+.arc-cab {
+  position: absolute;
+  left: 50%;
+  bottom: var(--floor);
+  width: var(--cab);
+  aspect-ratio: 652 / 1229;
+  transform-origin: 50% 100%;
+  container-type: inline-size;
+  cursor: pointer;
+}
+/* Its shadow on the tiles. */
+.arc-cab::before {
+  content: "";
+  position: absolute;
+  left: 1%;
+  right: 1%;
+  bottom: -1.6%;
+  height: 4%;
+  background: #05040c;
+  clip-path: polygon(3% 0, 97% 0, 100% 60%, 94% 100%, 6% 100%, 0 60%);
+  opacity: 0.85;
+}
+.arc-cab > * {
+  filter: brightness(var(--light, 1));
+}
+.arc-body {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* The glossy floor. */
+.arc-shine {
+  position: absolute;
+  left: 0;
+  top: 100.6%;
+  width: 100%;
+  height: 100%;
+  transform: scaleY(-1);
+  opacity: 0.34;
+  -webkit-mask: linear-gradient(transparent 76%, #000);
+  mask: linear-gradient(transparent 76%, #000);
+}
+.arc-crt {
+  position: absolute;
+  overflow: hidden;
+  background: #07060f;
+}
+.arc-crt video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Glass: scan lines, dark corners and one hard glint. */
+.arc-crt > i {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(115deg, rgba(255, 255, 255, 0.12) 0 17%, transparent 17% 22%, rgba(255, 255, 255, 0.07) 22% 26%, transparent 26%),
+    repeating-linear-gradient(rgba(5, 4, 14, 0.34) 0 1px, transparent 1px 3px),
+    radial-gradient(120% 120% at 50% 50%, transparent 62%, rgba(5, 4, 14, 0.7));
+}
+.arc-insert {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 4cqw;
+  background: linear-gradient(transparent 60%, rgba(76, 230, 255, 0.16)), repeating-linear-gradient(90deg, rgba(76, 230, 255, 0.13) 0 1px, transparent 1px 6cqw), repeating-linear-gradient(rgba(76, 230, 255, 0.13) 0 1px, transparent 1px 6cqw), #0c0a22;
+  font-family: "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  line-height: 0.9;
+}
+.arc-insert b {
+  font-weight: 400;
+  font-size: 10cqw;
+  color: var(--cyan);
+}
+.arc-insert em {
+  font-style: normal;
+  font-size: 6cqw;
+  color: var(--amber);
+}
+.arc-cab.on .arc-insert em {
+  animation: arc-blink 1.1s steps(1) infinite;
+}
+@keyframes arc-blink {
+  60%, 100% { visibility: hidden; }
+}
+.arc-marquee {
+  position: absolute;
+  display: grid;
+  place-content: center;
+  background: linear-gradient(#1c1240, #0b0a1e 70%);
+  box-shadow: inset 0 0 0 2px #06050e, inset 0 0 5cqw rgba(255, 61, 165, 0.45);
+  font: 400 calc(var(--size) * 1cqw) / 0.86 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  color: #fff;
+  text-shadow: 0 0.5cqw 0 var(--pink), 0 1cqw 0 #7a1650, 0 0 4cqw rgba(255, 61, 165, 0.9);
+}
+
+/* ---- on the glass ---- */
+.arc-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.arc-hud button {
+  pointer-events: auto;
+}
+.arc-hud.away {
+  opacity: 0;
+}
+.arc-hud.away * {
+  pointer-events: none;
+}
+.arc button.arc-arrow {
+  position: absolute;
+  top: 50%;
+  width: 60px;
+  height: 60px;
+  background: url("/arcade/arrow_left.png") center / contain no-repeat;
+  left: calc(50% - var(--cab) * 0.5 - 72px);
+}
+.arc button.arc-arrow.right {
+  background-image: url("/arcade/arrow_right.png");
+  left: calc(50% + var(--cab) * 0.5 + 12px);
+}
+.arc button.arc-arrow:active {
+  transform: translateY(2px) scale(0.96);
+}
+.arc-go {
+  position: absolute;
+  left: 50%;
+  bottom: 1.6dvh;
+  transform: translateX(-50%);
+  width: max-content;
+}
+.arc-players {
+  font: 400 clamp(15px, 2.7dvh, 26px) / 1 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  color: var(--amber);
+  text-shadow: 0 2px 0 #05040c, 2px 0 0 #05040c, -2px 0 0 #05040c, 0 -2px 0 #05040c;
+  margin-bottom: 0.5dvh !important;
+}
+.arc button.arc-start {
+  display: block;
+  height: 9.4dvh;
+  aspect-ratio: 520 / 164;
+  background: url("/arcade/btn_start.webp") center / 100% 100%;
+  animation: arc-pulse 1.5s steps(2, jump-none) infinite alternate;
+}
+.arc button.arc-start:active {
+  background-image: url("/arcade/btn_start_pressed.webp");
+  transform: translateY(2px);
+}
+@keyframes arc-pulse {
+  from { filter: none; }
+  to { filter: brightness(1.13) drop-shadow(0 0 10px rgba(255, 61, 165, 0.75)); }
+}
+.arc-hud small {
+  display: block;
+  margin-bottom: 5px;
+  font: 400 17px/1 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #c9d4ea;
+  text-shadow: 0 2px 0 #05040c;
+}
+.arc button.arc-tag,
+.arc button.arc-codebtn {
+  position: absolute;
+  bottom: 2.4dvh;
+  left: 2.4vw;
+  width: var(--panel);
+}
+.arc button.arc-codebtn {
+  left: auto;
+  right: 2.4vw;
+}
+/* The name plate stands exactly as tall as the coin panel beside it. */
+.arc-tag .arc-plate {
+  height: calc(var(--panel) * 0.2784);
+  line-height: calc(var(--panel) * 0.2784 - 28px);
+  padding: 0 2px;
+  border-width: 14px;
+  border-image-width: 14px;
+  font-size: clamp(17px, calc(var(--panel) * 0.1), 28px);
+}
+.arc-plate {
+  box-sizing: border-box;
+  display: block;
+  border: 18px solid transparent;
+  border-image: url("/arcade/plate.png") 34 fill / 18px stretch;
+  padding: 4px 4px;
+  font: 400 24px/1.1 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  color: var(--amber);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.arc button.arc-plate {
+  display: block;
+  border: 18px solid transparent;
+  border-image: url("/arcade/plate.png") 34 fill / 18px stretch;
+  padding: 3px 18px;
+  font: 400 26px/1.1 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  color: #dbe5f5;
+}
+.arc button.arc-plate.yes {
+  color: var(--amber);
+}
+.arc button:active > .arc-plate,
+.arc button.arc-plate:active {
+  filter: brightness(1.3);
+}
+/* The coin panel: letters light up in its four windows. */
+.arc-panel {
+  position: relative;
+  display: block;
+  aspect-ratio: 1128 / 314;
+  background: url("/arcade/panel_code.webp") center / 100% 100%;
+  container-type: inline-size;
+}
+.arc-panel b {
+  position: absolute;
+  left: calc(19.64% + var(--n) * 20.24%);
+  top: 50.2%;
+  width: 9.7%;
+  transform: translate(-50%, -50%);
+  font: 400 11.5cqw/1 "SC2 Title", system-ui, sans-serif;
+  color: var(--amber);
+  text-shadow: 0 0 2cqw rgba(255, 177, 61, 0.8);
+}
+.arc-panel b.wait::after {
+  content: "";
+  display: block;
+  width: 62%;
+  height: 0.9cqw;
+  margin: 5.6cqw auto 0;
+  background: var(--amber);
+  animation: arc-blink 1.1s steps(1) infinite;
+}
+.arc-note {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(92vw, 520px);
+  border: 18px solid transparent;
+  border-image: url("/arcade/plate.png") 34 fill / 18px stretch;
+  padding: 8px 10px;
+  font-size: 22px;
+  color: var(--amber);
+}
+
+/* ---- typing a name or a code ---- */
+.arc-over {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(7, 5, 18, 0.88);
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  padding-top: min(17dvh, 170px);
+}
+.arc-ask {
+  width: min(92vw, 620px);
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+}
+.arc-neon {
+  font: 400 clamp(38px, 8.4vw, 64px) / 0.95 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  text-wrap: balance;
+  color: transparent;
+  background: linear-gradient(#fff 12%, #9fefff 40%, #3a6ea8 50%, #ff8fd0 56%, #ffd9f0 92%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  filter: drop-shadow(2px 0 0 #1a0b2e) drop-shadow(-2px 0 0 #1a0b2e) drop-shadow(0 2px 0 #1a0b2e) drop-shadow(0 -2px 0 #1a0b2e) drop-shadow(0 0 9px rgba(255, 61, 165, 0.85));
+}
+.arc-plate.wide {
+  width: min(100%, 460px);
+}
+.arc-plate input {
+  all: unset;
+  width: 100%;
+  font: 400 34px/1.2 "SC2 Title", system-ui, sans-serif;
+  color: var(--amber);
+  text-align: center;
+  caret-color: var(--amber);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.arc-plate input::placeholder {
+  color: #7b6a4c;
+}
+.arc-panel.big {
+  width: 100%;
+  cursor: text;
+}
+/* The real box lies over the windows; the letters are drawn in them. */
+.arc-panel input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 20px;
+}
+.arc-say {
+  min-height: 1.2em;
+  font-size: 23px;
+  color: #dbe5f5;
+}
+.arc-say.bad {
+  color: #ff8f7a;
+}
+.arc-over.working .arc-panel,
+.arc-over.working .arc-plate.wide {
+  animation: arc-pulse 0.4s steps(2, jump-none) infinite alternate;
+}
+.arc-over.working .arc-asks {
+  visibility: hidden;
+}
+.arc-asks {
+  display: flex;
+  gap: 14px;
+}
+.arc-black {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-content: center;
+  background: #06050d;
+}
+.arc-black p {
+  font: 400 30px/1 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  color: var(--amber);
+  animation: arc-late 0.5s steps(1) both, arc-blink 1.1s steps(1) 0.5s infinite;
+}
+@keyframes arc-late {
+  from { opacity: 0; }
+}
+
+/* ---- phones and tablets held upright ---- */
+@media (orientation: portrait) {
+  .arc {
+    --cab: min(31dvh, 70vw);
+    --floor: 24.5dvh;
+    --panel: min(47vw, 330px);
+  }
+  .arc-room {
+    background-image: url("/arcade/room_portrait.webp");
+    background-position: 50% 60%;
+  }
+  .arc-sign {
+    width: min(27dvh, 62vw);
+  }
+  .arc button.arc-arrow {
+    left: 5px;
+    top: 41%;
+    width: 50px;
+    height: 50px;
+  }
+  .arc button.arc-arrow.right {
+    left: auto;
+    right: 5px;
+  }
+  .arc-go {
+    bottom: 12.2dvh;
+  }
+  .arc button.arc-start {
+    height: 8dvh;
+  }
+  .arc button.arc-tag,
+  .arc button.arc-codebtn {
+    bottom: max(1.4dvh, env(safe-area-inset-bottom));
+    left: 2vw;
+  }
+  .arc button.arc-codebtn {
+    left: auto;
+    right: 2vw;
+  }
+  .arc-over {
+    padding-top: 11dvh;
+  }
+}
+/* A phone on its side: no room above the machine, so the sign hangs in the corner. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .arc {
+    --cab: min(41dvh, 30vw);
+    --floor: 19dvh;
+    --panel: 22vw;
+  }
+  .arc-sign {
+    left: 12%;
+    width: min(17vw, 36dvh);
+  }
+  .arc-go {
+    bottom: 1dvh;
+  }
+  .arc button.arc-start {
+    height: 14dvh;
+  }
+  .arc-over {
+    padding-top: 3dvh;
+  }
+  .arc-ask {
+    gap: 8px;
+    width: min(70vw, 440px);
+  }
+  .arc-neon {
+    font-size: 32px;
+  }
+  .arc-hud small {
+    font-size: 15px;
+    margin-bottom: 3px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arc *,
+  .arc *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* The moment before we know whether a game is still going. */
+.boot {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  background: #0b0917;
+  color: #ffb13d;
+  font: 400 30px/1 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+}

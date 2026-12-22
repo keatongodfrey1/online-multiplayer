@@ -1,17 +1,17 @@
 /**
  * Client entry point.
  * Boot order: try to resume a stored session (page refresh / phone coming
- * back) -> otherwise show the home screen. Once in a room, RoomScreen owns
+ * back) -> otherwise show the arcade. Once in a room, RoomScreen owns
  * the UI until the player leaves.
  */
 import type { Room } from "@colyseus/sdk";
 import type { BaseState } from "@backbone/shared";
-import { GameClient, friendlyJoinError } from "./framework/GameClient.js";
+import { NameProblem, openArcade } from "./arcade/arcadeScreen.js";
+import { GameClient, friendlyJoinError, isNameProblem } from "./framework/GameClient.js";
 import type { GameDefinition } from "./framework/GameView.js";
 import { clearSession, loadNickname, saveNickname } from "./framework/session.js";
 import { installWakeUpHandler } from "./framework/wakeUp.js";
 import { getGame } from "./games/registry.js";
-import { HomeScreen } from "./lobby/HomeScreen.js";
 import { RoomScreen } from "./lobby/RoomScreen.js";
 import "./style.css";
 
@@ -22,17 +22,17 @@ const client = new GameClient();
 let currentRoom: Room<any, BaseState> | undefined;
 installWakeUpHandler(() => currentRoom);
 
-/** Cleanup for the game title screen on show, if any. */
-let closeTitle: (() => void) | undefined;
+/** Cleanup for the arcade or the game title screen on show, if any. */
+let closeFront: (() => void) | undefined;
 
-function leaveTitle(): void {
-  closeTitle?.();
-  closeTitle = undefined;
+function leaveFront(): void {
+  closeFront?.();
+  closeFront = undefined;
 }
 
 /** A game's own title screen (only for games that have one). */
 function showTitle(game: GameDefinition, startAt: "title" | "menu", notice?: string): void {
-  leaveTitle();
+  leaveFront();
   app.innerHTML = "";
   const enter = async (open: () => Promise<Room<any, BaseState>>): Promise<void> => {
     let room: Room<any, BaseState>;
@@ -43,43 +43,46 @@ function showTitle(game: GameDefinition, startAt: "title" | "menu", notice?: str
     }
     enterRoom(room, room.name || game.gameType);
   };
-  closeTitle = game.openTitleScreen!(app, {
+  closeFront = game.openTitleScreen!(app, {
     nickname: loadNickname(),
     startAt,
     notice,
     create: (nickname) => enter(() => client.create(game.gameType, nickname)),
     join: (code, nickname) => enter(() => client.join(code, nickname)),
-    quit: () => showHome(),
+    quit: () => showHome({ from: game.gameType }),
   });
 }
 
-function showHome(notice?: string, prefillCode?: string): void {
-  leaveTitle();
-  const home = new HomeScreen({
-    async onCreate(gameType, nickname) {
+/** Something the player can read, and whether a different name would fix it. */
+function joinProblem(error: unknown): Error {
+  const message = friendlyJoinError(error);
+  return isNameProblem(error) ? new NameProblem(message) : new Error(message);
+}
+
+function showHome(why: { notice?: string; code?: string; from?: string } = {}): void {
+  leaveFront();
+  closeFront = openArcade(app, {
+    ...why,
+    nickname: loadNickname(),
+    saveName: saveNickname,
+    async start(gameType, nickname) {
       const game = getGame(gameType);
-      if (game?.openTitleScreen) {
-        if (nickname) saveNickname(nickname);
-        showTitle(game, "title");
-        return;
-      }
+      if (game?.openTitleScreen) return showTitle(game, "title");
       try {
-        const room = await client.create(gameType, nickname);
-        enterRoom(room, gameType);
+        enterRoom(await client.create(gameType, nickname), gameType);
       } catch (error) {
-        throw new Error(friendlyJoinError(error));
+        throw joinProblem(error);
       }
     },
-    async onJoin(code, nickname) {
+    async join(code, nickname) {
       try {
         const room = await client.join(code, nickname);
         enterRoom(room, room.name);
       } catch (error) {
-        throw new Error(friendlyJoinError(error));
+        throw joinProblem(error);
       }
     },
   });
-  home.mount(app, notice, prefillCode);
 }
 
 /**
@@ -104,24 +107,24 @@ function enterRoom(room: Room<any, BaseState>, gameType: string): void {
     // Unknown game (e.g. stale client build): bail out gracefully.
     void room.leave(true);
     clearSession();
-    showHome("That game type is not available in this client.");
+    showHome({ notice: "That game type is not available in this client." });
     return;
   }
-  leaveTitle();
+  leaveFront();
   currentRoom = room;
   const screen = new RoomScreen(room, game, {
     onExit(notice) {
       currentRoom = undefined;
       clearSession();
       if (game.openTitleScreen) showTitle(game, "menu", notice);
-      else showHome(notice);
+      else showHome({ notice, from: gameType });
     },
   });
   screen.mount(app);
 }
 
 async function boot(): Promise<void> {
-  app.innerHTML = `<div class="center muted boot">Connecting&hellip;</div>`;
+  app.innerHTML = `<div class="boot">Connecting&hellip;</div>`;
   // Consume + strip any invite ?code= up front: a refresh resumes the live session,
   // so the param must never re-trigger a join. Resume wins over the invite code.
   const inviteCode = takeInviteCode();
@@ -129,7 +132,7 @@ async function boot(): Promise<void> {
   if (resumed) {
     enterRoom(resumed.room, resumed.gameType);
   } else {
-    showHome(undefined, inviteCode || undefined);
+    showHome({ code: inviteCode || undefined });
   }
 }
 

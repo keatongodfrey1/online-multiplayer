@@ -46,5 +46,9 @@ Don't rename the ZIPs; the names below tell Claude what's inside. Uploading an u
 - [x] `small_icons.zip` (received, checked; replaced by the newer icons in `hangar_and_icons.zip`)
 - [x] `hangar_and_icons.zip` (received, checked, in the game)
 
+**Game Night arcade** (the home screen)
+- [x] `arcade_1.zip` (received, checked, in the game: room, sign, code panel, START, Space Chase cabinet)
+- [ ] `arcade_2.zip` (the other seven cabinets, their screens, and a blank button)
+
 The full list of images inside each ZIP is in `design/ASSET_CHECKLIST.md` in the
 keatongodfrey1/Space-Chase repo, and the prompts are in `design/prompts/` there.

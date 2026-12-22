@@ -153,9 +153,6 @@ button.subtle {
   text-align: center;
 }
 
-.boot {
-  margin-top: 40vh;
-}
 
 /* Room chrome */
 .room-header {
@@ -2412,8 +2409,8 @@ button.spl-gem.selected {
 }
 
 /* ============================================================================
-   Polished pre/post-game chrome — lobby, home, results, header — plus the shared
-   ⓘ hint popover. Scoped under .lobby-screen / .home / .results-screen (or by id)
+   Polished pre/post-game chrome — lobby, results, header — plus the shared
+   ⓘ hint popover. Scoped under .lobby-screen / .results-screen (or by id)
    so the shared .card/.primary/.badge/.subtle rules that in-game views reuse stay
    untouched. Tokens only.
    ============================================================================ */
@@ -2434,49 +2431,6 @@ button.spl-gem.selected {
   padding: 0 14px;
   border-radius: 10px;
   font-size: 0.82rem;
-}
-
-/* --- home (Join / Create) --- */
-.home-brand {
-  text-align: center;
-  margin: 14px 0 18px;
-}
-.home-title {
-  font-weight: 800;
-  font-size: 1.7rem;
-  letter-spacing: -0.01em;
-}
-.home-tagline {
-  color: var(--muted);
-  font-size: 0.86rem;
-  margin-top: 5px;
-}
-.home-card {
-  border: 1px solid var(--line);
-  border-radius: 16px;
-}
-.home-label {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--muted);
-  margin-bottom: -4px;
-}
-.home-code {
-  color: var(--accent);
-  font-weight: 800;
-}
-.home-or {
-  text-align: center;
-  color: var(--muted);
-  font-size: 0.78rem;
-  margin: -2px 0 12px;
-}
-.home-foot {
-  text-align: center;
-  color: var(--muted);
-  font-size: 0.78rem;
-  margin-top: 4px;
 }
 
 /* --- lobby screen --- */
@@ -2685,18 +2639,6 @@ button.spl-gem.selected {
    it can never overflow and auto-fills. The reconnect overlay (position:fixed,
    sibling of #phase-root) is out of flow and NOT zoomed, so it stays full-screen.
    In-game canvas / 100dvh games are deliberately excluded. */
-
-/* Home (Join / Create) — #app flex-centers the single .home child. */
-#app:has(.home) {
-  max-width: none;
-  display: flex;
-  justify-content: center;
-  padding: 12px;
-}
-.home {
-  zoom: var(--ui-scale);
-  width: min(460px, calc(94vw / var(--ui-scale)));
-}
 
 /* Lobby + results — zoom the header AND the phase body together and center each
    via .room's flex column (the fixed overlay is out of flow → still full-screen).

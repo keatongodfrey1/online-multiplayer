@@ -9,7 +9,7 @@ import {
   type TicTacToeState,
 } from "@backbone/shared";
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
-import { escapeHtml } from "../../lobby/HomeScreen.js";
+import { escapeHtml } from "../../framework/dom.js";
 
 const MARKS = ["", "X", "O"] as const;
 
