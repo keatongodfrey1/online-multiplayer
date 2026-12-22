@@ -1,11 +1,13 @@
 // Core types for the Water Fight rules engine (the FULL ruleset).
 //
-// A turn = draw 2 -> optional Support -> one Main Action (throw / big attack /
-// shop / pass) -> Splash flip -> the Miss/Hit/Umbrella defense ladder -> damage
-// -> soak. Layered on top: the shop, seeded Events, throw modifiers (Soaker,
+// A game opens with a roll for who goes first. A turn = draw 2 -> optional Support,
+// optional shop visit, optional fighter move -> one Main Action (throw / big attack /
+// pass and draw 1) -> Splash flip (a Power Throw can rescue a miss) -> the
+// Dodge/Power Throw/Umbrella defense ladder -> damage -> soak. Cards called "miss" and
+// "hit" here are shown to players as Dodge and Power Throw. Layered on top: the shop, seeded Events, throw modifiers (Soaker,
 // multi-target spread with per-victim reactions, extra throws), out-of-turn
 // reactions (Towel/Redirect/Water Trap/Lifeguard), peeks (Goggles/Sneaky Peek),
-// Storm Cloud soft-elimination, Flash Flood, and the Sudden-Death phase.
+// Storm Clouds that can fight their way back in, Flash Flood, and the Sudden-Death phase.
 
 /** Every card kind in the game. Phase A only seeds balloon/miss/hit/treasure/wild
  *  into the main deck; umbrella (a shop card) is modeled so the ladder is complete
@@ -38,25 +40,31 @@ export const SUPPORT_KINDS: readonly SupportKind[] = [
   "cardswap", "freezeout", "hiddenstash", "lemonadespill", "sneakypeek", "switcheroo",
 ];
 
-/** The three blind shop stacks. */
+/** The three shop stalls. The top WF_FACE_UP cards of each are face up. */
 export type StackId = "defense" | "mischief" | "attack";
+
+/** The fighters, each with one signature move (see FIGHTERS in constants.ts). */
+export type FighterKind = "striker" | "guardian" | "trickster" | "speedster" | "survivor" | "tycoon";
 
 /** Events live ONLY in the main deck; they resolve on draw and count as a draw
  *  (D3/E5). Each maps to one immediate, self-contained effect (no awaiting). */
 export type EventKind =
-  // table-wide -1 life (the E9 Sudden-Death clamp keeps a simultaneous wipe from happening)
-  | "mudslide" | "stormsurge" | "heatwave" | "downpour" | "tidalwave"
-  // anti-leader: the player with the most lives loses 1
-  | "lightning" | "targetedstorm"
+  // damage: everyone (the E9 Sudden-Death clamp prevents a simultaneous wipe), the most
+  // lives, the most cards, a random opponent
+  | "tidalwave" | "lightning" | "stormsurge" | "targetedstorm"
+  // cards for or from everyone: pass one along, lose a Balloon, gain a Balloon
+  | "mudslide" | "heatwave" | "downpour"
   // heals (capped at starting lives — E8)
   | "sunbreak" | "rainbow" | "waterparkpass"
-  // gain Treasure from the deck
+  // gain Treasure, or a mystery shop card (supplycache)
   | "treasurechest" | "supplycache" | "supplydrop"
   // forced discards
   | "leakybucket" | "springcleaning"
   // misc
   | "lostandfound" // E7: the drawer takes a random card from each opponent
-  | "calmwaters" | "falsealarm" | "gentlebreeze"; // duds (variance)
+  | "calmwaters" // draw 2 more
+  | "falsealarm" // new face-up shop cards
+  | "gentlebreeze"; // your next throw can't miss
 
 export interface Card {
   id: number;
@@ -83,11 +91,34 @@ export interface PlayerState {
   statuses: {
     freezeOut: boolean; // Freeze Out: draw only 1 next turn
     noShop: boolean; // Lemonade Spill: may not Shop next turn
+    sureShot: boolean; // Gentle Breeze: the next throw needs no Splash flip
+    cannonball: boolean; // Striker, this turn only: the next throw can't miss and does 2
+    quickHands: boolean; // Speedster, this turn only: a free balloon after the attack
   };
+  /** Attacks this Storm Cloud has landed since it was soaked (options.comebackHits returns it). */
+  stormHits: number;
+  /** Already came back once; a second soak is for good. */
+  comebackUsed: boolean;
+  /** Chosen fighter, or null when fighters are off. */
+  fighter: FighterKind | null;
+  /** Uses left of the fighter's move. */
+  fighterUses: number;
 }
 
 export interface GameOptions {
-  startingLives: number;
+  startingLives: number; // default 4
+  /** Roll two dice each to see who goes first; off = seat 0 starts. */
+  openingRoll: boolean;
+  /** Opening hand size, incl. one Balloon and one Dodge. Everyone but the first player gets 1 more. */
+  startingHand: number; // default 4
+  /** Free random shop cards at the start. */
+  startingGear: number; // default 1
+  /** Cards drawn for ending a turn without attacking. */
+  passDraw: number; // default 1
+  /** Hits a Storm Cloud must land to come back with 1 life, once per game (0 = never). */
+  comebackHits: number; // default 2
+  /** Skip a block or push prompt when passing is the only choice. */
+  autoPass: boolean;
   /** Splash Pile composition (the lobby "splash odds" dial). */
   splashHit: number; // default 13
   splashMiss: number; // default 7
@@ -111,7 +142,13 @@ export interface GameOptions {
 }
 
 export const DEFAULT_OPTIONS: GameOptions = {
-  startingLives: 3,
+  startingLives: 4,
+  openingRoll: false,
+  startingHand: 4,
+  startingGear: 1,
+  passDraw: 1,
+  comebackHits: 2,
+  autoPass: true,
   splashHit: 13,
   splashMiss: 7,
   mainHit: 20,
@@ -125,10 +162,11 @@ export const DEFAULT_OPTIONS: GameOptions = {
   turnCap: 4000,
 };
 
-/** Who/what the engine is waiting on. `seats` holds the single seat acting now
+/** Who/what the engine is waiting on. `seats` holds the single seat acting now, except
+ *  during the opening ROLL, when everyone still to roll may do so in any order
  *  (a multi-target attack resolves its targets one at a time, not all at once). */
 export type AwaitKind =
-  | "MOVE" | "REACT" | "DEFEND" | "ATTACKER_RESPOND" | "DISCARD" | "EXTRA_THROW" | "SPLASH_DRAW" | "GAME_OVER";
+  | "ROLL" | "POWER_SAVE" | "MOVE" | "REACT" | "DEFEND" | "ATTACKER_RESPOND" | "DISCARD" | "EXTRA_THROW" | "SPLASH_DRAW" | "GAME_OVER";
 
 /** A SINGLE-target card committed but not yet resolved — held during the pre-effect
  *  reaction window (E10/E11). On pass it resolves; Towel cancels it; Redirect /
@@ -140,6 +178,10 @@ export interface PendingAction {
   target: number; // the current (possibly redirected) target
   big?: BigKind;
   soaker?: boolean;
+  /** A throw that skips the Splash flip. */
+  sure?: boolean;
+  /** Damage of a throw (default 1). */
+  damage?: number;
   support?: SupportKind;
   /** Seats that already spent a discrete reaction (Redirect/Water Trap) — caps the chain. */
   redirectedSeats: number[];
@@ -148,11 +190,13 @@ export interface PendingAction {
 /** A throw committed and past its pre-flip reaction window, now waiting for the
  *  ATTACKER to flip the Splash Pile (the interactive hit/miss draw). Held in its
  *  own slot — never `s.pending`, which an invariant forbids outside a REACT window.
- *  On DRAW_SPLASH the engine flips, records `lastSplash`, and resolves Miss/Hit. */
+ *  On DRAW_SPLASH the engine flips, records `lastSplash`, and resolves Miss/Hit. After a
+ *  miss it stays set through POWER_SAVE while the attacker decides on a rescue. */
 export interface PendingFlip {
   attacker: number;
   target: number;
   soaker: boolean;
+  damage?: number;
   spread?: Spread;
 }
 
@@ -197,6 +241,8 @@ export interface AttackState {
   missBlocks: number;
   /** An active Umbrella full-block (uncancelable vs a normal balloon; Hit-cancelable vs Mega — R1). */
   umbrellaBlock: boolean;
+  /** Stopped by a Guardian's Water Wall. */
+  wallBlock: boolean;
   /** MAX_ATTACK_ROUNDS backstop counter. */
   rounds: number;
 }
@@ -224,7 +270,8 @@ export interface GameState {
   mainDiscard: Card[];
   /** Played non-main cards (shop/big) — removed from circulation, never reshuffled. */
   usedPile: Card[];
-  /** The three blind shop stacks (SECRET; never reshuffle when empty). */
+  /** The three shop stalls (never reshuffled when empty). The last WF_FACE_UP cards of
+   *  each are public; the rest are SECRET. */
   stacks: Record<StackId, Card[]>;
   splashPile: SplashCard[]; // SECRET, shuffled
   splashDiscard: SplashCard[];
@@ -236,12 +283,18 @@ export interface GameState {
   turnSeat: number;
   /** Whether the active player has used their one Support card this turn. */
   supportUsed: boolean;
+  /** Whether the active player has made their one shop visit this turn. */
+  shopped: boolean;
+  /** The turn player has used their fighter's move this turn (one a turn). */
+  fighterMoved: boolean;
+  /** Opening-roll totals per seat; a tie adds another entry for the tied seats. */
+  rolls: number[][];
   /** Storm-Cloud throws used this turn (capped by options.stormThrows). */
   stormThrowsUsed: number;
   /** A committed targeting action awaiting its reaction window (null otherwise). */
   pending: PendingAction | null;
   /** A committed throw awaiting the attacker's interactive Splash flip (null otherwise);
-   *  set iff `awaiting.kind === "SPLASH_DRAW"`. */
+   *  set iff `awaiting.kind` is "SPLASH_DRAW" or "POWER_SAVE". */
   pendingFlip: PendingFlip | null;
   awaiting: Awaiting;
   turnCount: number;
@@ -268,18 +321,19 @@ export interface GameState {
  *  refinement; mechanically the modifier is spent only on a Hit. */
 export type Spread = { modifier: "triplesplash" | "splashzone"; extraTargets: number[] };
 
-// ---- Moves: one optional Support card + one Main Action per turn ----
+// ---- Moves: one optional Support card, shop visit and fighter move + one Main Action per turn ----
 export type Move =
   | { kind: "PLAY_SUPPORT"; support: SupportKind; target?: number } // Support slot (does not end the turn)
-  | { kind: "THROW"; target: number; soaker?: boolean; spread?: Spread } // Main Action
+  | { kind: "THROW"; target: number; soaker?: boolean; launcher?: boolean; spread?: Spread } // Main Action
   | { kind: "PLAY_BIG"; big: BigKind; target: number; soaker?: boolean; spread?: Spread } // Main Action
-  | { kind: "SHOP"; sell: { balloons: number; treasures: number; wild: number }; buy: StackId[] } // Main Action
+  | { kind: "SHOP"; sellIds: number[]; buyIds: number[] } // once per turn, before attacking; buys face-up cards
+  | { kind: "FIGHTER"; target?: number; cardId?: number } // the fighter's signature move; does not end the turn
   | { kind: "FLASH_FLOOD" } // Main Action: auto-connects, soaks every opponent for 2 (blockable)
   | { kind: "STORM_THROW" } // a Storm Cloud's sideline splash (engine picks a random living target)
-  | { kind: "END_TURN" }; // Main Action (pass)
+  | { kind: "END_TURN" }; // Main Action (pass; a living player draws options.passDraw)
 
 // ---- Resolutions (out-of-turn ladder responses, discard, extra throw) ----
-export type Defense = "miss" | "umbrella" | "wild_miss" | "pass";
+export type Defense = "miss" | "umbrella" | "wild_miss" | "wall" | "pass";
 export type Respond = "hit" | "wild_hit" | "pass";
 /** Pre-effect reaction (E10/E11): pass · Towel (cancel) · Redirect (re-point) ·
  *  Water Trap (bounce to attacker). Redirect/Water Trap apply to attacks only. */
@@ -290,6 +344,8 @@ export type Resolution =
   | { kind: "ATTACKER_RESPOND"; respond: Respond }
   | { kind: "DISCARD"; cardIds: number[] }
   | { kind: "EXTRA"; action: "throw" | "pass"; target?: number; soaker?: boolean }
+  | { kind: "ROLL" } // opening roll (applyRoll takes the seat; here it is the first one awaited)
+  | { kind: "POWER_SAVE"; use: Respond } // rescue a missed throw, or let it go
   | { kind: "DRAW_SPLASH" }; // the attacker flips the Splash Pile for a committed throw
 
 /** A consequential moment, surfaced as a PUBLIC toast on every client. FLAT PRIMITIVES
@@ -298,7 +354,8 @@ export type Resolution =
  *  detail (which exact card you lost/drew) goes through the private `Reveal` channel. */
 export interface GameEvent {
   /** Routing key for the client (e.g. "damage" | "soak" | "save" | "heal" | "event"
-   *  | "support" | "attack" | "react" | "suddendeath" | "turn" | "draw"). */
+   *  | "support" | "attack" | "react" | "suddendeath" | "turn" | "draw" | "roll" | "power"
+   *  | "comeback" | "fighter" | "shop"). */
   kind: string;
   /** Actor seat, or -1 (e.g. a table Event has no actor). */
   seat: number;
@@ -310,7 +367,7 @@ export interface GameEvent {
   text: string;
   /** The SPECIFIC card/event/defense kind that drove this event, when it is PUBLIC
    *  (attack big kind, support kind, react/defense kind, EventKind) — so the client can
-   *  show its name + effect. "" when none or SECRET (a blind-shop buy, a generic balloon,
+   *  show its name + effect. "" when none or SECRET (a generic balloon,
    *  or a post-hit consequence like damage/soak/heal). NEVER a hidden card identity. */
   detailKind: string;
 }
@@ -322,9 +379,8 @@ export interface Reveal {
   seat: number; // who may see it (the peeker / the owner of the lost-or-drawn cards)
   /** "deck-top"/"hand" = peeks (Goggles/Sneaky Peek); "lost"/"drew" = the specific
    *  cards a ONE-DIRECTIONAL effect removed from / added to YOUR hand (Sabotage,
-   *  Pickpocket, forced discard, Golden/Backpack draw); "bought" = the cards you just
-   *  bought from the blind shop (only you learn which). NEVER used for 2-way swaps. */
-  kind: "deck-top" | "hand" | "lost" | "drew" | "bought";
+   *  Pickpocket, forced discard, Golden/Backpack draw, a pass). NEVER used for 2-way swaps. */
+  kind: "deck-top" | "hand" | "lost" | "drew";
   cards: Card[];
   ofSeat?: number; // for kind "hand": whose hand was peeked
 }

@@ -60,6 +60,7 @@ export function assertInvariants(s: GameState): void {
   for (const p of s.players) {
     if (p.lives < 0 || p.lives > s.options.startingLives) throw new Error(`seat ${p.seat} lives out of range: ${p.lives}`);
     if (p.out !== (p.lives <= 0)) throw new Error(`seat ${p.seat} out flag mismatch (lives=${p.lives}, out=${p.out})`);
+    if (p.fighterUses < 0 || (!p.fighter && p.fighterUses > 0)) throw new Error(`seat ${p.seat} fighter uses out of range: ${p.fighterUses}`);
     if (p.stormCloud && !p.out) throw new Error(`seat ${p.seat} is a Storm Cloud but not out`);
     if (s.phase === "sudden-death" && p.stormCloud && !p.out) throw new Error("Storm Cloud acting in Sudden-Death");
   }
@@ -74,11 +75,11 @@ export function assertInvariants(s: GameState): void {
   }
 
   // --- pending-flip (interactive Splash draw) consistency ---
-  if (s.awaiting.kind === "SPLASH_DRAW") {
-    if (!s.pendingFlip) throw new Error("SPLASH_DRAW without a pendingFlip");
+  if (s.awaiting.kind === "SPLASH_DRAW" || s.awaiting.kind === "POWER_SAVE") {
+    if (!s.pendingFlip) throw new Error(`${s.awaiting.kind} without a pendingFlip`);
     if (s.pendingFlip.attacker !== s.awaiting.seats[0]) throw new Error("pendingFlip attacker != awaited seat");
   } else if (s.pendingFlip) {
-    throw new Error("pendingFlip set outside a SPLASH_DRAW window");
+    throw new Error("pendingFlip set outside a SPLASH_DRAW or POWER_SAVE window");
   }
 
   // --- living / over consistency (the soft-lock detector) ---
@@ -96,7 +97,7 @@ export function assertInvariants(s: GameState): void {
     // may play Hit). Any other await of an out seat (DEFEND/REACT/DISCARD/EXTRA_THROW)
     // is a bug.
     const stormOk = ap?.stormCloud &&
-      (s.awaiting.kind === "MOVE" || s.awaiting.kind === "SPLASH_DRAW" || s.awaiting.kind === "ATTACKER_RESPOND");
+      (s.awaiting.kind === "MOVE" || s.awaiting.kind === "SPLASH_DRAW" || s.awaiting.kind === "POWER_SAVE" || s.awaiting.kind === "ATTACKER_RESPOND");
     if (ap?.out && !stormOk) {
       throw new Error(`awaiting a soaked seat ${seat} (kind ${s.awaiting.kind})`);
     }

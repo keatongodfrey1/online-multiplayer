@@ -2,7 +2,7 @@
 
 import type { Card, CardKind, EventKind, StackId } from "./types.js";
 
-export const ENGINE_VERSION = "0.2.0"; // bumped for the dialed deck + new options (invalidates older saves)
+export const ENGINE_VERSION = "1.0.0"; // the new rules (invalidates older saves)
 
 /** Backstop on the attack ladder so a bug can never soft-lock the table. The
  *  unbounded Miss/Hit war is bounded in practice by cards in hand; this only

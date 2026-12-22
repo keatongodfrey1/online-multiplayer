@@ -1,11 +1,13 @@
 // Game setup: build the initial GameState (decks, players, opening turn).
 
-import { WF_STACK_IDS } from "../constants.js";
+import { fighterUses, WF_STACK_IDS } from "../constants.js";
 import { buildEventCards, buildMainDeck, buildStacks, ENGINE_VERSION, EVENT_KINDS, EVENT_TOTAL, mainDeckSize } from "./data.js";
-import { startTurn } from "./engine.js";
+import { beginPlay } from "./engine.js";
+import { takeMysteryGear, takeOfKind } from "./deck.js";
 import { shuffleInPlace } from "./rng.js";
 import {
   DEFAULT_OPTIONS,
+  FighterKind,
   GameOptions,
   GameState,
   PlayerState,
@@ -19,6 +21,8 @@ export function createGame(
   /** Real player nicknames by seat (for log readability). Falls back to "Player N".
    *  Passed in here so names exist before the opening draw can log an Event. */
   names?: string[],
+  /** Chosen fighter by seat; leave out to play without fighters. */
+  fighters?: (FighterKind | null)[],
 ): GameState {
   if (playerCount < 2 || playerCount > 5) throw new Error("playerCount must be 2..5");
   const opts: GameOptions = { ...DEFAULT_OPTIONS, ...(options ?? {}) };
@@ -37,7 +41,11 @@ export function createGame(
       hand: [],
       out: false,
       stormCloud: false,
-      statuses: { freezeOut: false, noShop: false },
+      statuses: { freezeOut: false, noShop: false, sureShot: false, cannonball: false, quickHands: false },
+      stormHits: 0,
+      comebackUsed: false,
+      fighter: fighters?.[i] ?? null,
+      fighterUses: fighters?.[i] ? fighterUses(fighters[i]!, playerCount) : 0,
     });
   }
 
@@ -62,6 +70,9 @@ export function createGame(
     phase: "playing",
     turnSeat: 0,
     supportUsed: false,
+    shopped: false,
+    fighterMoved: false,
+    rolls: players.map(() => []),
     stormThrowsUsed: 0,
     pending: null,
     pendingFlip: null,
@@ -77,14 +88,23 @@ export function createGame(
     events: [],
   };
 
-  // Shuffle the main deck, then deal each NON-first player a 1-card opening
-  // cushion (#6) from the still-event-free deck — so the first player draws their
-  // normal 2 on turn one while everyone else starts with a card to defend with,
-  // and a starting hand can never hold an Event.
+  // Deal from the still-event-free deck, so a starting hand can never hold an Event.
+  // Everyone gets a Balloon and a Dodge, so nobody starts unable to attack or defend.
+  // beginPlay gives everyone but the first player 1 more.
   shuffleInPlace(s.mainDeck, s);
-  for (let seat = 1; seat < playerCount; seat++) {
-    const card = s.mainDeck.pop();
-    if (card) s.players[seat]!.hand.push(card);
+  for (const id of WF_STACK_IDS) shuffleInPlace(s.stacks[id], s);
+  for (const p of s.players) {
+    for (const kind of ["balloon", "miss"] as const) {
+      const card = p.hand.length < opts.startingHand ? takeOfKind(s, kind) : null;
+      if (card) p.hand.push(card);
+    }
+    while (p.hand.length < opts.startingHand && s.mainDeck.length > 0) p.hand.push(s.mainDeck.pop()!);
+  }
+  for (let i = 0; i < opts.startingGear; i++) {
+    for (const p of s.players) {
+      const gear = takeMysteryGear(s);
+      if (gear) p.hand.push(gear);
+    }
   }
 
   // Seed a random subset of the 19 Events (D3): shuffle the roster, take the
@@ -96,7 +116,7 @@ export function createGame(
   }
   shuffleInPlace(s.mainDeck, s);
   shuffleInPlace(s.splashPile, s);
-  for (const id of WF_STACK_IDS) shuffleInPlace(s.stacks[id], s);
-  startTurn(s, 0); // the first player draws their normal 2
+  if (opts.openingRoll) s.awaiting = { seats: players.map((p) => p.seat), kind: "ROLL" };
+  else beginPlay(s, 0);
   return s;
 }

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { defineRoom, defineServer } from "colyseus";
-import { EndReason, LobbyMsg, Phase, ServerMsg, WATER_FIGHT, WaterFightEngine, WaterFightMsg } from "@backbone/shared";
+import { EndReason, LobbyMsg, Phase, ServerMsg, WATER_FIGHT, WaterFightEngine, WaterFightMsg, WF_MODES } from "@backbone/shared";
 import { WaterFightRoom } from "../src/games/waterfight/WaterFightRoom.js";
 import { parseSave, serializeSave } from "../src/games/waterfight/save.js";
 import { sleep, until } from "./StubRoom.js";
@@ -21,7 +21,7 @@ describe("water fight save validator", () => {
         { nickname: "A", isBot: false, gone: false },
         { nickname: "B", isBot: false, gone: false },
       ],
-      options: { startingLives: 3, splashHit: 13, splashMiss: 7, mainHit: 20, mainMiss: 20, handLimit: 8, shopCost: 4, eventDensity: 8, stormDraw: 1, stormThrows: 1, maxReactions: 0, turnSeconds: 0, reactionSeconds: 12 },
+      options: { mode: "normal", fighters: true },
     });
   }
 
@@ -45,8 +45,32 @@ describe("water fight save validator", () => {
     assert.strictEqual(tamper((b) => { b.engine.awaiting = { seats: [1], kind: "REACT" }; b.engine.pending = { kind: "SUPPORT", attacker: 0, target: 1, support: "bogus", redirectedSeats: [] }; }), null, "bogus pending support rejected");
     // soft-lock: a live game awaiting nobody
     assert.strictEqual(tamper((b) => { b.engine.over = false; b.engine.awaiting = { seats: [], kind: "GAME_OVER" }; }), null, "live game awaiting nobody rejected");
+    // a throw waiting on a rescue with no throw
+    assert.strictEqual(tamper((b) => (b.engine.awaiting = { seats: [0], kind: "POWER_SAVE" })), null, "POWER_SAVE without a throw rejected");
+    // made-up fighters, extra uses, unknown events, unknown modes
+    assert.strictEqual(tamper((b) => (b.engine.players[0].fighter = "constructor")), null, "bogus fighter rejected");
+    assert.strictEqual(tamper((b) => Object.assign(b.engine.players[0], { fighter: "guardian", fighterUses: 99 })), null, "extra fighter uses rejected");
+    assert.strictEqual(tamper((b) => (b.engine.mainDeck.find((c: any) => c.kind === "event").event = "meteor")), null, "bogus event rejected");
+    assert.strictEqual(tamper((b) => (b.options.mode = "toString")), null, "bogus mode rejected");
     // version mismatch
     assert.strictEqual(tamper((b) => (b.engine.engineVersion = "9.9.9")), null, "engine version mismatch rejected");
+  });
+
+  it("accepts a game saved during the opening roll or a Storm Cloud's attack", () => {
+    const save = (engine: WaterFightEngine.GameState) =>
+      parseSave(JSON.parse(JSON.stringify(serializeSave({ engine, seats: [0, 1, 2].map((i) => ({ nickname: `P${i}`, isBot: false, gone: false })), options: { mode: "normal", fighters: true } }))));
+    const rolling = WaterFightEngine.applyRoll(createGame(3, 7, { openingRoll: true }, undefined, ["striker", "guardian", "tycoon"]), 1).state;
+    const back = save(rolling)!;
+    assert.deepEqual(back.engine.awaiting, { seats: [0, 2], kind: "ROLL" });
+    assert.deepEqual(back.engine.rolls, rolling.rolls);
+    assert.equal(back.engine.players[1]!.fighter, "guardian");
+    const g = createGame(3, 7);
+    Object.assign(g.players[0]!, { lives: 0, out: true, stormCloud: true });
+    g.splashPile.push(g.splashPile.splice(g.splashPile.lastIndexOf("hit"), 1)[0]!);
+    let r = WaterFightEngine.applyMove(g, { kind: "STORM_THROW" });
+    r = WaterFightEngine.applyResolution(r.state, { kind: "DRAW_SPLASH" });
+    assert.equal(r.awaiting.kind, "DEFEND", "everyone starts with a Dodge");
+    assert.ok(save(r.state));
   });
 
   it("round-trips a finalBlow and coerces a bogus means to null (cosmetic, never rejects the load)", () => {
@@ -98,6 +122,10 @@ describe("water fight room", () => {
     // Shrink the end-of-game reveal beat so tests that drive to a win reach ENDED
     // quickly via the auto-advance timer (a test observing the beat re-raises it).
     room.revealHoldMs = 40;
+    // A bare table: seat 0 starts with 2 cards, no Events, 3 lives, no fighters, and every
+    // prompt is asked. The real opening has its own tests below.
+    room.rules = { eventDensity: 0, startingLives: 3, startingHand: 0, startingGear: 0, passDraw: 0, autoPass: false };
+    room.state.fighters = false;
     beforeStart?.(room);
     clients[0]!.send(LobbyMsg.START, {});
     await until(() => room.state.phase === Phase.PLAYING);
@@ -159,10 +187,7 @@ describe("water fight room", () => {
   });
 
   it("hides each hand from opponents, including across a refresh", async () => {
-    // Events off so seat 0's opening draw is deterministically 2 cards.
-    const { room, clients } = await startedGame(11, 2, (r) => {
-      r.state.eventDensity = 0;
-    });
+    const { room, clients } = await startedGame(11, 2);
     const a = clients[0]!;
     const b = clients[1]!;
     const aState = () => a.state as unknown as { seats: { hand: { length: number }; handCount: number }[] };
@@ -304,23 +329,25 @@ describe("water fight room", () => {
     assert.strictEqual(room.state.result.blowAttacker, -1, "blowAttacker reset");
   });
 
-  it("a custom lobby dial (startingLives) persists across a rematch", async () => {
-    // Guards that the rematch flow does NOT reset the game's lobby dials: they
-    // live on the reused State and onGameStart re-reads them (a smoke-test scare
-    // that turned out to be a hand-count misread for lives — keep it honest).
+  it("the chosen mode and fighter setting carry into a rematch", async () => {
     const { room, clients } = await startedGame(3, 2, (r) => {
-      r.state.startingLives = 1; // non-default (the default is 3)
+      r.state.mode = "quick";
+      r.state.fighters = true;
+      r.rules = { autoPass: false, eventDensity: 0, startingHand: 0, startingGear: 0 };
     });
     const [a, b] = clients;
-    assert.strictEqual(room.engine.players[0]!.lives, 1, "game 1 honored the dial");
+    assert.strictEqual(room.engine.players[0]!.lives, WF_MODES.quick.options.startingLives);
+    const fighter = room.engine.players[0]!.fighter;
+    assert.ok(fighter, "a fighter was dealt to someone who didn't pick");
+    room.engine.players[1]!.fighter = null; // no Water Wall in the way
+    room.engine.players[1]!.fighterUses = 0;
     await driveToWin(room, a!, b!);
     await until(() => room.state.phase === Phase.ENDED);
     a!.send(LobbyMsg.REMATCH, {});
     b!.send(LobbyMsg.REMATCH, {});
     await until(() => room.state.phase === Phase.PLAYING);
-    assert.strictEqual(room.state.startingLives, 1, "the dial value is still on the state");
-    assert.strictEqual(room.engine.players[0]!.lives, 1, "rematch honored the persisted dial, not the default 3");
-    assert.strictEqual(room.engine.players[1]!.lives, 1);
+    assert.strictEqual(room.state.maxLives, 3);
+    assert.ok(room.engine.players.every((p) => p.lives === 3 && p.fighter));
   });
 
   it("a player leaving below minPlayers ends ABANDONED with no reveal beat", async () => {
@@ -419,7 +446,7 @@ describe("water fight room", () => {
     type SeatsView = { seats: { hand: { length: number; at(i: number): { kind: string } | undefined }; handCount: number }[] };
     const aState = () => a!.state as unknown as SeatsView;
     const bState = () => b!.state as unknown as SeatsView;
-    await until(() => (bState().seats?.at(1)?.hand?.length ?? 0) === 1, 3000);
+    await until(() => bState().seats?.at(1)?.hand?.at(0)?.kind === "miss", 3000);
     assert.strictEqual(bState().seats.at(1)!.hand.at(0)!.kind ?? "", "miss", "the defender sees their own Miss");
     assert.strictEqual(aState().seats.at(1)!.hand?.length ?? 0, 0, "the attacker cannot see the defender's hand");
     assert.ok((aState().seats.at(1)!.handCount ?? 0) >= 1, "but knows the size");
@@ -454,24 +481,126 @@ describe("water fight room", () => {
     assertInvariants(room2.engine);
   });
 
-  it("CONFIG is host-only, lobby-only, and clamps out-of-range values", async () => {
+  it("CONFIG is host-only, lobby-only, and takes only real modes", async () => {
     const room = (await colyseus.createRoom(WATER_FIGHT, {})) as unknown as WaterFightRoom;
     const host = await colyseus.connectTo(room, { nickname: "Host" });
     const other = await colyseus.connectTo(room, { nickname: "Other" });
+    assert.strictEqual(room.state.mode, "normal");
 
-    other.send(WaterFightMsg.CONFIG, { key: "startingLives", value: 5 }); // not the host
+    other.send(WaterFightMsg.CONFIG, { mode: "chaos", fighters: false }); // not the host
+    host.send(WaterFightMsg.CONFIG, { mode: "toString", fighters: "no" });
     await sleep(100);
-    assert.strictEqual(room.state.startingLives, 3, "a non-host CONFIG is ignored");
+    assert.strictEqual(room.state.mode, "normal");
+    assert.strictEqual(room.state.fighters, true);
 
-    host.send(WaterFightMsg.CONFIG, { key: "startingLives", value: 999 }); // out of range
-    await until(() => room.state.startingLives === 5);
-    assert.strictEqual(room.state.startingLives, 5, "clamped to the setting max");
+    host.send(WaterFightMsg.CONFIG, { mode: "chaos" });
+    host.send(WaterFightMsg.CONFIG, { fighters: false });
+    await until(() => room.state.mode === "chaos" && !room.state.fighters);
 
     host.send(LobbyMsg.START, {});
     await until(() => room.state.phase === Phase.PLAYING);
-    host.send(WaterFightMsg.CONFIG, { key: "shopCost", value: 9 }); // mid-game
+    assert.strictEqual(room.engine.options.eventDensity, 19);
+    assert.ok(room.engine.players.every((p) => p.fighter === null));
+    assert.strictEqual(room.state.shopCost, 3);
+    host.send(WaterFightMsg.CONFIG, { mode: "quick" }); // mid-game
     await sleep(100);
-    assert.strictEqual(room.state.shopCost, 4, "CONFIG is ignored once playing");
+    assert.strictEqual(room.state.mode, "chaos", "CONFIG is ignored once playing");
+  });
+
+  it("each fighter goes to one player; the rest are dealt from what's left", async () => {
+    const room = (await colyseus.createRoom(WATER_FIGHT, {})) as unknown as WaterFightRoom;
+    const a = await colyseus.connectTo(room, { nickname: "A" });
+    const b = await colyseus.connectTo(room, { nickname: "B" });
+    const pick = (c: { sessionId: string }) => (room.state.players.get(c.sessionId) as unknown as { fighter: string }).fighter;
+    a.send(WaterFightMsg.FIGHTER, { fighter: "guardian" });
+    await until(() => pick(a) === "guardian");
+    b.send(WaterFightMsg.FIGHTER, { fighter: "guardian" }); // taken
+    b.send(WaterFightMsg.FIGHTER, { fighter: "wizard" }); // no such fighter
+    await sleep(100);
+    assert.strictEqual(pick(b), "");
+    b.send(WaterFightMsg.FIGHTER, { fighter: "tycoon" });
+    await until(() => pick(b) === "tycoon");
+    b.send(WaterFightMsg.FIGHTER, { fighter: "" }); // changed their mind
+    await until(() => pick(b) === "");
+    a.send(LobbyMsg.ADD_BOT, {});
+    a.send(LobbyMsg.ADD_BOT, {});
+    a.send(LobbyMsg.ADD_BOT, {});
+    await until(() => room.state.players.size === 5);
+    a.send(LobbyMsg.START, {});
+    await until(() => room.state.phase === Phase.PLAYING);
+    const got = room.engine.players.map((p) => p.fighter);
+    assert.strictEqual(got[0], "guardian");
+    assert.strictEqual(new Set(got).size, 5);
+    assert.ok(!got.includes(null));
+    assert.strictEqual(room.state.seats[0]!.fighter, "guardian", "synced for everyone to see");
+  });
+
+  it("everyone rolls for first at once: people in any order, computers on their own, the clock for the rest", async () => {
+    const room = (await colyseus.createRoom(WATER_FIGHT, { seed: 12 })) as unknown as WaterFightRoom;
+    const a = await colyseus.connectTo(room, { nickname: "A" });
+    const b = await colyseus.connectTo(room, { nickname: "B" });
+    const c = await colyseus.connectTo(room, { nickname: "C" });
+    a.send(LobbyMsg.ADD_BOT, {});
+    await until(() => room.state.players.size === 4);
+    room.botDelayMs = 20;
+    a.send(LobbyMsg.START, {});
+    await until(() => room.state.awaitingKind === "ROLL");
+    b.send(WaterFightMsg.RESOLVE, { kind: "ROLL" }); // not first in line
+    await until(() => room.state.seats[1]!.roll >= 2);
+    await until(() => room.state.seats[3]!.roll >= 2); // the computer didn't wait for A and C
+    assert.ok(room.engine.rolls[0]!.length === 0 && room.engine.rolls[2]!.length === 0);
+    b.send(WaterFightMsg.RESOLVE, { kind: "ROLL" }); // no second go
+    await sleep(60);
+    assert.strictEqual(room.engine.rolls[1]!.length, 1);
+    // A and C sit there: one timer rolls for both (and for any tie after it).
+    assert.ok(room.state.actionDeadline > 0);
+    room.state.reactionSeconds = 0.05 as number;
+    c.send(WaterFightMsg.RESOLVE, { kind: "ROLL" }); // re-arms the clock with the short time
+    await until(() => room.engine.awaiting.kind === "MOVE");
+    const top = Math.max(...room.engine.rolls.map((r) => r[0]!));
+    assert.strictEqual(room.engine.rolls[room.engine.turnSeat]![0], top);
+  });
+
+  it("shop, fighter move and attack in one turn over the wire, with the shop shelf synced", async () => {
+    const { room, clients } = await startedGame(19, 2);
+    const a = clients[0]!;
+    assert.deepStrictEqual([...room.state.shop].map((c) => c.id), WaterFightEngine.faceUpCards(room.engine).map((c) => c.id));
+    Object.assign(room.engine.players[0]!, { fighter: "striker", fighterUses: 1 });
+    room.engine.players[0]!.hand = [{ id: 10000, kind: "treasure" }, { id: 10001, kind: "treasure" }];
+    room.engine.players[1]!.hand = [];
+    const want = room.state.shop[3]!.id;
+    a.send(WaterFightMsg.MOVE, { kind: "SHOP", sellIds: [10000, 10001], buyIds: [want] });
+    await until(() => room.state.shopped);
+    assert.ok(room.engine.players[0]!.hand.some((c) => c.id === want));
+    assert.ok(![...room.state.shop].some((c) => c.id === want), "a new card took its place");
+    a.send(WaterFightMsg.MOVE, { kind: "FIGHTER" });
+    await until(() => room.state.seats[0]!.cannonball);
+    a.send(WaterFightMsg.MOVE, { kind: "THROW", target: 1 });
+    await until(() => room.engine.awaiting.kind === "DEFEND");
+    assert.strictEqual(room.state.attackDamage, 2);
+  });
+
+  it("a missed throw waits for a rescue, and can be saved and resumed there", async () => {
+    const { room, clients } = await startedGame(29);
+    const a = clients[0]!;
+    for (const kind of ["balloon", "hit"]) {
+      const i = room.engine.mainDeck.findIndex((c) => c.kind === kind);
+      room.engine.players[0]!.hand.push(room.engine.mainDeck.splice(i, 1)[0]!);
+    }
+    const last = room.engine.splashPile.lastIndexOf("miss");
+    room.engine.splashPile.push(room.engine.splashPile.splice(last, 1)[0]!);
+    a.send(WaterFightMsg.MOVE, { kind: "THROW", target: 1 });
+    await until(() => room.engine.awaiting.kind === "SPLASH_DRAW");
+    a.send(WaterFightMsg.RESOLVE, { kind: "DRAW_SPLASH" });
+    await until(() => room.state.awaitingKind === "POWER_SAVE");
+    assert.strictEqual(room.state.attackTarget, 1, "the prompt can name the target");
+    let saved: any = null;
+    a.onMessage(ServerMsg.SAVE_DATA, (blob: unknown) => (saved = blob));
+    a.send(LobbyMsg.SAVE, {});
+    await until(() => saved !== null);
+    assert.strictEqual(parseSave(saved)!.engine.awaiting.kind, "POWER_SAVE");
+    a.send(WaterFightMsg.RESOLVE, { kind: "POWER_SAVE", use: "hit" });
+    await until(() => room.engine.awaiting.kind === "DEFEND");
   });
 
   it("a defender who disconnects mid-reaction is auto-passed (the table never stalls)", async function () {
@@ -519,9 +648,7 @@ describe("water fight room", () => {
   });
 
   it("re-sends the last peek to a reconnecting peeker (syncPrivate)", async () => {
-    const { room, clients } = await startedGame(64, 2, (r) => {
-      r.state.eventDensity = 0;
-    });
+    const { room, clients } = await startedGame(64, 2);
     const a = clients[0]!;
     let reveals = 0;
     a.onMessage(WaterFightMsg.REVEAL, () => (reveals += 1));
@@ -722,9 +849,7 @@ describe("water fight room", () => {
   });
 
   it("forwards a Goggles peek to the peeker only", async () => {
-    const { room, clients } = await startedGame(61, 2, (r) => {
-      r.state.eventDensity = 0;
-    });
+    const { room, clients } = await startedGame(61, 2);
     const [a, b] = clients;
     let aReveal: any = null;
     let bReveal: any = null;
@@ -740,7 +865,7 @@ describe("water fight room", () => {
   });
 
   it("syncs the public event stream with a strictly increasing seq", async () => {
-    const { room, clients } = await startedGame(71, 2, (r) => { r.state.eventDensity = 0; });
+    const { room, clients } = await startedGame(71, 2);
     const a = clients[0]!;
     room.engine.players[0]!.hand = [{ id: 10000, kind: "balloon" }] as never;
     a.send(WaterFightMsg.MOVE, { kind: "THROW", target: 1 });
@@ -751,7 +876,7 @@ describe("water fight room", () => {
   });
 
   it("names the incoming SUPPORT card on the React window (pendingCardKind)", async () => {
-    const { room, clients } = await startedGame(73, 2, (r) => { r.state.eventDensity = 0; });
+    const { room, clients } = await startedGame(73, 2);
     const a = clients[0]!;
     room.engine.players[0]!.hand = [{ id: 10000, kind: "sabotage" }] as never;
     room.engine.players[1]!.hand = [{ id: 10001, kind: "towel" }] as never; // a towel → the REACT window stays open
@@ -762,7 +887,7 @@ describe("water fight room", () => {
   });
 
   it("two-tier secrecy: a Sabotage victim privately learns the lost cards; the attacker does not", async () => {
-    const { room, clients } = await startedGame(75, 3, (r) => { r.state.eventDensity = 0; });
+    const { room, clients } = await startedGame(75, 3);
     const [a, b, c] = clients as [typeof clients[0], typeof clients[0], typeof clients[0]];
     let aReveal: any = null;
     let bReveal: any = null;
@@ -784,30 +909,6 @@ describe("water fight room", () => {
     assert.ok(pub && !/\b(mega|giant)\b/i.test(pub.text), "no secret card kind in the public event");
   });
 
-  it("two-tier secrecy: a shop buyer privately learns the bought card; others do not", async () => {
-    const { room, clients } = await startedGame(75, 3, (r) => { r.state.eventDensity = 0; });
-    const [a, b, c] = clients as [typeof clients[0], typeof clients[0], typeof clients[0]];
-    let aReveal: any = null;
-    let bReveal: any = null;
-    let cReveal: any = null;
-    a!.onMessage(WaterFightMsg.REVEAL, (p: unknown) => (aReveal = p));
-    b!.onMessage(WaterFightMsg.REVEAL, (p: unknown) => (bReveal = p));
-    c!.onMessage(WaterFightMsg.REVEAL, (p: unknown) => (cReveal = p));
-    room.engine.players[0]!.hand = [{ id: 10000, kind: "treasure" }, { id: 10001, kind: "treasure" }] as never; // 4 coins
-    room.engine.stacks.defense.push({ id: 30001, kind: "umbrella" } as never); // SHOP pops the end → buys this
-    a!.send(WaterFightMsg.MOVE, { kind: "SHOP", sell: { balloons: 0, treasures: 2, wild: 0 }, buy: ["defense"] });
-    await until(() => aReveal !== null);
-    assert.strictEqual(aReveal.kind, "bought", "the buyer privately learns what they bought");
-    assert.ok(aReveal.cards.some((card: { kind: string }) => card.kind === "umbrella"));
-    await sleep(80);
-    assert.strictEqual(bReveal, null, "an opponent never sees the bought card");
-    assert.strictEqual(cReveal, null, "a spectator never sees it either");
-    // ...and the PUBLIC stream named only the count + stack, never the card.
-    const pub = [...room.state.events].find((e) => e.kind === "shop");
-    assert.ok(pub && !/\bumbrella\b/i.test(pub.text), "no bought card kind in the public shop event");
-    assert.strictEqual(pub!.detailKind, "", "shop carries no detailKind (the card is secret)");
-  });
-
   it("a rematch clears the event stream and restarts the seq", async () => {
     const { room, clients } = await startedGame(77);
     const [a, b] = clients;
@@ -821,9 +922,7 @@ describe("water fight room", () => {
   });
 
   it("forwards a Sneaky Peek (opponent's hand) to the peeker only", async () => {
-    const { room, clients } = await startedGame(63, 2, (r) => {
-      r.state.eventDensity = 0;
-    });
+    const { room, clients } = await startedGame(63, 2);
     const [a, b] = clients;
     let aReveal: any = null;
     let bReveal: any = null;
@@ -845,7 +944,9 @@ describe("water fight room", () => {
     host.send(LobbyMsg.ADD_BOT, {});
     await until(() => room.state.players.size === 2);
     room.state.turnSeconds = 0;
-    room.state.reactionSeconds = 0;
+    room.state.reactionSeconds = 1; // pass for the human if the bot attacks them
+    room.botDelayMs = 20;
+    room.rules = {}; // the human starts
     host.send(LobbyMsg.START, {});
     await until(() => room.state.phase === Phase.PLAYING);
     // The human ends their turn; the bot seat must then act on its own.
@@ -871,10 +972,12 @@ describe("water fight room", () => {
     room.state.turnSeconds = 0;
     room.state.reactionSeconds = 0;
     room.botDelayMs = 20;
+    room.rules = {};
+    room.state.fighters = false;
     host.send(LobbyMsg.START, {});
     await until(() => room.state.phase === Phase.PLAYING);
     // Force the human (seat 0) to be the active mover with a balloon; the bot (seat 1) holds an
-    // Umbrella it will greedily block with (GreedyPolicy prefers a non-pass DEFEND); force HIT.
+    // Umbrella and will block with it; force HIT.
     room.engine.turnSeat = 0;
     room.engine.awaiting = { seats: [0], kind: "MOVE" } as never;
     room.engine.players[0]!.hand = [{ id: 10000, kind: "balloon" }] as never;
@@ -883,7 +986,7 @@ describe("water fight room", () => {
     host.send(WaterFightMsg.MOVE, { kind: "THROW", target: 1 });
     await until(() => room.engine.awaiting.kind === "SPLASH_DRAW"); // the human attacker flips
     host.send(WaterFightMsg.RESOLVE, { kind: "DRAW_SPLASH" });
-    // HIT → the bot gets a DEFEND window → the room auto-plays the greedy Umbrella block, whose
+    // HIT → the bot gets a DEFEND window → the room plays the Umbrella block, whose
     // `defend` event MUST reach the synced stream (bot RESOLVE path → afterApply → appendEvents).
     await until(() => [...room.state.events].some((e) => e.kind === "defend"), 8000);
     const def = [...room.state.events].find((e) => e.kind === "defend");

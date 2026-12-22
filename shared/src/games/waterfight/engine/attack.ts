@@ -9,7 +9,8 @@
 //       ├─ pass (under-blocked) ───────────────────────────> HIT (damage)
 //       ├─ Miss  ─> missBlocks++; if < blockNumber stay, else ATTACKER_RESPOND
 //       ├─ Umbrella ─> basic: uncancelable MISS │ Mega: -> ATTACKER_RESPOND (R1)
-//       └─ Wild (as miss) ─────────────────────────────────> MISS
+//       ├─ Wild (as miss) ─────────────────────────────────> MISS
+//       └─ Water Wall (Guardian) ──────────────────────────> MISS, whatever the attack
 //     ATTACKER_RESPOND (attacker chips the block):
 //       ├─ pass (block stands) ────────────────────────────> MISS
 //       ├─ Hit  ─> removes ONE block (a Miss, or the whole Umbrella — R1); -> DEFEND
@@ -74,6 +75,7 @@ export function openAttack(
     redirectedSeats: [],
     missBlocks: 0,
     umbrellaBlock: false,
+    wallBlock: false,
     rounds: 0,
   };
   s.awaiting = { seats: [targets[0]!], kind: "DEFEND", attack };
@@ -84,6 +86,7 @@ export function openTarget(s: GameState): void {
   const atk = s.awaiting.attack!;
   atk.missBlocks = 0;
   atk.umbrellaBlock = false;
+  atk.wallBlock = false;
   atk.rounds = 0;
   s.awaiting = { seats: [currentTarget(atk)], kind: "DEFEND", attack: atk };
 }
@@ -113,6 +116,10 @@ export function advanceLadder(s: GameState, res: Resolution): AttackOutcome {
         return { resolved: false };
       case "wild_miss":
         discardOne(s, currentTarget(atk), "wild");
+        return { resolved: true, hit: false };
+      case "wall":
+        s.players[currentTarget(atk)]!.fighterUses -= 1;
+        atk.wallBlock = true;
         return { resolved: true, hit: false };
       case "pass":
         return { resolved: true, hit: !isBlocked(atk) };

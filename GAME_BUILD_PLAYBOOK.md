@@ -129,13 +129,9 @@ Every rule below has a copy-from reference — open it, don't reinvent it.
   text like a nickname in it) or you ship a nameless button. The lobby and PR #47
   reviews both flagged this exact a11y-name regression.
 
-- **Lobby number settings = `−` / `+` steppers, not `<input type=number>`.**
-  Native number inputs show **no spinner arrows on mobile**. Copy the stepper:
-  the global `.wf-stepper` CSS (`style.css:2234`) + `renderWaterFightLobbySettings()`
-  (`WaterFightView.ts`), which renders each row from the shared `WF_SETTINGS`
-  descriptor table (`shared/src/games/waterfight/index.ts:46`) — every setting
-  carries a `label` + a `hint`, and the row auto-gets an ⓘ via `infoButton`.
-  **Define settings as a descriptor table, not hand-rolled per row.**
+- **Offer a few named modes, not a page of number settings.** Water Fight had 13
+  dials; players now pick Quick, Normal or Chaos (`WF_MODES` in
+  `shared/src/games/waterfight/constants.ts`), and each mode sets the numbers.
   **Lobby CSS MUST be global** in `client/src/style.css` — the lobby renders the
   game's settings while the in-game view (and its injected `<style>`) is
   unmounted, so an in-game `<style>` block won't apply.
