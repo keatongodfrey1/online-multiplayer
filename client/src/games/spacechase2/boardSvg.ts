@@ -154,7 +154,7 @@ export function boardSvg(tubes: Link[], holes: Link[]): string {
     <rect x="-196" y="-42" width="392" height="84" fill="#2B3343"/>
     <rect x="-196" y="-42" width="392" height="6" fill="#4A5568"/>
     ${[-180, -110, -40, 30, 100, 170].map((x) => `<rect x="${x}" y="30" width="14" height="6" fill="#F5B71A"/><rect x="${x + 14}" y="30" width="14" height="6" fill="${PAL.void}"/>`).join("")}
-    <text class="sc2-docklabel" y="-58" text-anchor="middle">START DOCK</text>
+    <text class="sc2-docklabel" y="88" text-anchor="middle">START DOCK</text>
   </g>`;
 
   const route = `<path d="${t.routePath}" stroke="${PAL.void}" stroke-width="30" fill="none" stroke-linejoin="round"/>

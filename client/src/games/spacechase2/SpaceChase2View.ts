@@ -368,7 +368,8 @@ export class SpaceChase2View implements GameView {
       const c = colorOf(s.colorScheme);
       dot.style.background = c.primary;
       dot.style.borderColor = c.sub;
-      dot.style.bottom = `${((this.shown.get(s.id) ?? s.position) / 100) * 100}%`;
+      // The bar's open channel runs from 5% to 95% of the art (metal caps at both ends).
+      dot.style.bottom = `${(5 + (this.shown.get(s.id) ?? s.position) * 0.9).toFixed(1)}%`;
       dot.classList.toggle("turn", s.id === this.state.currentPlayer);
     }
   }

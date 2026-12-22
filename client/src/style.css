@@ -3220,14 +3220,14 @@ button.spl-gem.selected {
   color: var(--muted);
 }
 .sc2-rail-top {
-  top: 2px;
+  top: -16px;
 }
 .sc2-rail-bot {
-  bottom: 2px;
+  bottom: -16px;
 }
 .sc2-rail-dot {
   position: absolute;
-  left: 4px;
+  left: 7px;
   width: 16px;
   height: 16px;
   margin-bottom: -8px;
@@ -3493,8 +3493,8 @@ button.spl-gem.selected {
 /* ---- Space Chase (v2): the artist's UI kit, dice and HUD pieces ---- */
 .sc2-rail {
   position: absolute;
-  top: 56px;
-  bottom: 14px;
+  top: 78px;
+  bottom: 28px;
   right: 8px;
   width: 30px;
   z-index: 2;
