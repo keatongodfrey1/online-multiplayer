@@ -30,8 +30,20 @@ export interface Track {
   routePath: string;
 }
 
-const TOP_MARGIN = 230;
-const BOTTOM_MARGIN = 300;
+/** Start dock art (960 x 480) at world scale, with a row of six landing pads. */
+export const DOCK_W = 620;
+export const DOCK_H = 310;
+/** The landing pads on the dock art: first pad's centre, spacing and row height (fractions). */
+const DOCK_PAD_X0 = 0.15;
+const DOCK_PAD_STEP = 0.1397;
+export const DOCK_PAD_Y = 0.536;
+const DOCK_PADS = 6;
+/** Finish gate size, and how far its centre sits above space 99. */
+export const GATE_SIZE = 300;
+const GATE_GAP = 200;
+
+const TOP_MARGIN = 400;
+const BOTTOM_MARGIN = 420;
 /** Height the route climbs from space 1 to space 100. */
 const CLIMB = 5200;
 
@@ -69,8 +81,12 @@ export function getTrack(): Track {
     const b = pts[Math.min(N, j + 1)]!;
     pads.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
   }
+  // Space 100 is the finish gate: lift it clear of the last pads so its ring doesn't cover them.
+  const last = pads[PAD_COUNT - 2]!;
+  pads[PAD_COUNT - 1] = { x: Math.min(WORLD_W - 190, Math.max(190, last.x)), y: last.y - GATE_GAP };
   const first = pads[0]!;
-  const dock: Pt = { x: Math.min(WORLD_W - 170, Math.max(170, first.x - 150)), y: first.y + 150 };
+  const half = DOCK_W / 2 + 10;
+  const dock: Pt = { x: Math.min(WORLD_W - half, Math.max(half, first.x - 60)), y: first.y + 235 };
   const all = [dock, ...pads];
 
   const heading = all.map((p, i) => {
@@ -80,6 +96,7 @@ export function getTrack(): Track {
     const dy = (i < all.length - 1 ? next.y - p.y : p.y - prev.y) || -1;
     return Math.atan2(dx, -dy);
   });
+  heading[0] = 0; // parked ships point straight up the dock
 
   const routePath = all.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
   cached = { height, pads: all, heading, routePath };
@@ -185,14 +202,52 @@ export function curveHeading(c: Curve, u: number): number {
   return Math.atan2(q.x - p.x, -(q.y - p.y));
 }
 
+/** Centre of landing pad `slot` when `count` ships use the dock (kept to the middle pads). */
+export function dockPoint(slot: number, count: number): Pt {
+  const dock = getTrack().pads[0]!;
+  const pad = Math.min(DOCK_PADS - 1, Math.floor((DOCK_PADS - Math.min(DOCK_PADS, count)) / 2) + slot);
+  return { x: dock.x + (DOCK_PAD_X0 + DOCK_PAD_STEP * pad - 0.5) * DOCK_W, y: dock.y };
+}
+
 /**
- * Where a ship rests on space n, nudged apart when several share it (the
- * Start dock and the finish can hold more than one ship).
+ * Where a ship rests on space n: its own landing pad at Start, else the pad's
+ * centre, nudged apart if ships share it (the finish can hold more than one).
  */
 export function restPoint(space: number, slot: number, count: number): Pt {
-  const t = getTrack();
-  const p = t.pads[Math.max(0, Math.min(PAD_COUNT, space))]!;
+  if (space <= 0) return dockPoint(slot, count);
+  const p = getTrack().pads[Math.min(PAD_COUNT, space)]!;
   if (count <= 1) return p;
-  const spread = space === 0 ? 62 : 34;
-  return { x: p.x + (slot - (count - 1) / 2) * spread, y: p.y + (space === 0 ? 0 : (slot % 2) * 8) };
+  return { x: p.x + (slot - (count - 1) / 2) * 34, y: p.y + (slot % 2) * 8 };
+}
+
+/** Evenly spaced points along a curve, from `start` in from one end to `end` short of the other. */
+export function alongCurve(c: Curve, start: number, end: number, step: number): { p: Pt; heading: number; s: number }[] {
+  const N = 240;
+  const len: number[] = [0];
+  let prev = curvePoint(c, 0);
+  for (let i = 1; i <= N; i++) {
+    const q = curvePoint(c, i / N);
+    len.push(len[i - 1]! + Math.hypot(q.x - prev.x, q.y - prev.y));
+    prev = q;
+  }
+  const total = len[N]!;
+  const out: { p: Pt; heading: number; s: number }[] = [];
+  let j = 0;
+  for (let s = start; s <= total - end + 0.01; s += step) {
+    while (j < N - 1 && len[j + 1]! < s) j++;
+    const u = (j + Math.min(1, Math.max(0, (s - len[j]!) / (len[j + 1]! - len[j]! || 1)))) / N;
+    out.push({ p: curvePoint(c, u), heading: curveHeading(c, u), s });
+  }
+  return out;
+}
+
+export function curveLength(c: Curve): number {
+  let total = 0;
+  let prev = curvePoint(c, 0);
+  for (let i = 1; i <= 240; i++) {
+    const q = curvePoint(c, i / 240);
+    total += Math.hypot(q.x - prev.x, q.y - prev.y);
+    prev = q;
+  }
+  return total;
 }

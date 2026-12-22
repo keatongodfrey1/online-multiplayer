@@ -1,43 +1,42 @@
-// Space Chase (v2) pixel art: every design the game draws from art has all 13
-// colors on disk, and every color has its flame strip.
+// Space Chase (v2) art: every image the game can ask for is on disk.
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { SC2_COLOR_SCHEMES } from "@backbone/shared/games/spacechase2/constants";
+import { SC2_CARD_KEYS, SC2_COLOR_SCHEMES, SC2_SHIP_DESIGNS } from "@backbone/shared/games/spacechase2/constants";
 import { SHIP_ART } from "../src/games/spacechase2/shipArt.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/games/spacechase2/", import.meta.url));
+const SRC = fileURLToPath(new URL("../src/", import.meta.url));
+const has = (f: string) => assert.ok(existsSync(`${PUBLIC}${f}`), `missing ${f}`);
 
 describe("space chase 2 art files", () => {
-  it("has a ship image for every color of every design listed in SHIP_ART", () => {
-    const designs = Object.keys(SHIP_ART);
-    assert.ok(designs.length > 0);
-    for (const d of designs) {
-      for (const c of SC2_COLOR_SCHEMES) assert.ok(existsSync(`${PUBLIC}ships/ship_${d}_${c}.png`), `ship_${d}_${c}.png`);
-      for (const n of SHIP_ART[d as keyof typeof SHIP_ART]!) assert.ok(n.x > 0 && n.x < 1024 && n.y > 512 && n.y < 1024, `${d} nozzle on the ship's lower half`);
+  it("has every ship in every color, a flame per color, and sensible nozzles", () => {
+    for (const d of SC2_SHIP_DESIGNS) {
+      for (const c of SC2_COLOR_SCHEMES) has(`ships/ship_${d}_${c}.png`);
+      for (const n of SHIP_ART[d]) assert.ok(n.x > 0 && n.x < 1024 && n.y > 512 && n.y < 1024, `${d} nozzle on the ship's lower half`);
     }
+    for (const c of SC2_COLOR_SCHEMES) has(`flames/flame_${c}_3f.png`);
   });
 
-  it("has a flame strip for every color", () => {
-    for (const c of SC2_COLOR_SCHEMES) assert.ok(existsSync(`${PUBLIC}flames/flame_${c}_3f.png`), `flame_${c}_3f.png`);
+  it("has an illustration for every card", () => {
+    for (const k of SC2_CARD_KEYS) has(`cards/card_art_${k}.webp`);
   });
-});
 
-describe("space chase 2 board, dice and UI art", () => {
-  it("has every file the board, dice tray and UI styles load", () => {
-    const files = [
-      "board/bg_space_far_portrait.webp",
-      "board/bg_nebula_mid.webp",
-      "board/bg_debris_near.webp",
-      ...[1, 2, 3, 4].map((i) => `board/station_chunk_${i}.png`),
-      ...[1, 2, 3, 4, 5, 6].flatMap((i) => [`dice/die_${i}.png`, `dice/die_b_${i}.png`]),
-      "dice/die_roll_8f.png",
-      ...[
-        "ui_panel", "ui_button_blank", "ui_button_blank_hover", "ui_button_blank_pressed", "ui_button_blank_disabled",
-        "ui_toggle_on", "ui_toggle_off", "ui_arrow_left", "ui_arrow_right", "ui_checkbox_on", "ui_checkbox_off",
-        "ui_bay_selected_frame", "ui_plate", "ui_charge_pip_on", "ui_charge_pip_off", "ui_journey_bar", "ui_turn_arrow_4f",
-      ].map((n) => `ui/${n}.png`),
-    ];
-    for (const f of files) assert.ok(existsSync(`${PUBLIC}${f}`), f);
+  it("has every file named in the styles and the board code", () => {
+    const css = readFileSync(`${SRC}style.css`, "utf8");
+    const fromCss = [...css.matchAll(/url\("\/games\/spacechase2\/([^"]+)"\)/g)].map((m) => m[1]!);
+    assert.ok(fromCss.length > 15);
+    for (const f of fromCss) has(f);
+    const dir = `${SRC}games/spacechase2/`;
+    const code = readdirSync(dir).map((f) => readFileSync(dir + f, "utf8")).join("\n");
+    // Board pieces and icons are named as plain strings; anything built from a variable is covered below.
+    const named = [...code.matchAll(/"((?:tile|catwalk|tube|meteor|finish|start)_[a-z0-9_]+\.(?:png|webp))"/g)].map((m) => m[1]!);
+    assert.ok(named.length > 10);
+    for (const f of named) has(`board/${f}`);
+    for (const m of code.matchAll(/"((?:icon|status)_[a-z_]+)"/g)) has(`ui/${m[1]}.png`);
+    for (const i of [1, 2, 3]) has(`board/tile_platform_${i}.png`);
+    for (const i of [1, 2, 3, 4]) has(`board/station_chunk_${i}.png`);
+    for (const i of [1, 2, 3, 4, 5, 6]) (has(`dice/die_${i}.png`), has(`dice/die_b_${i}.png`));
+    for (const f of ["board/bg_space_far_portrait.webp", "board/bg_nebula_mid.webp", "board/bg_debris_near.webp", "ui/ui_turn_arrow_4f.png", "ui/ui_charge_pip_on.png", "ui/ui_charge_pip_off.png", "ui/ui_crown.png"]) has(f);
   });
 });

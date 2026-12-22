@@ -3137,13 +3137,6 @@ button.spl-gem.selected {
   border-color: var(--accent);
   font-weight: 600;
 }
-.sc2-padnum {
-  font: 800 18px system-ui, sans-serif;
-  fill: #f2f6fb;
-  paint-order: stroke;
-  stroke: #10101a;
-  stroke-width: 4px;
-}
 .sc2-gatelabel,
 .sc2-docklabel {
   font: 800 26px system-ui, sans-serif;
@@ -3166,28 +3159,6 @@ button.spl-gem.selected {
 @keyframes sc2-flow {
   to {
     stroke-dashoffset: -40;
-  }
-}
-.sc2-vortex,
-.sc2-gate {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: sc2-spin 3s linear infinite;
-}
-.sc2-gate {
-  animation-duration: 8s;
-}
-@keyframes sc2-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.sc2-flame {
-  animation: sc2-flicker 0.18s steps(2) infinite;
-}
-@keyframes sc2-flicker {
-  50% {
-    transform: scaleY(0.75);
   }
 }
 .sc2-fx-shield,
@@ -3361,9 +3332,6 @@ button.spl-gem.selected {
   height: 38px;
   flex: none;
 }
-.sc2-ic.off {
-  opacity: 0.45;
-}
 .sc2-bay {
   display: flex;
   align-items: center;
@@ -3376,19 +3344,6 @@ button.spl-gem.selected {
   background: #10101a;
   border: 2px solid var(--line);
 }
-/* card flip */
-.sc2-card3d {
-  width: min(320px, 86vw);
-  height: 400px;
-  perspective: 900px;
-}
-.sc2-card-inner {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  transform-style: preserve-3d;
-  animation: sc2-flip 0.7s ease-out forwards;
-}
 @keyframes sc2-flip {
   from {
     transform: rotateY(180deg) scale(0.6);
@@ -3396,50 +3351,6 @@ button.spl-gem.selected {
   to {
     transform: rotateY(0deg) scale(1);
   }
-}
-.sc2-card-back,
-.sc2-card-front {
-  position: absolute;
-  inset: 0;
-  border-radius: 18px;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  border: 4px solid #4ce6ff;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 18px;
-  text-align: center;
-}
-.sc2-card-back {
-  transform: rotateY(180deg);
-  background: repeating-linear-gradient(45deg, #4b2671 0 14px, #10101a 14px 28px);
-  color: #4ce6ff;
-  font-size: 2rem;
-  font-weight: 900;
-  letter-spacing: 3px;
-}
-.sc2-card-front {
-  background: var(--card);
-  color: var(--text);
-}
-.sc2-card-who {
-  color: var(--muted);
-}
-.sc2-card-num {
-  font-size: 0.85rem;
-  color: #4ce6ff;
-  letter-spacing: 2px;
-}
-.sc2-card-name {
-  font-size: 1.8rem;
-  font-weight: 900;
-  color: var(--warn);
-}
-.sc2-card-text {
-  font-size: 1.15rem;
 }
 .sc2-result-title {
   font-size: 2.2rem;
@@ -3457,22 +3368,7 @@ button.spl-gem.selected {
     transform: translateY(-8px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .sc2-tube-flow,
-  .sc2-vortex,
-  .sc2-gate,
-  .sc2-flame,
-  .sc2-stage.shake,
-  .sc2-winship {
-    animation: none;
-  }
-}
-
 /* Space Chase pixel-art ships: keep pixels crisp, cycle the 3-frame flame strip. */
-.sc2-shipimg,
-.sc2-flamestrip {
-  image-rendering: pixelated;
-}
 .sc2-flamestrip {
   animation: sc2-flameframes 0.3s steps(3) infinite;
 }
@@ -3482,11 +3378,6 @@ button.spl-gem.selected {
   }
   to {
     transform: translateX(-384px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .sc2-flamestrip {
-    animation: none;
   }
 }
 
@@ -3663,4 +3554,212 @@ button.spl-gem.selected {
 .sc2-botlevel.on {
   border: 2px solid var(--warn);
   color: var(--warn);
+}
+
+/* ---- Space Chase (v2): board pieces, cards and labeled buttons ---- */
+.sc2-padnum {
+  font: 800 20px system-ui, sans-serif;
+  fill: #f2f6fb;
+  paint-order: stroke;
+  stroke: #10101a;
+  stroke-width: 5px;
+}
+.sc2-trails {
+  opacity: 0.85;
+}
+.sc2-strip-hole {
+  animation: sc2-holeframes 0.8s steps(8) infinite;
+}
+@keyframes sc2-holeframes {
+  to {
+    transform: translateX(-1024px);
+  }
+}
+.sc2-strip-gate {
+  animation: sc2-gateframes 0.8s steps(8) infinite;
+}
+@keyframes sc2-gateframes {
+  to {
+    transform: translateX(-2560px);
+  }
+}
+.sc2-icon {
+  vertical-align: middle;
+}
+.sc2-prompt button.sc2-artbtn,
+.sc2-prompt button.sc2-artbtn:hover:not(:disabled),
+.sc2-prompt button.sc2-artbtn:active:not(:disabled),
+.sc2-prompt button.sc2-artbtn:disabled {
+  border: none;
+  border-image: none;
+}
+.sc2-prompt button.sc2-artbtn {
+  flex: 1 1 132px;
+  width: 180px; /* on its own (outside a button row) the flex basis doesn't apply */
+  max-width: 180px;
+  min-height: 0;
+  aspect-ratio: 3;
+  padding: 0;
+  background: center / 100% 100% no-repeat;
+}
+.sc2-prompt .sc2-btns:has(.sc2-artbtn) {
+  gap: 6px;
+}
+.sc2-prompt button.sc2-artbtn.roll_dice {
+  background-image: url("/games/spacechase2/ui/btn_roll_dice.png");
+}
+.sc2-prompt button.sc2-artbtn.roll_dice:hover {
+  background-image: url("/games/spacechase2/ui/btn_roll_dice_hover.png");
+}
+.sc2-prompt button.sc2-artbtn.draw_card {
+  background-image: url("/games/spacechase2/ui/btn_draw_card.png");
+}
+.sc2-prompt button.sc2-artbtn.draw_card:hover:not(:disabled) {
+  background-image: url("/games/spacechase2/ui/btn_draw_card_hover.png");
+}
+.sc2-artbtn:active:not(:disabled) {
+  transform: translateY(2px);
+}
+.sc2-artbtn:disabled {
+  filter: grayscale(1) brightness(0.55);
+}
+.sc2-framebtn {
+  min-width: 150px;
+  min-height: 52px;
+  padding: 2px 10px;
+  border: solid transparent;
+  border-width: 14px 16px;
+  border-image: url("/games/spacechase2/ui/ui_button_blank.png") 40 46 fill / 14px 16px stretch;
+  background: transparent;
+  color: var(--text);
+  font-weight: 700;
+}
+.sc2-framebtn:hover {
+  border-image-source: url("/games/spacechase2/ui/ui_button_blank_hover.png");
+}
+/* The framework's Start / Play again buttons, only on this game's screens. The
+   waiting (disabled) versions keep their words, because those change. */
+.lobby-screen:has(.sc2-lobby) #start-btn:not(:disabled),
+.lobby-screen:has(.sc2-summary) #rematch-btn:not(:disabled) {
+  width: min(320px, 100%);
+  aspect-ratio: 3;
+  margin-inline: auto;
+  display: block;
+  color: transparent;
+  font-size: 0;
+  box-shadow: none;
+  background: url("/games/spacechase2/ui/btn_launch.png") center / 100% 100% no-repeat;
+}
+.lobby-screen:has(.sc2-lobby) #start-btn:not(:disabled):hover {
+  background-image: url("/games/spacechase2/ui/btn_launch_hover.png");
+}
+.lobby-screen:has(.sc2-summary) #rematch-btn:not(:disabled) {
+  background-image: url("/games/spacechase2/ui/btn_rematch.png");
+}
+.lobby-screen:has(.sc2-summary) #rematch-btn:not(:disabled):hover {
+  background-image: url("/games/spacechase2/ui/btn_rematch_hover.png");
+}
+/* Card reveal: the frame's three windows, measured on the art. */
+.sc2-cardstage {
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 5vh 0 16px;
+  overflow: auto;
+}
+.sc2-card-who {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.sc2-card3d {
+  --cw: min(340px, 84vw, 46vh);
+  width: var(--cw);
+  height: calc(var(--cw) * 1.5);
+  flex: none;
+  perspective: 1000px;
+}
+.sc2-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: sc2-flip 0.8s ease-out forwards;
+}
+.sc2-card-back,
+.sc2-card-front {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--cw) * 0.035);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.sc2-card-back {
+  transform: rotateY(180deg);
+  background: url("/games/spacechase2/cards/card_back.webp") center / 100% 100% no-repeat;
+}
+.sc2-card-front::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("/games/spacechase2/cards/card_frame.webp") center / 100% 100% no-repeat;
+}
+.sc2-card-art {
+  position: absolute;
+  left: 13%;
+  top: 20.6%;
+  width: 74%;
+  height: 42.2%;
+  object-fit: cover;
+}
+.sc2-card-name,
+.sc2-card-text {
+  position: absolute;
+  z-index: 1;
+  left: 14.5%;
+  width: 71%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.25;
+}
+.sc2-card-name {
+  top: 8.7%;
+  height: 5.8%;
+  font-size: calc(var(--cw) * 0.07);
+  font-weight: 900;
+  color: var(--warn);
+  white-space: nowrap;
+}
+.sc2-card-name.mid {
+  font-size: calc(var(--cw) * 0.06);
+}
+.sc2-card-name.long {
+  font-size: calc(var(--cw) * 0.05);
+}
+.sc2-card-text {
+  top: 70.3%;
+  height: 19.8%;
+  font-size: calc(var(--cw) * 0.045);
+}
+.sc2-peek-art {
+  border-radius: 4px;
+  flex: none;
+}
+.sc2-crown {
+  display: block;
+  margin: 4px auto -14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc2-tube-flow,
+  .sc2-strip-hole,
+  .sc2-strip-gate,
+  .sc2-flamestrip,
+  .sc2-turnarrow-strip,
+  .sc2-turnarrow-bob,
+  .sc2-stage.shake,
+  .sc2-winship {
+    animation: none;
+  }
 }

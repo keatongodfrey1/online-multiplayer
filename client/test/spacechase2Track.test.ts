@@ -1,7 +1,7 @@
 // Space Chase (v2) track geometry: the board the ships fly along.
 import assert from "node:assert/strict";
 import { SC2_CLASSIC_BOARD } from "@backbone/shared/games/spacechase2/constants";
-import { curvePoint, getTrack, linkCurve, PAD_COUNT, PAD_SIZE, restPoint, WORLD_W } from "../src/games/spacechase2/track.js";
+import { curvePoint, DOCK_H, DOCK_PAD_Y, dockPoint, GATE_SIZE, getTrack, linkCurve, PAD_COUNT, PAD_SIZE, WORLD_W } from "../src/games/spacechase2/track.js";
 
 describe("space chase 2 track", () => {
   const t = getTrack();
@@ -41,9 +41,21 @@ describe("space chase 2 track", () => {
     }
   });
 
-  it("spreads ships that share the Start dock", () => {
-    const a = restPoint(0, 0, 3);
-    const b = restPoint(0, 1, 3);
-    assert.ok(Math.abs(a.x - b.x) > 40);
+  it("parks up to six ships on their own landing pads, clear of each other and on screen", () => {
+    for (let count = 2; count <= 6; count++) {
+      const spots = Array.from({ length: count }, (_, i) => dockPoint(i, count));
+      for (let i = 0; i < count; i++) {
+        assert.ok(spots[i]!.x > 40 && spots[i]!.x < WORLD_W - 40);
+        if (i > 0) assert.ok(spots[i]!.x - spots[i - 1]!.x > 80, "ships don't overlap");
+      }
+    }
+  });
+
+  it("keeps the finish gate and the dock clear of the numbered pads", () => {
+    for (let n = 1; n < PAD_COUNT; n++) {
+      assert.ok(Math.hypot(t.pads[n]!.x - t.pads[100]!.x, t.pads[n]!.y - t.pads[100]!.y) > GATE_SIZE / 2 + PAD_SIZE / 2, `gate clears space ${n}`);
+      assert.ok(t.pads[0]!.y - DOCK_H * DOCK_PAD_Y > t.pads[n]!.y + PAD_SIZE / 2, `dock sits below space ${n}`);
+    }
+    assert.ok(t.pads[100]!.y > GATE_SIZE / 2, "the gate fits on the board");
   });
 });
