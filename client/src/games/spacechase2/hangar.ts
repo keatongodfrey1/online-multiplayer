@@ -33,7 +33,7 @@ import { loadSaveSlots, writeSaveSlots } from "../../framework/saveSlots.js";
 import { DEMO_ART, demoHtml, playDemo } from "./abilityDemo.js";
 import { ART, cardArt, shipSvg } from "./boardSvg.js";
 import { SAVES_KEY } from "./labels.js";
-import { artButton } from "./menuButton.js";
+import { artButton, icon } from "./menuButton.js";
 import { around } from "./menuParts.js";
 import { installAudioUnlock, play, wantMusic } from "./sfx.js";
 
@@ -505,7 +505,7 @@ export class HangarScreen implements GameView {
       : `<div class="sc2-hudbtns">
           <button class="sc2-framebtn" data-go="back">Leave</button>
           ${staged ? (host ? `<button class="sc2-framebtn" data-go="unload">Cancel race</button>` : "") : `<button class="sc2-framebtn" data-go="reship">My ship</button><button class="sc2-framebtn" data-go="rules">Rules</button>`}
-          ${host && !staged && loadSaveSlots(SAVES_KEY).length ? `<button class="sc2-framebtn" data-go="saves">Saved</button>` : ""}
+          ${host && !staged && loadSaveSlots(SAVES_KEY).length ? `<button class="sc2-framebtn" data-go="saves">${icon("icon_save", 24)} Saved</button>` : ""}
         </div>`;
     return `${this.roomHtml(TITLE.crew, bays)}
       <div class="sc2-hud">

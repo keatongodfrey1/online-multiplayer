@@ -2951,6 +2951,9 @@ body:has(.sc2, .sc2-screen) .turn-toast {
 /* ---- toast and hints ---- */
 .sc2 .turn-toast,
 body:has(.sc2) .turn-toast {
+  width: max-content;
+  max-width: 88vw;
+  text-align: center;
   padding: 4px 14px;
 }
 body:has(.sc2, .sc2-screen) .fw-info-popover {
@@ -3219,6 +3222,10 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
 .sc2-countdown {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+}
+.sc2-framebtn .sc2-icon,
+.sc2-bell .sc2-icon {
+  margin: -6px 4px -6px 0;
 }
 .sc2-countdown.urgent {
   color: var(--warn);

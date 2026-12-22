@@ -48,9 +48,9 @@ import { cardTextHtml, headlineHtml } from "./cardFace.js";
 import { type BannerName, bannerImg, cutsceneHtml, preloadScenes } from "./cutscene.js";
 import { BoardFx, spriteHtml } from "./fx.js";
 import { closeHowToPlay, openHowToPlay } from "./howToPlay.js";
-import { pixelIcon } from "./pixelIcons.js";
 import { ART, BAND_H, boardSvg, cardArt, PARALLAX, shipSvg } from "./boardSvg.js";
 import { abilityIcon, colorOf, ordinal, SAVES_KEY, spaceLabel } from "./labels.js";
+import { icon } from "./menuButton.js";
 import { pauseHtml } from "./pauseMenu.js";
 import { closeSettings, isSettingsOpen, openSettings } from "./settings.js";
 import { installAudioUnlock, play, wantMusic } from "./sfx.js";
@@ -63,9 +63,6 @@ const BURST_SNAP = 14;
 const CARD_SAFETY_MS = 12_000;
 
 /** A small pixel-art icon (decorative: the words next to it carry the meaning). */
-function icon(name: string, size = 20): string {
-  return `<img class="sc2-icon" src="${ART}/ui/${name}.png" alt="" width="${size}" height="${size}">`;
-}
 /** One of the artist's labeled buttons (the words are in the art, so they go in the aria-label too). */
 function artButton(act: string, art: "roll_dice" | "draw_card", label: string, disabled = false): string {
   return `<button class="sc2-artbtn ${art}" data-act="${act}" aria-label="${label}" ${disabled ? "disabled" : ""}></button>`;
@@ -1255,7 +1252,7 @@ export class SpaceChase2View implements GameView {
     if (!el) return;
     const d = this.state.actionDeadline;
     const left = d > 0 && !this.busy() ? Math.ceil((d - Date.now()) / 1000) : 0;
-    el.innerHTML = left > 0 ? `${pixelIcon("timer", 22)} ${left}s` : "";
+    el.innerHTML = left > 0 ? `${icon("icon_timer", 26)} ${left}s` : "";
     el.classList.toggle("urgent", left > 0 && left <= 10);
   }
 

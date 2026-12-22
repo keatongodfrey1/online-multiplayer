@@ -31,7 +31,7 @@ How it looks (Dec 22, 2026): everything on this game's screens should look like 
 - `cardFace.ts` holds each card's big result ("ALL SHIPS +3") and colors the key words of the owner's rule text without changing it. A test keeps the two in agreement. Text shrinks to fit the frame's windows in code (`fitCard`).
 - `cutscene.ts` plays full-screen scenes for big moments only (bumped to Start, swaps, EMP Blast, losing 2+ turns, tube rides and black holes of 20+ spaces). `sc2CutsceneFor` in `pacing.ts` decides, so the room waits for the scene too; Turbo skips them. Other events slam a title banner onto the board (`bannerFor`).
 - `fx.ts` plays the effect strips on the board; `howToPlay.ts` is the five-panel guide, opened from the main menu and the pause menu.
-- No emoji: use the kit's icons. `pixelIcons.ts` draws four stand-ins (save, bell on, bell off, timer) until the artist's versions arrive.
+- No emoji: use the kit's icons. `icon("...")` in `menuButton.ts` draws one.
 
 Its own screens, start to finish (Dec 22, 2026). The owner rejected the old one-page lobby ("this long page is all wrong"): the game never shows Game Night's pages, fills the window, and has one step per screen.
 - `titleScreen.ts`: loading, press start, main menu, and play (name, new game or a friend's code). `settings.ts`: music and effects volume, turn chime, full screen (per device). `menuParts.ts` lists the art the loading screen waits for.

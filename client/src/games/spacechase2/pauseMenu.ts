@@ -1,6 +1,7 @@
 /** The pause screen every player sees while the game is stopped (the room holds all the clocks). */
 import { escapeHtml } from "../../framework/dom.js";
 import { ART } from "./boardSvg.js";
+import { icon } from "./menuButton.js";
 
 export function pauseHtml(o: { by: string; mine: boolean; code: string; canSave: boolean; canResume: boolean; leaving: boolean }): string {
   const art = (act: string, name: string, label: string) =>
@@ -13,7 +14,7 @@ export function pauseHtml(o: { by: string; mine: boolean; code: string; canSave:
     : `<h2 class="sc2-chrome">Paused</h2>
        ${o.by ? `<p>${o.mine ? "You" : escapeHtml(o.by)} paused the game for everyone.</p>` : ""}
        ${o.canResume ? art("resume", "resume", "Resume") : ""}${art("settings", "settings", "Settings")}${art("howto", "how_to_play", "How to play")}
-       ${o.canSave ? `<button class="sc2-framebtn" data-act="save">Save game</button>` : ""}
+       ${o.canSave ? `<button class="sc2-framebtn" data-act="save">${icon("icon_save", 28)} Save game</button>` : ""}
        ${art("leave", "main_menu", "Main menu")}
        <p class="sc2-pausecode">Game code <b>${escapeHtml(o.code)}</b></p>`;
   return `<div class="sc2-screen sc2-pause" role="dialog" aria-modal="true" aria-label="Paused"><div class="sc2-pausebox">${body}</div></div>`;

@@ -11,7 +11,6 @@ import { FX, fxUrl } from "../src/games/spacechase2/fx.js";
 import { HOW_TO_PLAY } from "../src/games/spacechase2/howToPlay.js";
 import { around } from "../src/games/spacechase2/menuParts.js";
 import { parseVolume } from "../src/games/spacechase2/sfx.js";
-import { pixelIcon } from "../src/games/spacechase2/pixelIcons.js";
 
 const PUBLIC = fileURLToPath(new URL("../public", import.meta.url));
 const has = (url: string) => assert.ok(existsSync(PUBLIC + url), `missing ${url}`);
@@ -120,10 +119,7 @@ describe("space chase 2 scenes", () => {
     for (const p of HOW_TO_PLAY) has(`/games/spacechase2/screens/${p.img}.webp`);
   });
 
-  it("the stand-in icons are whole 14 by 14 pictures", () => {
-    for (const n of ["save", "bell_on", "bell_off", "timer"] as const) {
-      const xs = [...pixelIcon(n).matchAll(/<rect x="(\d+)" y="(\d+)"/g)];
-      assert.ok(xs.length > 60 && xs.every((m) => +m[1]! < 14 && +m[2]! < 14), n);
-    }
+  it("the small icons are there", () => {
+    for (const n of ["save", "bell_on", "bell_off", "timer", "pause", "settings", "cpu"]) has(`/games/spacechase2/ui/icon_${n}.png`);
   });
 });

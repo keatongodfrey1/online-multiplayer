@@ -43,7 +43,7 @@ Don't rename the ZIPs; the names below tell Claude what's inside. Uploading an u
 - [x] `screens_new_1.zip` (received, checked, in the game)
 - [x] `screens_new_2.zip` (received, checked, in the game)
 - [x] `how_to_play_and_branding.zip` (received, checked, in the game)
-- [ ] `small_icons.zip` (save, bell on, bell off, timer)
+- [x] `small_icons.zip` (received, checked, in the game)
 
 The full list of images inside each ZIP is in `design/ASSET_CHECKLIST.md` in the
 keatongodfrey1/Space-Chase repo, and the prompts are in `design/prompts/` there.
