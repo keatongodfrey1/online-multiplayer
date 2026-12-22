@@ -10,7 +10,10 @@
  */
 import { SC2_COLOR_INFO, SC2_SHIP_INFO, type SC2ColorScheme, type SC2ShipDesign } from "@backbone/shared";
 import { SHIP_ART } from "./shipArt.js";
-import { curvePath, getTrack, linkCurve, PAD_COUNT, PAD_SIZE, WORLD_W } from "./track.js";
+import { curvePath, curvePoint, getTrack, linkCurve, PAD_COUNT, PAD_SIZE, WORLD_W } from "./track.js";
+
+/** Where the art lives (Vite serves client/public at the site root). */
+export const ART = "/games/spacechase2";
 
 export const PAL = {
   void: "#10101A",
@@ -23,43 +26,63 @@ export const PAL = {
   lightLo: "#9AA8BA",
 };
 
-/** Small seeded PRNG so the starfield is the same on every device. */
-function seeded(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 export interface Link {
   from: number;
   to: number;
+}
+
+/** Background tiles at world scale (the art is 1080 wide; the world is 1000). */
+const FAR_TILE_H = (WORLD_W * 1920) / 1080;
+const LAYER_TILE_H = (WORLD_W * 1215) / 1080;
+/** How far each parallax layer drifts against the camera (the view moves them). */
+export const PARALLAX = { mid: 0.35, near: -0.18 };
+
+function tiles(href: string, tileH: number, from: number, to: number): string {
+  const out: string[] = [];
+  for (let y = Math.floor(from / tileH) * tileH; y < to; y += tileH) {
+    out.push(`<image href="${href}" x="0" y="${y.toFixed(1)}" width="${WORLD_W}" height="${(tileH + 1).toFixed(1)}" preserveAspectRatio="none"/>`);
+  }
+  return out.join("");
+}
+
+/**
+ * Spots beside the route for the decorative station pieces: well clear of
+ * every pad, boost tube and black-hole trail, and spread out up the board.
+ */
+function stationSpots(tubes: Link[], holes: Link[]): { x: number; y: number }[] {
+  const t = getTrack();
+  const obstacles: { x: number; y: number }[] = [...t.pads];
+  for (const l of tubes) for (let u = 0; u <= 1; u += 0.05) obstacles.push(curvePoint(linkCurve(l.from, l.to, "tube"), u));
+  for (const l of holes) for (let u = 0; u <= 1; u += 0.05) obstacles.push(curvePoint(linkCurve(l.from, l.to, "hole"), u));
+  const spots: { x: number; y: number; clear: number }[] = [];
+  for (let y = 300; y < t.height - 350; y += 40) {
+    for (let x = 150; x <= WORLD_W - 150; x += 40) {
+      let clear = Infinity;
+      for (const o of obstacles) clear = Math.min(clear, Math.hypot(o.x - x, o.y - y));
+      if (clear > 190) spots.push({ x, y, clear });
+    }
+  }
+  spots.sort((a, b) => b.clear - a.clear);
+  const picked: { x: number; y: number }[] = [];
+  for (const s of spots) {
+    if (picked.every((p) => Math.abs(p.y - s.y) > 700)) picked.push(s);
+    if (picked.length >= 7) break;
+  }
+  return picked.sort((a, b) => b.y - a.y);
 }
 
 /** The whole static board as SVG markup (ships are added separately). */
 export function boardSvg(tubes: Link[], holes: Link[]): string {
   const t = getTrack();
   const H = t.height;
-  const rnd = seeded(20261221);
-
-  const stars: string[] = [];
-  for (let i = 0; i < 420; i++) {
-    const s = rnd() < 0.85 ? 2 : rnd() < 0.7 ? 4 : 6;
-    const c = rnd() < 0.15 ? PAL.cyan : rnd() < 0.2 ? "#B9A2E8" : PAL.lightHi;
-    stars.push(`<rect x="${(rnd() * WORLD_W).toFixed(0)}" y="${(rnd() * H).toFixed(0)}" width="${s}" height="${s}" fill="${c}" opacity="${(0.35 + rnd() * 0.6).toFixed(2)}"/>`);
-  }
-  const nebulae: string[] = [];
-  for (let i = 0; i < 9; i++) {
-    const cx = rnd() * WORLD_W;
-    const cy = (i / 9) * H + rnd() * 400;
-    const r = 220 + rnd() * 260;
-    nebulae.push(`<circle cx="${cx.toFixed(0)}" cy="${cy.toFixed(0)}" r="${r.toFixed(0)}" fill="${PAL.purple}" opacity="0.22"/>`);
-    nebulae.push(`<circle cx="${(cx + 60).toFixed(0)}" cy="${(cy - 40).toFixed(0)}" r="${(r * 0.55).toFixed(0)}" fill="${PAL.purple}" opacity="0.18"/>`);
-  }
+  const bg = `${ART}/board`;
+  const far = tiles(`${bg}/bg_space_far_portrait.webp`, FAR_TILE_H, 0, H);
+  // Parallax layers drift by up to PARALLAX x the camera travel, so they cover extra height.
+  const mid = `<g class="sc2-bg-mid">${tiles(`${bg}/bg_nebula_mid.webp`, LAYER_TILE_H, -H * 0.4, H * 1.1)}</g>`;
+  const near = `<g class="sc2-bg-near">${tiles(`${bg}/bg_debris_near.webp`, LAYER_TILE_H, -H * 0.1, H * 1.3)}</g>`;
+  const stations = stationSpots(tubes, holes)
+    .map((p, i) => `<image href="${bg}/station_chunk_${(i % 4) + 1}.png" x="${(p.x - 120).toFixed(0)}" y="${(p.y - 80).toFixed(0)}" width="240" height="160" opacity="0.9"/>`)
+    .join("");
 
   const tubeSvg = tubes
     .map((l) => {
@@ -139,12 +162,10 @@ export function boardSvg(tubes: Link[], holes: Link[]): string {
     <path d="${t.routePath}" stroke="${PAL.lightLo}" stroke-width="2" fill="none" stroke-dasharray="4 10"/>`;
 
   return `<rect x="0" y="0" width="${WORLD_W}" height="${H}" fill="${PAL.void}"/>
-    <g>${nebulae.join("")}</g><g>${stars.join("")}</g>
+    <g class="sc2-bg">${far}${mid}${near}</g>${stations}
     ${route}${trailSvg}${tubeSvg}${dockSvg}${pads.join("")}${finish}`;
 }
 
-/** Where the art lives (Vite serves client/public at the site root). */
-const ART = "/games/spacechase2";
 /** Ship sprite size in world units (the art is 1024 x 1024, ship centred). */
 const SHIP_SIZE = 72;
 
