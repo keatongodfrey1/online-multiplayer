@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { SC2_ABILITIES, SC2_CARD_INFO, SC2_CARD_KEYS } from "@backbone/shared/games/spacechase2/constants";
+import { SC2_ABILITIES, SC2_CARD_INFO, SC2_CARD_KEYS, SC2_SURFER_DROP, SC2_TRACTOR_PULL } from "@backbone/shared/games/spacechase2/constants";
 import { SC2_CUTSCENE_MS, SC2_SPEED_FACTOR, sc2CutsceneFor, sc2EventMs } from "../../shared/src/games/spacechase2/pacing.js";
+import { DEMO_ART, demoCheck } from "../src/games/spacechase2/abilityDemo.js";
 import { CARD_HEADLINE, cardTextHtml, headlineHtml } from "../src/games/spacechase2/cardFace.js";
 import { cutsceneHtml, sceneUrl } from "../src/games/spacechase2/cutscene.js";
 import { FX, fxUrl } from "../src/games/spacechase2/fx.js";
@@ -39,6 +40,21 @@ describe("space chase 2 menus", () => {
   it("the picker wraps around both ends", () => {
     const l = ["a", "b", "c"] as const;
     assert.deepStrictEqual([around(l, "c", 1), around(l, "a", -1), around(l, "a", 5), around(l, "b", 0)], ["a", "c", "c", "b"]);
+  });
+
+  it("every ability has a demo with its pictures on disk and its timing in order", () => {
+    const fetched = new Set<string>(DEMO_ART);
+    DEMO_ART.forEach(has);
+    for (const id of SC2_ABILITIES) {
+      const { loop, still, times, html } = demoCheck(id);
+      assert.ok(still > 0 && still < loop, id);
+      for (const t of times) assert.ok(t[0]! >= 0 && t.at(-1)! <= loop && t.every((x, i) => !i || x > t[i - 1]!), `${id}: ${t}`);
+      const art = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]!);
+      assert.ok(art.length > 2, id);
+      for (const url of art) assert.ok(fetched.has(url), `${id} doesn't fetch ${url} first`);
+    }
+    assert.ok(demoCheck("tractor_beam").html.includes(`>-${SC2_TRACTOR_PULL}<`));
+    assert.ok(demoCheck("black_hole_surfer").html.includes(`>-${SC2_SURFER_DROP}<`));
   });
 
   it("reads saved volumes, the old on/off switches, and junk", () => {

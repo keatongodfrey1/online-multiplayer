@@ -30,6 +30,7 @@ import {
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import { loadSaveSlots, writeSaveSlots } from "../../framework/saveSlots.js";
+import { DEMO_ART, demoHtml, playDemo } from "./abilityDemo.js";
 import { ART, cardArt, shipSvg } from "./boardSvg.js";
 import { SAVES_KEY } from "./labels.js";
 import { artButton } from "./menuButton.js";
@@ -103,6 +104,7 @@ export class HangarScreen implements GameView {
     this.el.addEventListener("wheel", this.onWheel, { passive: true });
     document.addEventListener("keydown", this.onKey);
     room.onStateChange(this.onState);
+    for (const src of DEMO_ART) new Image().src = src;
     installAudioUnlock();
     wantMusic(true);
     this.paint();
@@ -401,6 +403,9 @@ export class HangarScreen implements GameView {
     this.el.innerHTML = html;
     const sc = this.el.querySelector(".sc2-scroll");
     if (sc) sc.scrollTop = scroll;
+    // Only the scene in the middle plays; its neighbours wait on their best moment.
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.el.querySelectorAll<HTMLElement>(".sc2-demo").forEach((d, i) => playDemo(d, calm || i !== 1));
     if (focus) this.el.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
   }
 
@@ -416,6 +421,7 @@ export class HangarScreen implements GameView {
     const all = this.list(p);
     const cur = this.pick[p] as string;
     const look = (v: string, big: boolean): string => {
+      if (p === "ability" && big) return demoHtml(v as SC2AbilityId, this.pick.ship, this.pick.color, shipSvg);
       if (p === "ability") return `<img class="sc2-bayicon" src="${ART}/ui/ability_${v}.webp" alt="" width="128" height="128" draggable="false">`;
       return bayShip(p === "ship" ? v : this.pick.ship, p === "ship" ? this.pick.color : v, big);
     };
@@ -441,7 +447,7 @@ export class HangarScreen implements GameView {
       p === "color"
         ? `<span class="sc2-sr" aria-live="polite">${escapeHtml(name(cur))}</span>${select}`
         : `<div class="sc2-nameplate" aria-live="polite"><b>${escapeHtml(name(cur))}</b><span class="sc2-pips" aria-hidden="true">${pips}</span></div>`;
-    const line = by ? `${escapeHtml(by)} is flying with this one.` : p === "ability" ? escapeHtml(SC2_ABILITY_INFO[cur as SC2AbilityId].desc) : "";
+    const line = by ? `${escapeHtml(by)} is flying with this one.` : p === "ability" ? `<span>${escapeHtml(SC2_ABILITY_INFO[cur as SC2AbilityId].desc)}</span>${usesHtml(SC2_ABILITY_INFO[cur as SC2AbilityId].uses)}` : "";
     return `${this.roomHtml(TITLE[p], bays)}
       <div class="sc2-hud">
         <div class="sc2-picker">
@@ -571,6 +577,12 @@ export class HangarScreen implements GameView {
 }
 
 /** A ship hovering in a bay, engines lit. */
+/** One light per use, like the lights on a ship's tag in the race. */
+function usesHtml(uses: number | null): string {
+  const light = `<img src="${ART}/ui/ui_charge_pip_on.png" alt="" width="16" height="16">`;
+  return `<span class="sc2-uses">${light.repeat(uses ?? 1)}<b>${uses === null ? "Always on" : `${uses} uses`}</b></span>`;
+}
+
 export function bayShip(design: string, scheme: string, big: boolean): string {
   return `<svg class="sc2-bayship" viewBox="-36 -36 72 72" aria-hidden="true">${shipSvg(design, scheme, big)}</svg>`;
 }

@@ -4664,6 +4664,53 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   height: 82%;
   image-rendering: pixelated;
 }
+/* The ability screen: the bay's window becomes a screen, edge to edge. */
+.sc2-hangarscreen.ability .sc2-bay.big {
+  left: 19.2%;
+  top: 31.4%;
+  width: 26.8%;
+  height: 47.7%;
+  clip-path: polygon(8% 0, 92% 0, 100% 8%, 100% 92%, 92% 100%, 8% 100%, 0 92%, 0 8%);
+}
+.sc2-hangarscreen .sc2-bayin > .sc2-demo {
+  animation: none !important;
+  box-sizing: border-box;
+  padding: 3%;
+  background: #070810 url("/games/spacechase2/board/bg_space_far_portrait.webp") center / 190%;
+  box-shadow: inset 0 0 14px #4ce6ff;
+}
+.sc2-demo > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.sc2-demosay,
+.sc2-demoyou {
+  font: 400 19px "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  fill: url(#sc2-demohot);
+  stroke: #05060c;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.sc2-demoyou {
+  font-size: 10px;
+  fill: #4ce6ff;
+}
+.sc2-uses {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 12px;
+  vertical-align: middle;
+}
+.sc2-uses b {
+  margin-left: 4px;
+  font: 400 1.05rem/1 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  color: var(--accent);
+}
 .sc2-bay > .from-right {
   animation: sc2-slide 0.2s ease-out;
 }
@@ -5167,6 +5214,24 @@ button.sc2-bay:hover .sc2-bayin,
     top: 24%;
     width: 48%;
     height: 27%;
+  }
+  .sc2-hangarscreen.ability .sc2-bay.big {
+    left: 50%;
+    top: 18.9%;
+    width: 45.6%;
+    height: 36.7%;
+    clip-path: polygon(9% 0, 91% 0, 100% 7%, 100% 93%, 91% 100%, 9% 100%, 0 93%, 0 7%);
+  }
+  .sc2-uses {
+    display: flex;
+    justify-content: center;
+    margin: 6px 0 0;
+  }
+  /* Room for two lines, so the buttons stay put while swiping. */
+  .sc2-hangarscreen.ability .sc2-hudline {
+    display: grid;
+    align-content: center;
+    min-height: 5.1rem;
   }
   .sc2-bay.b1 {
     left: 12%;
