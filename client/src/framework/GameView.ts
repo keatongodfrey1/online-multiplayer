@@ -24,7 +24,7 @@ export interface TitleScreenContext {
   /** Create a room / join one by code. Success replaces the screen; failure rejects with a readable message. */
   create(nickname: string): Promise<void>;
   join(code: string, nickname: string): Promise<void>;
-  /** Back to the Game Night home screen. */
+  /** Back to the arcade. */
   quit(): void;
 }
 

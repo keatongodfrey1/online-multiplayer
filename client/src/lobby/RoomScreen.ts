@@ -19,7 +19,7 @@ import {
 } from "@backbone/shared";
 import type { GameDefinition, GameView } from "../framework/GameView.js";
 import { closeInfoPopover } from "../framework/infoPopover.js";
-import { escapeAttr, escapeHtml } from "./HomeScreen.js";
+import { escapeAttr, escapeHtml } from "../framework/dom.js";
 
 export interface RoomScreenHandlers {
   /** Player chose to leave (or was kicked / room closed). */
@@ -93,7 +93,7 @@ export class RoomScreen {
   }
 
   /**
-   * Leave the room and return to the home screen - from the Leave button, a
+   * Leave the room and return to the arcade - from the Leave button, a
    * kick, or the server closing the connection. We go home on the user's
    * INTENT rather than waiting for the socket to close, because hosting proxies
    * can mangle the server's clean "consented" close into an abnormal one; the
@@ -364,7 +364,7 @@ export class RoomScreen {
 
   private teardownView(): void {
     // Covers phase changes (LOBBY→PLAYING) and leaving: drop any open hint popover
-    // so it can't linger over the game or the home screen.
+    // so it can't linger over the game or the arcade.
     closeInfoPopover();
     this.view?.unmount();
     this.view = undefined;

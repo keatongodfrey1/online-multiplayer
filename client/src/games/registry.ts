@@ -1,6 +1,6 @@
 /**
  * Every game registers itself here with one entry.
- * The home screen's "create a game" menu is generated from this list.
+ * The arcade gives each one a machine; its painting is listed in ../arcade/cabinets.ts.
  */
 import { ARENA, CATAN, PAPERIO, PERFECT_PALACE, SC2_DESCRIPTION, SPACE_CHASE, SPACE_CHASE_2, SPLENDOR, TICTACTOE, WATER_FIGHT } from "@backbone/shared";
 import type { GameDefinition } from "../framework/GameView.js";

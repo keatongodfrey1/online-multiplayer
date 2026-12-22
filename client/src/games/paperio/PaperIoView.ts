@@ -33,7 +33,7 @@ import {
   TIMED_SEC_STEP,
 } from "@backbone/shared";
 import type { GameView, GameViewContext, LobbySettingsContext } from "../../framework/GameView.js";
-import { escapeHtml } from "../../lobby/HomeScreen.js";
+import { escapeHtml } from "../../framework/dom.js";
 
 interface Col {
   land: string;

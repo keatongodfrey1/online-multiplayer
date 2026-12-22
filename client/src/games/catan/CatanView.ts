@@ -22,7 +22,7 @@ import {
 import type { GameView, GameViewContext, LobbySettingsContext } from "../../framework/GameView.js";
 import { hookSaveData, renderSaveSlots } from "../../framework/saveSlots.js";
 import { flashToast, isMuted, setMuted, turnChime } from "../../framework/turnAlert.js";
-import { escapeAttr, escapeHtml } from "../../lobby/HomeScreen.js";
+import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import { infoButton, wireInfoButtons } from "../../framework/infoPopover.js";
 import { PLAYER_COLOR, renderBoardSvg, resourceIcon, type BoardUi } from "./board.js";
 

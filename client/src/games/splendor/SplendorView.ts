@@ -21,7 +21,7 @@ import {
 } from "@backbone/shared";
 import type { GameView, GameViewContext, LobbySettingsContext } from "../../framework/GameView.js";
 import { hookSaveData, renderSaveSlots } from "../../framework/saveSlots.js";
-import { escapeHtml } from "../../lobby/HomeScreen.js";
+import { escapeHtml } from "../../framework/dom.js";
 import { clockChime, flashToast, isMuted, setMuted, turnChime } from "../../framework/turnAlert.js";
 
 const GEMS = ["white", "blue", "green", "red", "black"] as const;

@@ -54,8 +54,9 @@ server/   - the Colyseus app.
 client/   - the website (Vite + vanilla TS, no UI framework).
             src/framework/:    GameClient (connect/join/resume),
                                session (localStorage), GameView interface.
-            src/lobby/:        HomeScreen (create/join forms),
-                               RoomScreen (lobby/ended chrome, overlay; steps
+            src/arcade/:       the home screen: a machine per game,
+                               friend's code panel (cabinets.ts lists them)
+            src/lobby/:        RoomScreen (lobby/ended chrome, overlay; steps
                                aside for games with `ownScreens`).
             src/games/<game>/: one view class per game + registry.ts.
 ```
@@ -293,7 +294,7 @@ conditional on what the game has:
 - `GameClient.create/join` connect and persist `{reconnectionToken, code,
   gameType, nickname}` to localStorage. `tryResume()` runs once at page
   load and reconnects with the stored token; on failure it clears the
-  session and falls back to the home screen.
+  session and falls back to the arcade.
 - `RoomScreen` owns all generic chrome and re-renders it from BaseState on
   every patch. When phase becomes "playing" it mounts the game's
   `GameView` into `#game-root`; on "ended" it unmounts the view and shows
