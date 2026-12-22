@@ -3210,18 +3210,6 @@ button.spl-gem.selected {
     transform: scale(1.8);
   }
 }
-.sc2-rail {
-  position: absolute;
-  top: 56px;
-  bottom: 14px;
-  right: 10px;
-  width: 26px;
-  z-index: 2;
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--bg) 70%, transparent);
-  border: 1px solid var(--line);
-  pointer-events: none;
-}
 .sc2-rail-top,
 .sc2-rail-bot {
   position: absolute;
@@ -3264,49 +3252,12 @@ button.spl-gem.selected {
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   border: 2px solid var(--accent);
 }
-.sc2-die {
-  display: inline-grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  width: 64px;
-  height: 64px;
-  padding: 9px;
-  border-radius: 10px;
-  background: #f2f6fb;
-  border: 3px solid #9aa8ba;
-  box-shadow: inset -4px -4px 0 #d6e0ec;
-}
-.sc2-die i {
-  border-radius: 50%;
-}
-.sc2-die i.on {
-  background: #10101a;
-}
-.sc2-dicetray.rolling .sc2-die {
-  animation: sc2-tumble 0.32s linear infinite;
-}
-@keyframes sc2-tumble {
-  25% {
-    transform: rotate(18deg) translateY(-6px);
-  }
-  75% {
-    transform: rotate(-14deg) translateY(4px);
-  }
-}
 .sc2-dicetotal {
   font-size: 2.4rem;
   font-weight: 800;
   color: var(--warn);
   min-width: 2ch;
   text-align: center;
-}
-.sc2-die.small {
-  width: 30px;
-  height: 30px;
-  padding: 4px;
-  gap: 2px;
-  border-width: 2px;
-  box-shadow: none;
 }
 .sc2-lastroll {
   display: flex;
@@ -3515,4 +3466,201 @@ button.spl-gem.selected {
   .sc2-winship {
     animation: none;
   }
+}
+
+/* Space Chase pixel-art ships: keep pixels crisp, cycle the 3-frame flame strip. */
+.sc2-shipimg,
+.sc2-flamestrip {
+  image-rendering: pixelated;
+}
+.sc2-flamestrip {
+  animation: sc2-flameframes 0.3s steps(3) infinite;
+}
+@keyframes sc2-flameframes {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-384px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc2-flamestrip {
+    animation: none;
+  }
+}
+
+/* ---- Space Chase (v2): the artist's UI kit, dice and HUD pieces ---- */
+.sc2-rail {
+  position: absolute;
+  top: 56px;
+  bottom: 14px;
+  right: 8px;
+  width: 30px;
+  z-index: 2;
+  background: url("/games/spacechase2/ui/ui_journey_bar.png") center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+.sc2-prompt,
+.sc2-dicetray {
+  border-style: solid;
+  border-width: 20px;
+  border-image: url("/games/spacechase2/ui/ui_panel.png") 64 / 20px stretch;
+  background: var(--card);
+  background-clip: padding-box;
+  border-radius: 0;
+  padding: 6px 8px;
+}
+.sc2-prompt.mine {
+  background: color-mix(in srgb, var(--ok) 12%, var(--card));
+  background-clip: padding-box;
+}
+.sc2-prompt button {
+  border-style: solid;
+  border-width: 14px 16px;
+  border-image: url("/games/spacechase2/ui/ui_button_blank.png") 40 46 fill / 14px 16px stretch;
+  background: transparent;
+  border-radius: 0;
+  color: var(--text);
+  padding: 2px 6px;
+  min-height: 48px;
+  font-weight: 700;
+  image-rendering: pixelated;
+}
+.sc2-prompt button:hover:not(:disabled) {
+  border-image-source: url("/games/spacechase2/ui/ui_button_blank_hover.png");
+}
+.sc2-prompt button:active:not(:disabled) {
+  border-image-source: url("/games/spacechase2/ui/ui_button_blank_pressed.png");
+}
+.sc2-prompt button:disabled {
+  border-image-source: url("/games/spacechase2/ui/ui_button_blank_disabled.png");
+  color: var(--muted);
+}
+.sc2-prompt button.picked {
+  color: var(--ok);
+  border-image-source: url("/games/spacechase2/ui/ui_button_blank_hover.png");
+}
+.sc2-prompt button.sc2-ic {
+  width: 52px;
+  min-height: 52px;
+}
+.sc2-die {
+  display: inline-block;
+  width: 64px;
+  height: 64px;
+  image-rendering: pixelated;
+}
+.sc2-die.small {
+  width: 32px;
+  height: 32px;
+}
+.sc2-dieroll {
+  display: inline-block;
+  width: 64px;
+  height: 64px;
+  background: url("/games/spacechase2/dice/die_roll_8f.png") 0 0 / 800% 100% no-repeat;
+  image-rendering: pixelated;
+  animation: sc2-dieroll 0.48s steps(8) infinite;
+}
+@keyframes sc2-dieroll {
+  to {
+    background-position: -512px 0;
+  }
+}
+.sc2-turnarrow-strip {
+  animation: sc2-arrowframes 0.4s steps(4) infinite;
+}
+@keyframes sc2-arrowframes {
+  to {
+    transform: translateX(-256px);
+  }
+}
+.sc2-turnarrow-bob {
+  animation: sc2-bob 0.8s ease-in-out infinite;
+}
+@keyframes sc2-bob {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+.sc2-pips {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.sc2-pips img {
+  image-rendering: pixelated;
+}
+/* Lobby: the kit's arrows, toggles, checkboxes, bay frame and plate. */
+.sc2-lobby .wf-stepper button {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  color: transparent;
+  background: url("/games/spacechase2/ui/ui_arrow_right.png") center / contain no-repeat;
+  image-rendering: pixelated;
+}
+.sc2-lobby .wf-stepper button[data-dir="-1"] {
+  background-image: url("/games/spacechase2/ui/ui_arrow_left.png");
+}
+.sc2-lobby .wf-stepper button:disabled,
+.sc2-lobby .sc2-toggle:disabled {
+  opacity: 0.55;
+}
+.sc2-lobby .sc2-toggle {
+  width: 88px;
+  min-width: 88px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  color: transparent;
+  background: url("/games/spacechase2/ui/ui_toggle_off.png") center / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+.sc2-lobby .sc2-toggle.on {
+  background-image: url("/games/spacechase2/ui/ui_toggle_on.png");
+  border: none;
+}
+.sc2-cardchip::before {
+  content: "";
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: url("/games/spacechase2/ui/ui_checkbox_on.png") center / contain no-repeat;
+  image-rendering: pixelated;
+}
+.sc2-cardchip.off {
+  text-decoration: none;
+}
+.sc2-cardchip.off::before {
+  background-image: url("/games/spacechase2/ui/ui_checkbox_off.png");
+}
+.sc2-bay .sc2-bayship {
+  width: 104px;
+  height: 130px;
+  padding: 22px 14px;
+  border: none;
+  border-radius: 0;
+  background: #10101a url("/games/spacechase2/ui/ui_bay_selected_frame.png") center / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+.sc2-plate {
+  display: inline-block;
+  padding: 10px 18px;
+  color: var(--text);
+  background: url("/games/spacechase2/ui/ui_plate.png") center / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+.sc2-botlevel {
+  min-width: 96px;
+}
+.sc2-botlevel.on {
+  border: 2px solid var(--warn);
+  color: var(--warn);
 }

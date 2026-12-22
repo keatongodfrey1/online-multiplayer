@@ -40,7 +40,7 @@ import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import { infoButton, wireInfoButtons } from "../../framework/infoPopover.js";
 import { hookSaveData } from "../../framework/saveSlots.js";
 import { flashToast, isMuted, setMuted, turnChime } from "../../framework/turnAlert.js";
-import { boardSvg, shipSvg } from "./boardSvg.js";
+import { ART, boardSvg, PARALLAX, shipSvg } from "./boardSvg.js";
 import { colorOf, SAVES_KEY, spaceLabel } from "./lobby.js";
 import { installAudioUnlock, isMusicOn, isSfxOn, play, setMusicOn, setSfxOn, wantMusic } from "./sfx.js";
 import { type Curve, curveHeading, curvePoint, getTrack, linkCurve, type Pt, restPoint, WORLD_W } from "./track.js";
@@ -329,6 +329,25 @@ export class SpaceChase2View implements GameView {
     const target = Math.min(t.height - viewH, Math.max(0, fy - viewH * 0.55));
     this.camY = this.camY < 0 ? target : this.camY + (target - this.camY) * 0.08;
     this.svg.setAttribute("viewBox", `0 ${this.camY.toFixed(1)} ${WORLD_W} ${viewH.toFixed(1)}`);
+    // Parallax: the nebula and debris layers drift against the camera for depth.
+    this.svg.querySelector(".sc2-bg-mid")?.setAttribute("transform", `translate(0 ${(this.camY * PARALLAX.mid).toFixed(1)})`);
+    this.svg.querySelector(".sc2-bg-near")?.setAttribute("transform", `translate(0 ${(this.camY * PARALLAX.near).toFixed(1)})`);
+    this.placeTurnArrow();
+  }
+
+  /** The bouncing arrow over whoever's turn it is (hidden while ships are moving). */
+  private placeTurnArrow(): void {
+    let arrow = this.fxLayer.querySelector<SVGGElement>(".sc2-turnarrow");
+    if (!arrow) {
+      arrow = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      arrow.setAttribute("class", "sc2-turnarrow");
+      arrow.innerHTML = `<g class="sc2-turnarrow-bob"><svg x="-22" y="-44" width="44" height="44" viewBox="0 0 64 64" overflow="hidden"><image class="sc2-turnarrow-strip" href="${ART}/ui/ui_turn_arrow_4f.png" width="256" height="64"/></svg></g>`;
+      this.fxLayer.appendChild(arrow);
+    }
+    const sp = this.sprites.get(this.state.currentPlayer);
+    const show = !!sp && !this.busy() && this.state.gamePhase === "playing" && !this.state.result?.pending;
+    arrow.setAttribute("visibility", show ? "visible" : "hidden");
+    if (sp) arrow.setAttribute("transform", `translate(${sp.x.toFixed(1)} ${(sp.y - 46).toFixed(1)})`);
   }
 
   private paintRail(): void {
@@ -616,15 +635,12 @@ export class SpaceChase2View implements GameView {
   private async rollDice(final: number[], budget: number, stale: () => boolean): Promise<void> {
     const tray = this.stageEl.querySelector<HTMLElement>(".sc2-dicetray")!;
     tray.hidden = false;
-    tray.classList.add("rolling");
     const tumble = budget * 0.6;
-    const t0 = performance.now();
-    while (performance.now() - t0 < tumble && !stale()) {
-      tray.innerHTML = final.map(() => dieHtml(1 + Math.floor(Math.random() * 6))).join("");
-      await sleep(80);
-    }
-    tray.classList.remove("rolling");
-    tray.innerHTML = final.map((d) => dieHtml(d)).join("") + `<span class="sc2-dicetotal">${final.reduce((a, b) => a + b, 0)}</span>`;
+    // Each die plays the tumble strip (a little out of step), then lands on its face.
+    tray.innerHTML = final.map((_, i) => `<span class="sc2-dieroll" style="animation-delay:-${i * 110}ms" aria-hidden="true"></span>`).join("");
+    await sleep(tumble);
+    if (stale()) return this.hideDice();
+    tray.innerHTML = final.map((d, i) => dieHtml(d, i)).join("") + `<span class="sc2-dicetotal">${final.reduce((a, b) => a + b, 0)}</span>`;
     await sleep(budget - tumble);
     this.hideDice();
   }
@@ -841,7 +857,7 @@ export class SpaceChase2View implements GameView {
   private renderLastRoll(): string {
     const d = this.lastDice;
     if (!d) return "";
-    return `<div class="sc2-lastroll">${d.dice.map((x) => dieHtml(x, true)).join("")} <span>${escapeHtml(this.name(d.who))} rolled <b>${d.total}</b></span></div>`;
+    return `<div class="sc2-lastroll">${d.dice.map((x, i) => dieHtml(x, i, true)).join("")} <span>${escapeHtml(this.name(d.who))} rolled <b>${d.total}</b></span></div>`;
   }
 
   private renderShips(): string {
@@ -858,12 +874,16 @@ export class SpaceChase2View implements GameView {
         s.isBot ? `<span class="badge">🤖 ${s.botLevel === "sneaky" ? "Sneaky" : "Easy"}</span>` : "",
         s.autopilot ? `<span class="badge warn">🤖 Autopilot</span>` : "",
       ].join("");
-      const abText = ab ? `${ab.label}${ab.uses !== null ? ` (${s.abilityUses} left)` : ""}` : "";
+      const abText = ab ? ab.label : "";
+      const pips =
+        ab && ab.uses !== null
+          ? `<span class="sc2-pips" aria-label="${s.abilityUses} of ${ab.uses} uses left">${Array.from({ length: ab.uses }, (_, k) => `<img src="${ART}/ui/ui_charge_pip_${k < s.abilityUses ? "on" : "off"}.png" alt="" width="12" height="12">`).join("")}</span>`
+          : "";
       const pos = this.shown.get(s.id) ?? s.position;
       return `<li class="sc2-shiprow ${s.id === this.state.currentPlayer ? "turn" : ""} ${s.sessionId === this.me ? "me" : ""}">
         <svg viewBox="-34 -34 68 68" class="sc2-rowship" aria-hidden="true">${shipSvg(s.shipDesign, s.colorScheme)}</svg>
         <span class="sc2-shipname"><b>${escapeHtml(s.nickname)}</b> <span class="muted">${escapeHtml(SC2_SHIP_INFO[s.shipDesign as SC2ShipDesign]?.label ?? "")}</span>
-          ${ab ? `<span class="sc2-ability">${escapeHtml(abText)}${infoButton(ab.desc, ab.label)}</span>` : ""}
+          ${ab ? `<span class="sc2-ability">${escapeHtml(abText)}${pips}${infoButton(ab.desc, ab.label)}</span>` : ""}
           <span class="sc2-badges">${badges}</span></span>
         <span class="sc2-pos">${escapeHtml(spaceLabel(pos))}</span>
       </li>`;
@@ -1075,9 +1095,9 @@ function ordinal(n: number): string {
   return n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`;
 }
 
-/** A die face with pips (3 x 3 grid). */
-const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
-function dieHtml(face: number, small = false): string {
-  const on = new Set(PIPS[face] ?? []);
-  return `<span class="sc2-die${small ? " small" : ""}" aria-label="${face}">${Array.from({ length: 9 }, (_, i) => `<i class="${on.has(i) ? "on" : ""}"></i>`).join("")}</span>`;
+/** A die face from the dice art: the first die gunmetal, the second purple (so two dice read apart). */
+function dieHtml(face: number, index = 0, small = false): string {
+  const f = Math.max(1, Math.min(6, face));
+  const set = index === 1 ? "die_b_" : "die_";
+  return `<img class="sc2-die${small ? " small" : ""}" src="${ART}/dice/${set}${f}.png" alt="${f}" width="64" height="64">`;
 }

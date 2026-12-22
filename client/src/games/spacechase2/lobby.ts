@@ -88,7 +88,7 @@ export function renderSpaceChase2LobbySettings(container: HTMLElement, room: Roo
   const botRows = bots
     .map(
       (b) => `<div class="sc2-botrow"><span>🤖 ${escapeHtml(b.nickname)}</span>
-      <button class="sc2-toggle ${b.botLevel === "sneaky" ? "on" : ""}" data-botlevel="${escapeAttr(b.sessionId)}" ${ctx.isHost ? "" : "disabled"}>${b.botLevel === "sneaky" ? "Sneaky" : "Easy"}</button></div>`,
+      <button class="sc2-botlevel ${b.botLevel === "sneaky" ? "on" : ""}" data-botlevel="${escapeAttr(b.sessionId)}" ${ctx.isHost ? "" : "disabled"}>${b.botLevel === "sneaky" ? "Sneaky" : "Easy"}</button></div>`,
     )
     .join("");
   const seatsLeft = state.maxPlayers - state.players.size;
@@ -184,7 +184,7 @@ function renderHangar(me: SC2Player, others: SC2Player[], abilitiesOn: boolean, 
     : "";
   return `<div class="sc2-hangar">
     <div class="sc2-bay"><svg viewBox="-40 -40 80 80" class="sc2-bayship" role="img" aria-label="${escapeAttr(`${SC2_SHIP_INFO[me.shipDesign as keyof typeof SC2_SHIP_INFO]?.label ?? ""} in ${SC2_COLOR_INFO[me.colorScheme as SC2ColorScheme]?.label ?? ""}`)}">${shipSvg(me.shipDesign, me.colorScheme)}</svg>
-      <div><h3 class="sc2-h">Your ship</h3><div class="muted">${escapeHtml(SC2_SHIP_INFO[me.shipDesign as keyof typeof SC2_SHIP_INFO]?.label ?? "")} · ${escapeHtml(SC2_COLOR_INFO[me.colorScheme as SC2ColorScheme]?.label ?? "")}</div></div></div>
+      <div><h3 class="sc2-h">Your ship</h3><div class="sc2-plate">${escapeHtml(SC2_SHIP_INFO[me.shipDesign as keyof typeof SC2_SHIP_INFO]?.label ?? "")} · ${escapeHtml(SC2_COLOR_INFO[me.colorScheme as SC2ColorScheme]?.label ?? "")}</div></div></div>
     <div class="sc2-pickrow"><span class="muted">Design</span><div class="sc2-chips">${designs}</div></div>
     <div class="sc2-pickrow"><span class="muted">Color</span><div class="sc2-chips">${colors}</div></div>
     ${abilitiesOn ? `<div class="sc2-pickrow"><span class="muted">Ability</span><div class="sc2-chips">${abilities}</div></div>` : ""}
