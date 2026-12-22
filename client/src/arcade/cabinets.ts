@@ -11,25 +11,29 @@ export interface Cabinet {
   players: string;
   /** Painted cabinet in /arcade/, with a see-through screen. Without one it borrows the stand-in. */
   art?: string;
-  /** What plays on the screen: a short clip (.webm and .mp4) and its still (.webp), in /arcade/. */
+  /** The picture on its screen, in /arcade/. */
   attract?: string;
+  /** Real footage to play over that picture: the same name as .webm and .mp4. */
+  clip?: true;
 }
 
-/** Every cabinet painting is trimmed to this size, with the screen in the same place. */
+/** Every machine is this size without its trimmings, with the screen in the same place. */
 export const BODY = { w: 652, h: 1229 };
+/** The whole painting: pipes, lanterns and flags stick out past the machine. */
+export const PAINTING = { x: -50, y: -19, w: 752, h: 1248 };
 export const SCREEN = { x: 126, y: 402, w: 400, h: 297 };
 /** The lit name board on the stand-in, covered with the game's own name. */
 export const MARQUEE = { x: 76, y: 80, w: 505, h: 240 };
 
 export const CABINETS: Cabinet[] = [
-  { gameType: "spacechase2", name: "Space Chase", players: "2-6", art: "cabinet_space_chase", attract: "attract_space_chase" },
-  { gameType: "waterfight", name: "Water Fight", players: "2-5" },
-  { gameType: "perfectpalace", name: "The Perfect Palace", players: "2-6" },
-  { gameType: "paperio", name: "Paper.io", players: "2-8" },
-  { gameType: "catan", name: "Catan", players: "2-4" },
-  { gameType: "splendor", name: "Splendor", players: "2-4" },
-  { gameType: "arena", name: "Dot Arena", players: "2-8" },
-  { gameType: "tictactoe", name: "Tic-Tac-Toe", players: "2" },
+  { gameType: "spacechase2", name: "Space Chase", players: "2-6", art: "cabinet_space_chase", attract: "attract_space_chase", clip: true },
+  { gameType: "waterfight", name: "Water Fight", players: "2-5", art: "cabinet_water_fight", attract: "attract_water_fight" },
+  { gameType: "perfectpalace", name: "The Perfect Palace", players: "2-6", art: "cabinet_perfect_palace", attract: "attract_perfect_palace" },
+  { gameType: "paperio", name: "Paper.io", players: "2-8", art: "cabinet_paper_io", attract: "attract_paper_io" },
+  { gameType: "catan", name: "Catan", players: "2-4", art: "cabinet_catan", attract: "attract_catan" },
+  { gameType: "splendor", name: "Splendor", players: "2-4", art: "cabinet_splendor", attract: "attract_splendor" },
+  { gameType: "arena", name: "Dot Arena", players: "2-8", art: "cabinet_dot_arena", attract: "attract_dot_arena" },
+  { gameType: "tictactoe", name: "Tic-Tac-Toe", players: "2", art: "cabinet_tic_tac_toe", attract: "attract_tic_tac_toe" },
 ];
 
 /** Still in the code, still joinable by code, but without a machine of its own. */
@@ -58,7 +62,7 @@ export function place(d: number, spread: number): { x: number; y: number; scale:
     x: Math.sign(d) * (near * spread + far * 0.79),
     y: near * 0.1,
     scale: 1 - near * 0.26,
-    light: 1 - near * 0.56 - Math.min(far, 1) * 0.14,
+    light: 1 - near * 0.42 - Math.min(far, 1) * 0.14,
   };
 }
 
