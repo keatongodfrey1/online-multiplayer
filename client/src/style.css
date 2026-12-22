@@ -4766,7 +4766,7 @@ button.sc2-bay:hover .sc2-bayin,
   height: 64px;
 }
 .sc2-nameplate {
-  width: min(330px, calc(100vw - 180px));
+  width: min(330px, calc(100vw - 172px));
   box-sizing: border-box;
   border: 14px solid transparent;
   border-image: url("/games/spacechase2/ui/ui_plate.png") 22 24 fill / 14px 16px stretch;
@@ -4775,7 +4775,7 @@ button.sc2-bay:hover .sc2-bayin,
   display: block;
   overflow: hidden;
   white-space: nowrap;
-  font: 400 min(1.7rem, 7.2vw)/1.05 "SC2 Title", system-ui, sans-serif;
+  font: 400 min(1.7rem, calc((100vw - 204px) / 8.4))/1.05 "SC2 Title", system-ui, sans-serif;
   text-transform: uppercase;
   color: #fff;
 }
@@ -4789,11 +4789,11 @@ button.sc2-bay:hover .sc2-bayin,
   box-sizing: border-box;
   width: 11px;
   height: 11px;
-  border: 2px solid transparent;
+  border: 1px solid #8fa3bd; /* so a dark color still shows on the dark plate */
   background: var(--c, #46546b);
 }
 .sc2-nameplate i.on {
-  border-color: #fff;
+  border: 2px solid #fff;
   background: var(--c, var(--accent));
   box-shadow: 0 0 6px var(--accent);
 }
