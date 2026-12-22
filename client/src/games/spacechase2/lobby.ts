@@ -26,6 +26,7 @@ import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import { infoButton, wireInfoButtons } from "../../framework/infoPopover.js";
 import { renderSaveSlots } from "../../framework/saveSlots.js";
 import { ART, shipSvg } from "./boardSvg.js";
+import { openHowToPlay } from "./howToPlay.js";
 
 export const SAVES_KEY = "spacechase2-saves";
 
@@ -34,6 +35,11 @@ export function colorOf(scheme: string) {
 }
 export function spaceLabel(n: number): string {
   return n <= 0 ? "Start" : n >= 100 ? "Finish" : `Space ${n}`;
+}
+
+/** An ability's picture (decorative: its name is always next to it). */
+export function abilityIcon(id: string, size = 32): string {
+  return id ? `<img class="sc2-icon" src="${ART}/ui/ability_${id}.webp" alt="" width="${size}" height="${size}">` : "";
 }
 
 // ---------------------------------------------------------------------------
@@ -87,17 +93,19 @@ export function renderSpaceChase2LobbySettings(container: HTMLElement, room: Roo
   const bots = players.filter((p) => p.isBot);
   const botRows = bots
     .map(
-      (b) => `<div class="sc2-botrow"><span><img class="sc2-icon" src="${ART}/ui/icon_cpu.png" alt="" width="24" height="24"> ${escapeHtml(b.nickname)}</span>
-      <button class="sc2-botlevel ${b.botLevel === "sneaky" ? "on" : ""}" data-botlevel="${escapeAttr(b.sessionId)}" ${ctx.isHost ? "" : "disabled"}>${b.botLevel === "sneaky" ? "Sneaky" : "Easy"}</button></div>`,
+      (b) => `<div class="sc2-botrow"><span><img class="sc2-icon" src="${ART}/ui/icon_cpu.png" alt="" width="32" height="32"> ${escapeHtml(b.nickname)}</span>
+      <button class="sc2-framebtn sc2-botlevel ${b.botLevel === "sneaky" ? "on" : ""}" data-botlevel="${escapeAttr(b.sessionId)}" ${ctx.isHost ? "" : "disabled"}>${b.botLevel === "sneaky" ? "Sneaky" : "Easy"}</button></div>`,
     )
     .join("");
   const seatsLeft = state.maxPlayers - state.players.size;
   const addBots =
     ctx.isHost && seatsLeft > 0 && !staged
-      ? `<div class="sc2-btns"><button class="wf-add-bot" data-addbot="easy">+ Computer (Easy)</button><button class="wf-add-bot" data-addbot="sneaky">+ Computer (Sneaky)</button></div>`
+      ? `<div class="sc2-btns"><button class="sc2-framebtn" data-addbot="easy">+ Easy computer</button><button class="sc2-framebtn" data-addbot="sneaky">+ Sneaky computer</button></div>`
       : "";
 
   container.innerHTML = `<div class="sc2-lobby">
+    <div class="sc2-brand"><img src="${ART}/ui/logo.webp" alt="Space Chase" width="1000" height="350">
+      <button class="sc2-howtobtn" data-howto-open aria-label="How to play"></button></div>
     ${hangar}
     <h3 class="sc2-h">Game settings</h3>
     <div class="wf-setgrid">${rows}</div>
@@ -108,6 +116,13 @@ export function renderSpaceChase2LobbySettings(container: HTMLElement, room: Roo
     <div class="sc2-saves-block"></div>
   </div>`;
   wireInfoButtons(container);
+  container.querySelector<HTMLElement>("[data-howto-open]")!.addEventListener("click", (ev) => openHowToPlay(ev.currentTarget as HTMLElement));
+  // The shared lobby decorates these two with emoji, which clash with the pixel art.
+  const screen = container.closest(".lobby-screen");
+  for (const [sel, words] of [[".lobby-invite-h", "Invite your friends"], [".lobby-copy", "Copy link"]] as const) {
+    const el = screen?.querySelector(sel);
+    if (el) el.textContent = words;
+  }
   renderSaveSlots(container.querySelector<HTMLElement>(".sc2-saves-block")!, room, { key: SAVES_KEY, isHost: ctx.isHost, loadedSave: state.loadedSave });
 
   const sendConfig = (key: string, value: unknown) => room.send(SC2Msg.CONFIG, { key, value });
@@ -165,7 +180,7 @@ function renderHangar(me: SC2Player, others: SC2Player[], abilitiesOn: boolean, 
   const takenAbilities = new Map(others.map((p) => [p.ability, p.nickname]));
   const designs = SC2_SHIP_DESIGNS.map(
     (d) =>
-      `<button class="sc2-chip ${me.shipDesign === d ? "picked" : ""}" data-pick="shipDesign" data-value="${d}" aria-pressed="${me.shipDesign === d}">${escapeHtml(SC2_SHIP_INFO[d].label)}</button>`,
+      `<button class="sc2-chip sc2-shippick ${me.shipDesign === d ? "picked" : ""}" data-pick="shipDesign" data-value="${d}" aria-pressed="${me.shipDesign === d}"><svg viewBox="-34 -34 68 68" aria-hidden="true">${shipSvg(d, me.colorScheme)}</svg>${escapeHtml(SC2_SHIP_INFO[d].label)}</button>`,
   ).join("");
   const colors = SC2_COLOR_SCHEMES.map((c) => {
     const info = SC2_COLOR_INFO[c];
@@ -178,16 +193,25 @@ function renderHangar(me: SC2Player, others: SC2Player[], abilitiesOn: boolean, 
     ? SC2_ABILITIES.map((a) => {
         const info = SC2_ABILITY_INFO[a];
         const by = !dupes ? takenAbilities.get(a) : undefined;
-        return `<span class="sc2-abilitypick"><button class="sc2-chip ${me.ability === a ? "picked" : ""}" data-pick="ability" data-value="${a}" ${by ? "disabled" : ""}
-          aria-pressed="${me.ability === a}" aria-label="${escapeAttr(by ? `${info.label} (taken by ${by})` : info.label)}">${escapeHtml(info.label)}</button>${infoButton(info.desc, info.label)}</span>`;
+        return `<span class="sc2-abilitypick"><button class="sc2-chip sc2-abilitychip ${me.ability === a ? "picked" : ""}" data-pick="ability" data-value="${a}" ${by ? "disabled" : ""}
+          aria-pressed="${me.ability === a}" aria-label="${escapeAttr(by ? `${info.label} (taken by ${by})` : info.label)}">${abilityIcon(a, 44)}<span>${escapeHtml(info.label)}</span></button>${infoButton(info.desc, info.label)}</span>`;
       }).join("")
     : "";
+  const shipName = SC2_SHIP_INFO[me.shipDesign as keyof typeof SC2_SHIP_INFO]?.label ?? "";
+  const colorName = SC2_COLOR_INFO[me.colorScheme as SC2ColorScheme]?.label ?? "";
+  // The painted hangar: your ship in the big bay, everyone else in the five small ones.
+  const bays = others
+    .slice(0, 5)
+    .map((p, i) => `<div class="sc2-hbay b${i + 1}"><svg viewBox="-36 -36 72 72" aria-hidden="true">${shipSvg(p.shipDesign, p.colorScheme)}</svg><span>${escapeHtml(p.nickname)}</span></div>`)
+    .join("");
   return `<div class="sc2-hangar">
-    <div class="sc2-bay"><svg viewBox="-40 -40 80 80" class="sc2-bayship" role="img" aria-label="${escapeAttr(`${SC2_SHIP_INFO[me.shipDesign as keyof typeof SC2_SHIP_INFO]?.label ?? ""} in ${SC2_COLOR_INFO[me.colorScheme as SC2ColorScheme]?.label ?? ""}`)}">${shipSvg(me.shipDesign, me.colorScheme)}</svg>
-      <div><h3 class="sc2-h">Your ship</h3><div class="sc2-plate">${escapeHtml(SC2_SHIP_INFO[me.shipDesign as keyof typeof SC2_SHIP_INFO]?.label ?? "")} · ${escapeHtml(SC2_COLOR_INFO[me.colorScheme as SC2ColorScheme]?.label ?? "")}</div></div></div>
-    <div class="sc2-pickrow"><span class="muted">Design</span><div class="sc2-chips">${designs}</div></div>
-    <div class="sc2-pickrow"><span class="muted">Color</span><div class="sc2-chips">${colors}</div></div>
-    ${abilitiesOn ? `<div class="sc2-pickrow"><span class="muted">Ability</span><div class="sc2-chips">${abilities}</div></div>` : ""}
+    <div class="sc2-hangarpic" aria-label="Select ship" role="group">
+      <div class="sc2-hbay me"><svg viewBox="-36 -36 72 72" class="sc2-bayship" role="img" aria-label="${escapeAttr(`${shipName} in ${colorName}`)}">${shipSvg(me.shipDesign, me.colorScheme)}</svg></div>${bays}
+    </div>
+    <div class="sc2-plate"><b>${escapeHtml(shipName)}</b> ${escapeHtml(colorName)}</div>
+    <h3 class="sc2-h">Ship</h3><div class="sc2-chips sc2-shipgrid">${designs}</div>
+    <h3 class="sc2-h">Color</h3><div class="sc2-chips">${colors}</div>
+    ${abilitiesOn ? `<h3 class="sc2-h">Ability</h3><div class="sc2-chips sc2-abilitygrid">${abilities}</div>` : ""}
   </div>`;
 }
 
@@ -201,14 +225,20 @@ export function renderSpaceChase2GameSummary(container: HTMLElement, room: Room<
   if (ships.length === 0) return;
   const order = state.result?.standings?.length ? [...state.result.standings] : ships.sort((a, b) => b.position - a.position).map((s) => s.id);
   const abandoned = state.endReason === EndReason.ABANDONED;
-  const rows = order
-    .map((id, i) => {
-      const s = ships.find((x) => x.id === id);
-      if (!s) return "";
-      return `<li class="sc2-shiprow"><svg viewBox="-34 -34 68 68" class="sc2-rowship" aria-hidden="true">${shipSvg(s.shipDesign, s.colorScheme)}</svg>
-        <span class="sc2-shipname"><b>${!abandoned && i === 0 ? `<img class="sc2-icon" src="${ART}/ui/ui_crown.png" alt="1." width="32" height="24"> ` : `${i + 1}. `}${escapeHtml(s.nickname)}</b></span>
-        <span class="sc2-pos">${escapeHtml(spaceLabel(s.position))}</span></li>`;
-    })
+  const placed = order.map((id) => ships.find((x) => x.id === id)).filter((s) => !!s);
+  // The top four stand on the painted podium; the list below has everyone.
+  const podium = abandoned
+    ? ""
+    : `<div class="sc2-podium" aria-hidden="true">${placed
+        .slice(0, 4)
+        .map((s, i) => `<div class="sc2-stand p${i + 1}">${i === 0 ? `<img src="${ART}/ui/ui_crown.png" alt="" width="128" height="96">` : ""}<svg viewBox="-36 -36 72 72">${shipSvg(s.shipDesign, s.colorScheme)}</svg></div>`)
+        .join("")}</div>`;
+  const rows = placed
+    .map(
+      (s, i) => `<li class="sc2-shiprow"><div class="sc2-tagbar"><svg viewBox="-34 -34 68 68" class="sc2-rowship" aria-hidden="true">${shipSvg(s.shipDesign, s.colorScheme)}</svg>
+        <b class="sc2-shipname">${i + 1}. ${escapeHtml(s.nickname)}</b>
+        <span class="sc2-pos">${escapeHtml(spaceLabel(s.position))}</span></div></li>`,
+    )
     .join("");
-  container.innerHTML = `<ul class="sc2-ships sc2-summary">${rows}</ul>`;
+  container.innerHTML = `<div class="sc2-summary">${podium}<ul class="sc2-ships">${rows}</ul></div>`;
 }

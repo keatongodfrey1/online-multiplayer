@@ -20,6 +20,8 @@ export interface SC2PacedEvent {
   to: number;
   /** MOVE: the move reason ("dice", "card", "tube", "black_hole", ...). */
   detail: string;
+  /** LOSE_TURNS: how many. */
+  amount?: number;
 }
 
 const FIXED_MS: Record<string, number> = {
@@ -73,8 +75,36 @@ export function sc2MoveMs(from: number, to: number, reason: string): number {
   }
 }
 
+/** Full-screen scenes, saved for the big moments so they stay exciting. */
+export type SC2Cutscene = "back_to_start" | "black_hole" | "boost_tube" | "emp_blast" | "ship_down" | "teleport";
+export const SC2_CUTSCENE_MS = 1700;
+/** A tube ride or black-hole fall this long gets a scene. */
+export const SC2_BIG_RIDE = 20;
+
+/** The scene that plays before an event's board animation, or null (always null on Turbo). */
+export function sc2CutsceneFor(e: SC2PacedEvent, speed: string): SC2Cutscene | null {
+  if (speed === "turbo") return null;
+  switch (e.type) {
+    case "BUMP":
+      return "back_to_start";
+    case "SWAP":
+      return "teleport";
+    case "ABILITY":
+      return e.detail === "emp_blast" ? "emp_blast" : null;
+    case "LOSE_TURNS":
+      return (e.amount ?? 0) >= 2 ? "ship_down" : null;
+    case "MOVE":
+      if (e.detail === "teleport" && e.to <= 0 && e.from > 0) return "back_to_start";
+      if (Math.abs(e.to - e.from) < SC2_BIG_RIDE) return null;
+      return e.detail === "tube" ? "boost_tube" : e.detail === "black_hole" ? "black_hole" : null;
+    default:
+      return null;
+  }
+}
+
 /** On-screen time for one event at the given game speed (ms). */
 export function sc2EventMs(e: SC2PacedEvent, speed: string): number {
-  const base = e.type === "MOVE" ? sc2MoveMs(e.from, e.to, e.detail) : (FIXED_MS[e.type] ?? 900);
+  const board = e.type === "MOVE" ? sc2MoveMs(e.from, e.to, e.detail) : (FIXED_MS[e.type] ?? 900);
+  const base = board + (sc2CutsceneFor(e, speed) ? SC2_CUTSCENE_MS : 0);
   return Math.round(base * (SC2_SPEED_FACTOR[speed as SC2Speed] ?? 1));
 }

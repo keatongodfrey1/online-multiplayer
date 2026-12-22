@@ -36,13 +36,14 @@ Don't rename the ZIPs; the names below tell Claude what's inside. Uploading an u
 - [x] `cards_frame.zip` (received, checked, in the game) (chat 7)
 - [x] `cards_art_1.zip` (received, checked, in the game) (chat 8)
 - [x] `cards_art_2.zip` (received, checked, in the game) (chat 9)
-- [ ] `abilities.zip` (chat 10)
-- [ ] `effects.zip` (chat 11)
-- [ ] `banners.zip` (chat 12)
-- [ ] `screens_revise.zip` (chat 13)
-- [ ] `screens_new_1.zip` (chat 14)
-- [ ] `screens_new_2.zip` (chat 15)
-- [ ] `how_to_play_and_branding.zip` (chat 16)
+- [x] `abilities.zip` (received, checked, in the game)
+- [x] `effects.zip` (received, checked, in the game)
+- [x] `banners.zip` (received, checked, in the game)
+- [x] `screens_revise.zip` (received, checked, in the game)
+- [x] `screens_new_1.zip` (received, checked, in the game)
+- [x] `screens_new_2.zip` (received, checked, in the game)
+- [x] `how_to_play_and_branding.zip` (received, checked, in the game)
+- [ ] `small_icons.zip` (save, bell on, bell off, timer)
 
 The full list of images inside each ZIP is in `design/ASSET_CHECKLIST.md` in the
 keatongodfrey1/Space-Chase repo, and the prompts are in `design/prompts/` there.
