@@ -2,8 +2,9 @@
 // engine <-> attack import cycle). Both decks reshuffle their own discard when
 // empty, using the game's deterministic RNG stream.
 
-import { shuffleInPlace } from "./rng.js";
-import type { Card, GameState, SplashCard } from "./types.js";
+import { WF_FACE_UP, WF_STACK_IDS } from "../constants.js";
+import { rand, shuffleInPlace } from "./rng.js";
+import type { Card, CardKind, GameState, SplashCard } from "./types.js";
 
 /** Route a played card to the right pile: main-deck cards (ids 1..mainIdMax) and
  *  resolved Events go to the main discard (they reshuffle back — D3); shop/big/
@@ -23,6 +24,25 @@ export function drawMainCard(s: GameState): Card | null {
     shuffleInPlace(s.mainDeck, s);
   }
   return s.mainDeck.pop() ?? null;
+}
+
+/** Take one card of a kind out of the main deck, or its discard; null if there is none. */
+export function takeOfKind(s: GameState, kind: CardKind): Card | null {
+  for (const pile of [s.mainDeck, s.mainDiscard]) {
+    const i = pile.findIndex((c) => c.kind === kind);
+    if (i >= 0) return pile.splice(i, 1)[0]!;
+  }
+  return null;
+}
+
+/** Take a face-down card from the bottom of a random stall (or the last face-up ones once
+ *  that is all that's left); null if the shop is empty. Only the receiver learns which. */
+export function takeMysteryGear(s: GameState): Card | null {
+  const stocked = WF_STACK_IDS.filter((st) => s.stacks[st].length > 0);
+  const hidden = stocked.filter((st) => s.stacks[st].length > WF_FACE_UP);
+  const from = hidden.length > 0 ? hidden : stocked;
+  if (from.length === 0) return null;
+  return s.stacks[from[Math.floor(rand(s) * from.length)]!].shift()!;
 }
 
 /** Flip the top Splash card (reshuffling its discard if empty). The flipped card

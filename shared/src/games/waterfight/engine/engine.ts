@@ -6,9 +6,9 @@
 // win, and the legal-move surface that policies (bots/fuzz) read.
 
 import { advanceLadder, bigStats, currentTarget, openAttack, openTarget } from "./attack.js";
-import { CARD_INFO, COIN_VALUES, EVENT_NAMES, WF_STACK_IDS } from "../constants.js";
+import { CARD_INFO, COIN_VALUES, EVENT_NAMES, FIGHTERS, WF_FACE_UP, WF_STACK_IDS } from "../constants.js";
 import { DRAW_PER_TURN, FLASH_FLOOD_BLOCK, FLASH_FLOOD_DAMAGE } from "./data.js";
-import { discardCard, drawMainCard, flipSplash } from "./deck.js";
+import { discardCard, drawMainCard, flipSplash, takeOfKind, takeMysteryGear } from "./deck.js";
 import { rand } from "./rng.js";
 import {
   ApplyResult,
@@ -22,6 +22,7 @@ import {
   GameState,
   Move,
   PendingAction,
+  PendingFlip,
   PlayerState,
   Resolution,
   Spread,
@@ -30,14 +31,6 @@ import {
 } from "./types.js";
 
 const STACK_IDS: readonly StackId[] = WF_STACK_IDS;
-
-/** PUBLIC display name for each blind shop stack (the stack is public; the bought card
- *  is not) — used in the generic "buys from the …" event text. */
-const STACK_NAMES: Record<StackId, string> = {
-  defense: "Defense Depot",
-  mischief: "Mischief Market",
-  attack: "Attack Arsenal",
-};
 
 /** Log-friendly player name for a seat index — falls back to "seat N" if a name
  *  was never set. The room populates real nicknames before any action is logged. */
@@ -77,33 +70,39 @@ function handHas(p: PlayerState, kind: CardKind): boolean {
   return p.hand.some((c) => c.kind === kind);
 }
 
-function handCount(p: PlayerState, kind: CardKind): number {
-  return p.hand.reduce((n, c) => n + (c.kind === kind ? 1 : 0), 0);
+/** What a card sells for (0 = the shop won't take it). */
+export function coinValue(kind: CardKind): number {
+  return (COIN_VALUES as Partial<Record<CardKind, number>>)[kind] ?? 0;
 }
 
-/** A minimal sell (preferring Treasure/balloons, preserving the Wild) reaching
- *  `cost` coins; null if unaffordable. Coin values from COIN_VALUES. */
-function minimalSell(p: PlayerState, cost: number): { balloons: number; treasures: number; wild: number } | null {
-  const b = handCount(p, "balloon");
-  const t = handCount(p, "treasure");
-  const w = handCount(p, "wild");
+/** Every face-up shop card, next one up first within each stall. PUBLIC. */
+export function faceUpCards(s: GameState): Card[] {
+  return STACK_IDS.flatMap((st) => s.stacks[st].slice(-WF_FACE_UP).reverse());
+}
+
+/** Take a face-up card off its stall (the next card down turns face up). */
+function takeFaceUp(s: GameState, id: number): Card {
+  for (const st of STACK_IDS) {
+    const i = s.stacks[st].findIndex((c) => c.id === id);
+    if (i >= 0 && i >= s.stacks[st].length - WF_FACE_UP) return s.stacks[st].splice(i, 1)[0]!;
+  }
+  throw new Error(`card ${id} is not face up in the shop`);
+}
+
+/** The cheapest sale (Treasure, then Balloons, then the Wild) reaching `cost` coins;
+ *  null if unaffordable. Used to offer SHOP moves; a player may sell any mix. */
+export function minimalSell(p: PlayerState, cost: number): number[] | null {
+  const ids: number[] = [];
   let coins = 0;
-  let sb = 0;
-  let st = 0;
-  let sw = 0;
-  while (coins < cost && st < t) {
-    st += 1;
-    coins += COIN_VALUES.treasure;
+  for (const kind of ["treasure", "balloon", "wild"] as const) {
+    for (const c of p.hand) {
+      if (coins >= cost) break;
+      if (c.kind !== kind) continue;
+      ids.push(c.id);
+      coins += COIN_VALUES[kind];
+    }
   }
-  while (coins < cost && sb < b) {
-    sb += 1;
-    coins += COIN_VALUES.balloon;
-  }
-  if (coins < cost && w > 0) {
-    sw = 1;
-    coins += COIN_VALUES.wild;
-  }
-  return coins >= cost ? { balloons: sb, treasures: st, wild: sw } : null;
+  return coins >= cost ? ids : null;
 }
 
 function actingSeat(s: GameState): number {
@@ -130,6 +129,14 @@ function drawCards(s: GameState, seat: number, n: number): void {
   }
 }
 
+/** Draw `n` cards and show the drawer (only them) what they got. */
+function drawAndTell(s: GameState, seat: number, n: number): void {
+  const p = s.players[seat]!;
+  const before = new Set(p.hand.map((c) => c.id));
+  drawCards(s, seat, n);
+  recordPrivate(s, seat, "drew", p.hand.filter((c) => !before.has(c.id)));
+}
+
 /** Push a PUBLIC moment onto the per-reduce event stream. The room appends it to the
  *  synced stream with a seq → a transient toast on every client. `text` MUST be generic
  *  (names ok, never a card identity) — the stream is public to all. */
@@ -148,7 +155,7 @@ function emit(
 /** Forward the SPECIFIC cards a one-directional effect removed from / added to `seat`'s
  *  hand to that owner ONLY (via the private reveal channel; never public/synced). Never
  *  used for 2-way swaps (cardSwap/switcheroo) — the diff there is ambiguous. */
-function recordPrivate(s: GameState, seat: number, kind: "lost" | "drew" | "bought", cards: Card[]): void {
+function recordPrivate(s: GameState, seat: number, kind: "lost" | "drew", cards: Card[]): void {
   if (cards.length === 0) return;
   s.reveals.push({ seat, kind, cards: cards.map((c) => ({ ...c })) });
 }
@@ -206,24 +213,15 @@ function healSeat(s: GameState, seat: number): void {
   if (t.lives > before) emit(s, "heal", seat, -1, 1, `${who(s, seat)} +1 ❤️`);
 }
 
-/** Move `n` Treasure cards from the main deck/discard into a seat's hand. */
-function gainTreasure(s: GameState, seat: number, n: number): void {
+/** Move `n` cards of a kind from the main deck/discard into a seat's hand. */
+function gain(s: GameState, seat: number, kind: CardKind, n: number): void {
   const p = s.players[seat]!;
   const gained: Card[] = [];
   for (let i = 0; i < n; i++) {
-    let idx = s.mainDeck.findIndex((c) => c.kind === "treasure");
-    if (idx >= 0) {
-      const c = s.mainDeck.splice(idx, 1)[0]!;
-      p.hand.push(c);
-      gained.push(c);
-      continue;
-    }
-    idx = s.mainDiscard.findIndex((c) => c.kind === "treasure");
-    if (idx >= 0) {
-      const c = s.mainDiscard.splice(idx, 1)[0]!;
-      p.hand.push(c);
-      gained.push(c);
-    }
+    const c = takeOfKind(s, kind);
+    if (!c) break;
+    p.hand.push(c);
+    gained.push(c);
   }
   recordPrivate(s, seat, "drew", gained); // specifics to the gainer only (count is public)
 }
@@ -249,7 +247,7 @@ function enterSuddenDeath(s: GameState, finalists: number[]): void {
   s.phase = "sudden-death";
   for (const seat of finalists) s.players[seat]!.lives = 1;
   s.log.push(`SUDDEN-DEATH: ${finalists.length} finalists clamped to 1 life`);
-  emit(s, "suddendeath", -1, -1, finalists.length, `⚡ SUDDEN-DEATH — single-target hits only!`);
+  emit(s, "suddendeath", -1, -1, finalists.length, `⚡ SUDDEN-DEATH! Single-target hits only.`);
 }
 
 /** End the game if <= 1 living remains. Returns true if it concluded. */
@@ -283,38 +281,59 @@ function lostAndFound(s: GameState, seat: number): void {
 /** Resolve one Event immediately on draw (D3). All effects are self-contained
  *  (no awaiting), so this is safe to run inside a draw. */
 function resolveEvent(s: GameState, drawer: number, event: EventKind): void {
-  s.log.push(`${who(s, drawer)} draws Event: ${event}`);
+  s.log.push(`${who(s, drawer)} draws ${EVENT_NAMES[event]}`);
   // Headline toast; damage/heal branches emit their own granular events (for the
   // record + PR2 anims) — the client collapses a reduce's batch to this headline.
   emit(s, "event", drawer, -1, 0, `🎲 ${who(s, drawer)} drew ${EVENT_NAMES[event]}`, event);
   switch (event) {
-    case "mudslide":
-    case "stormsurge":
-    case "heatwave":
-    case "downpour":
     case "tidalwave":
       applyTableDamage(s, 1, event);
       break;
-    case "lightning":
+    case "lightning": // anti-snowball: the life leader takes 1
+    case "stormsurge": // ...or the player hoarding cards
     case "targetedstorm": {
-      const leader = leaderByLives(s); // anti-snowball: the life leader takes 1
-      if (leader !== null) damageAndRecord(s, leader, 1, null, event); // Event kill: no thrower
+      const living = livingSeats(s);
+      const hit =
+        event === "lightning" ? most(s, living, (p) => p.lives)
+        : event === "stormsurge" ? most(s, living, (p) => p.hand.length)
+        : most(s, living.filter((t) => t !== drawer), () => 0);
+      if (hit !== null) damageAndRecord(s, hit, 1, null, event); // Event kill: no thrower
       break;
     }
+    case "mudslide":
+      passCards(s);
+      break;
+    case "heatwave":
+      for (const t of livingSeats(s)) discardKind(s, t, "balloon");
+      break;
+    case "downpour":
+      for (const t of livingSeats(s)) gain(s, t, "balloon", 1);
+      break;
     case "sunbreak":
-    case "rainbow":
       for (const t of livingSeats(s)) healSeat(s, t);
       break;
+    case "rainbow": {
+      const low = most(s, livingSeats(s), (p) => -p.lives);
+      if (low !== null) healSeat(s, low);
+      break;
+    }
     case "waterparkpass":
       healSeat(s, drawer);
       break;
     case "treasurechest":
-    case "supplycache":
-      gainTreasure(s, drawer, 2);
+      gain(s, drawer, "treasure", 2);
       emit(s, "draw", drawer, -1, 2, `💎 ${who(s, drawer)} gains 2 Treasure`);
       break;
+    case "supplycache": {
+      const gear = takeMysteryGear(s);
+      if (gear) {
+        s.players[drawer]!.hand.push(gear);
+        recordPrivate(s, drawer, "drew", [gear]);
+      }
+      break;
+    }
     case "supplydrop":
-      for (const t of livingSeats(s)) gainTreasure(s, t, 1);
+      for (const t of livingSeats(s)) gain(s, t, "treasure", 1);
       emit(s, "draw", -1, -1, 0, `💎 Everyone gains 1 Treasure`);
       break;
     case "leakybucket":
@@ -330,17 +349,24 @@ function resolveEvent(s: GameState, drawer: number, event: EventKind): void {
       emit(s, "support", drawer, -1, 0, `🔎 ${who(s, drawer)} takes a card from everyone (Lost & Found)`);
       break;
     case "calmwaters":
-    case "falsealarm":
+      drawAndTell(s, drawer, 2);
+      break;
+    case "falsealarm": // the face-up cards go to the bottom of their stalls
+      for (const st of STACK_IDS) s.stacks[st].unshift(...s.stacks[st].splice(-WF_FACE_UP));
+      break;
     case "gentlebreeze":
-      break; // duds — variance only
+      s.players[drawer]!.statuses.sureShot = true;
+      break;
   }
   concludeIfOver(s);
 }
 
-/** A Storm Cloud's draw (D5): `stormDraw` cards per turn (default 1); a drawn
- *  Event is discarded with no effect and still consumes the slot (E5). */
+/** A Storm Cloud's draw (D5): `stormDraw` cards per turn (default 1), up to the hand
+ *  limit, so it has a hand to come back with. A drawn Event is discarded with no effect
+ *  and still consumes the slot (E5). */
 function drawStormCloud(s: GameState, seat: number): void {
   for (let i = 0; i < s.options.stormDraw; i++) {
+    if (s.players[seat]!.hand.length >= s.options.handLimit) return;
     const card = drawMainCard(s);
     if (!card) return;
     if (card.kind === "event") {
@@ -355,6 +381,8 @@ function drawStormCloud(s: GameState, seat: number): void {
 export function startTurn(s: GameState, seat: number): void {
   s.turnSeat = seat;
   s.supportUsed = false;
+  s.shopped = false;
+  s.fighterMoved = false;
   s.stormThrowsUsed = 0;
   emit(s, "turn", seat, -1, 0, s.turnCount === 0 ? `▶️ ${who(s, seat)} goes first!` : `▶️ ${who(s, seat)}'s turn`);
   const p = s.players[seat]!;
@@ -384,6 +412,42 @@ function discardRandom(s: GameState, seat: number, n: number): void {
     discardCard(s, card);
   }
   recordPrivate(s, seat, "lost", lost); // specifics (which cards) to the victim only
+}
+
+/** Discard one card of a kind, if the seat has it. */
+function discardKind(s: GameState, seat: number, kind: CardKind): void {
+  const hand = s.players[seat]!.hand;
+  const idx = hand.findIndex((c) => c.kind === kind);
+  if (idx < 0) return;
+  const [card] = hand.splice(idx, 1);
+  discardCard(s, card!);
+  recordPrivate(s, seat, "lost", [card!]);
+}
+
+/** Mudslide: every living player passes 1 random card to the next living player, all at once. */
+function passCards(s: GameState): void {
+  const living = livingSeats(s);
+  const passed = living.map((seat) => {
+    const h = s.players[seat]!.hand;
+    return h.length > 0 ? h.splice(Math.floor(rand(s) * h.length), 1)[0]! : null;
+  });
+  passed.forEach((card, i) => {
+    if (!card) return;
+    const to = living[(i + 1) % living.length]!;
+    s.players[to]!.hand.push(card);
+    recordPrivate(s, living[i]!, "lost", [card]);
+    recordPrivate(s, to, "drew", [card]);
+  });
+}
+
+/** Move up to `n` random cards from one hand to another (Trickster). */
+function stealRandom(s: GameState, thief: number, victim: number, n: number): void {
+  const h = s.players[victim]!.hand;
+  const taken: Card[] = [];
+  for (let i = 0; i < n && h.length > 0; i++) taken.push(h.splice(Math.floor(rand(s) * h.length), 1)[0]!);
+  s.players[thief]!.hand.push(...taken);
+  recordPrivate(s, victim, "lost", taken);
+  recordPrivate(s, thief, "drew", taken);
 }
 
 /** Swap up to 2 random cards each way between two hands (Card Swap). */
@@ -421,12 +485,9 @@ function applySupport(s: GameState, seat: number, support: SupportKind, target?:
     case "firstaid":
       healSeat(s, seat); // E8: caps at starting lives + emits the +1 ❤️ heal event
       return;
-    case "backpack": {
-      const before = p.hand.length;
-      drawCards(s, seat, 2);
-      recordPrivate(s, seat, "drew", p.hand.slice(before)); // your own 2 new cards
+    case "backpack":
+      drawAndTell(s, seat, 2);
       return;
-    }
     case "hiddenstash": {
       const gained: Card[] = []; // search the discard, take up to 2 Treasure
       for (let i = s.mainDiscard.length - 1; i >= 0 && gained.length < 2; i--) {
@@ -505,13 +566,16 @@ function endActiveTurn(s: GameState): void {
   advanceTurn(s);
 }
 
+/** The seat scoring highest, ties broken at RANDOM so no seat is favored; null if none. */
+function most(s: GameState, seats: number[], score: (p: PlayerState) => number): number | null {
+  if (seats.length === 0) return null;
+  const top = Math.max(...seats.map((t) => score(s.players[t]!)));
+  const tied = seats.filter((t) => score(s.players[t]!) === top);
+  return tied.length === 1 ? tied[0]! : tied[Math.floor(rand(s) * tied.length)]!;
+}
+
 function leaderByLives(s: GameState): number | null {
-  let best: PlayerState | null = null;
-  for (const p of s.players) {
-    if (p.out) continue;
-    if (!best || p.lives > best.lives || (p.lives === best.lives && p.seat < best.seat)) best = p;
-  }
-  return best ? best.seat : null;
+  return most(s, livingSeats(s), (p) => p.lives);
 }
 
 function endGame(s: GameState, winner: number | null, reason: GameState["endReason"]): void {
@@ -533,7 +597,10 @@ function canActThisTurn(s: GameState, seat: number): boolean {
 /** End the active player's turn and pass to the next seat that may act. */
 function advanceTurn(s: GameState): void {
   if (s.over) return;
-  s.players[s.turnSeat]!.statuses.noShop = false; // the finishing player's Lemonade Spill lifts
+  const st = s.players[s.turnSeat]!.statuses;
+  st.noShop = false; // the finishing player's Lemonade Spill lifts
+  st.cannonball = false; // fighter moves last for one turn
+  st.quickHands = false;
   s.turnCount += 1;
   if (s.turnCount > s.options.turnCap) {
     endGame(s, leaderByLives(s), "cap");
@@ -566,7 +633,7 @@ function buildSpreadTargets(s: GameState, attacker: number, primary: number, spr
 }
 
 /** After the whole attack resolves: Golden's draw, then an extra throw window
- *  (Launcher / Rapid Fire — E4) or end the turn. Bookkeeping belongs to the TURN
+ *  (Quick Hands / Rapid Fire — E4) or end the turn. Bookkeeping belongs to the TURN
  *  player (who spent the Main Action), not the ladder attacker — a Water Trap may
  *  have swapped the ladder roles, but the turn and its extra throw still belong
  *  to the original mover. */
@@ -582,12 +649,13 @@ function afterAttack(s: GameState, kind: AttackKind): void {
   }
   s.awaiting = { seats: [], kind: "GAME_OVER" }; // clears the attack
   const p = s.players[owner]!;
-  if (!p.out && (handHas(p, "launcher") || handHas(p, "rapidfire")) && handHas(p, "balloon")) {
+  if (!p.out && (p.statuses.quickHands || (handHas(p, "rapidfire") && handHas(p, "balloon"))) && livingSeats(s).length > 1) {
     s.awaiting = { seats: [owner], kind: "EXTRA_THROW" }; // E4: optional extra basic throw
     return;
   }
-  // A Storm Cloud may splash again if its per-turn throw budget (D5 dial) remains.
-  if (p.stormCloud && s.stormThrowsUsed < s.options.stormThrows && handHas(p, "balloon") && livingSeats(s).length > 0) {
+  // A Storm Cloud may splash again if its per-turn throw budget (D5 dial) remains. Someone
+  // soaked by their own attack this turn has thrown nothing as a cloud: they start next turn.
+  if (p.stormCloud && s.stormThrowsUsed > 0 && s.stormThrowsUsed < s.options.stormThrows && livingSeats(s).length > 0) {
     s.awaiting = { seats: [owner], kind: "MOVE" };
     return;
   }
@@ -641,6 +709,21 @@ function nextTargetOrFinish(s: GameState): void {
   afterAttack(s, atk.kind);
 }
 
+/** A Storm Cloud's attack landed: count it, and bring the player back with 1 life once
+ *  they reach options.comebackHits (once per game). */
+function creditStorm(s: GameState, attacker: number): void {
+  const p = s.players[attacker]!;
+  if (!p.stormCloud || p.comebackUsed || s.options.comebackHits <= 0) return;
+  p.stormHits += 1;
+  if (p.stormHits < s.options.comebackHits) return;
+  p.comebackUsed = true;
+  p.stormCloud = false;
+  p.out = false;
+  p.lives = 1;
+  s.log.push(`${who(s, attacker)} is BACK with 1 life`);
+  emit(s, "comeback", attacker, -1, 0, `🌈 ${who(s, attacker)} is BACK in the fight!`);
+}
+
 /** Apply the current target's ladder result, then move on. */
 function resolveTarget(s: GameState, hit: boolean): void {
   const atk = s.awaiting.attack!;
@@ -649,7 +732,10 @@ function resolveTarget(s: GameState, hit: boolean): void {
   const suppressed = s.phase === "sudden-death" && atk.targets.length > 1;
   // attacker is atk.attackerSeat post-swap (a pre-flip Water Trap may make the
   // reactor the attacker, so attacker === victim self-soaks are legal).
-  if (hit && !suppressed) damageAndRecord(s, tSeat, atk.damage, atk.attackerSeat, atk.kind);
+  if (hit && !suppressed) {
+    damageAndRecord(s, tSeat, atk.damage, atk.attackerSeat, atk.kind);
+    creditStorm(s, atk.attackerSeat); // before the win check: a comeback can save the game
+  }
   else {
     s.log.push(`attack on ${who(s, tSeat)} ${hit ? "suppressed (Sudden-Death AoE)" : "missed"}`);
     // Surface a DEFENSIVE block. `resolveTarget` is only reached from the ladder, and every
@@ -658,7 +744,8 @@ function resolveTarget(s: GameState, hit: boolean): void {
     // the engine voids); a plain splash-flip whiff never reaches here (it routes via afterAttack).
     if (!suppressed && !hit) {
       const dk = atk.umbrellaBlock ? "umbrella" : ""; // name the umbrella; Miss/Wild block is generic
-      emit(s, "defend", tSeat, -1, 0, dk ? `☂️ ${who(s, tSeat)} blocks with an Umbrella!` : `🛡️ ${who(s, tSeat)} blocks the throw!`, dk);
+      if (atk.wallBlock) emit(s, "defend", tSeat, -1, 0, `🧱 ${who(s, tSeat)} raises a Water Wall!`, "guardian");
+      else emit(s, "defend", tSeat, -1, 0, dk ? `☂️ ${who(s, tSeat)} blocks with an Umbrella!` : `🛡️ ${who(s, tSeat)} blocks the throw!`, dk);
     }
   }
   nextTargetOrFinish(s);
@@ -691,27 +778,45 @@ function offerReaction(s: GameState, pending: PendingAction): void {
  *  the ladder. Reads the committed throw from `s.pendingFlip`. A spread is consumed
  *  only on a Hit (E3) and opens per-target reaction windows. */
 function resolveThrowFlip(s: GameState): void {
-  const { attacker, target, soaker, spread } = s.pendingFlip!;
-  s.pendingFlip = null;
+  const { attacker, target } = s.pendingFlip!;
   const verdict = flipSplash(s);
   s.lastSplash = { seq: (s.lastSplash?.seq ?? 0) + 1, attacker, target, verdict };
   s.log.push(`${who(s, attacker)} throws at ${who(s, target)}: splash ${verdict}`);
-  if (verdict === "miss") {
-    afterAttack(s, "basic"); // spread NOT consumed on a Miss
+  if (verdict === "hit") {
+    launchFlip(s);
     return;
   }
+  const p = s.players[attacker]!;
+  if (handHas(p, "hit") || handHas(p, "wild")) {
+    s.awaiting = { seats: [attacker], kind: "POWER_SAVE" }; // rescue it with a Power Throw?
+    return;
+  }
+  s.pendingFlip = null;
+  afterAttack(s, "basic"); // spread NOT consumed on a Miss
+}
+
+/** The committed throw connects: open the ladder against its target(s). */
+function launchFlip(s: GameState): void {
+  const { attacker, target, soaker, spread, damage } = s.pendingFlip!;
+  s.pendingFlip = null;
   if (spread) {
     spendKind(s, attacker, spread.modifier);
-    launchAttack(s, attacker, buildSpreadTargets(s, attacker, target, spread), "basic", 1, 1, soaker, true);
+    launchAttack(s, attacker, buildSpreadTargets(s, attacker, target, spread), "basic", 1, damage ?? 1, soaker, true);
   } else {
-    launchAttack(s, attacker, [target], "basic", 1, 1, soaker, false);
+    launchAttack(s, attacker, [target], "basic", 1, damage ?? 1, soaker, false);
   }
 }
 
-/** Commit a throw to the interactive Splash flip: the ATTACKER must now DRAW_SPLASH
+/** Send a committed throw on its way: straight to the ladder if it can't miss, else to
+ *  the interactive Splash flip: the ATTACKER must now DRAW_SPLASH
  *  to see hit/miss. (Replaces an immediate flip so the draw is a felt player action.) */
-function armSplashDraw(s: GameState, attacker: number, target: number, soaker: boolean, spread?: Spread): void {
-  s.pendingFlip = { attacker, target, soaker, ...(spread ? { spread } : {}) };
+function armSplashDraw(s: GameState, flip: PendingFlip, sure: boolean): void {
+  s.pendingFlip = flip;
+  if (sure) {
+    launchFlip(s);
+    return;
+  }
+  const { attacker } = flip;
   s.awaiting = { seats: [attacker], kind: "SPLASH_DRAW" };
 }
 
@@ -726,7 +831,7 @@ function resolvePending(s: GameState): void {
     return;
   }
   if (pa.kind === "THROW") {
-    armSplashDraw(s, pa.attacker, pa.target, !!pa.soaker);
+    armSplashDraw(s, { attacker: pa.attacker, target: pa.target, soaker: !!pa.soaker, damage: pa.damage ?? 1 }, !!pa.sure);
     return;
   }
   // PLAY_BIG auto-connects (E2), single target
@@ -736,12 +841,23 @@ function resolvePending(s: GameState): void {
 
 /** Commit a basic throw. Single-target: a pre-flip reaction window. Multi-target:
  *  no pre-flip window — each victim reacts to its own instance post-Hit (R3). */
-function startThrow(s: GameState, attacker: number, target: number, soaker: boolean, spread?: Spread): void {
-  spendKind(s, attacker, "balloon");
+function startThrow(
+  s: GameState,
+  attacker: number,
+  target: number,
+  { soaker = false, launcher = false, free = false, spread }: { soaker?: boolean; launcher?: boolean; free?: boolean; spread?: Spread },
+): void {
+  if (!free) spendKind(s, attacker, "balloon"); // Storm Clouds and Quick Hands throw for free
+  if (launcher) spendKind(s, attacker, "launcher");
+  const st = s.players[attacker]!.statuses;
+  const damage = st.cannonball ? 2 : 1;
+  const sure = launcher || st.cannonball || st.sureShot;
+  st.cannonball = false;
+  st.sureShot = false;
   if (soaker) spendKind(s, attacker, "soaker"); // R2: declared pre-flip (wasted on a Miss)
   emit(s, "attack", attacker, target, 0, `💧 ${who(s, attacker)} throws a balloon at ${who(s, target)}`, "balloon");
-  if (spread) armSplashDraw(s, attacker, target, soaker, spread);
-  else offerReaction(s, { kind: "THROW", attacker, target, soaker, redirectedSeats: [] });
+  if (spread) armSplashDraw(s, { attacker, target, soaker, damage, spread }, sure);
+  else offerReaction(s, { kind: "THROW", attacker, target, soaker, sure, damage, redirectedSeats: [] });
 }
 
 /** Commit a big attack. Single-target: pre-flip reaction window. Multi-target:
@@ -749,7 +865,7 @@ function startThrow(s: GameState, attacker: number, target: number, soaker: bool
 function startBig(s: GameState, attacker: number, target: number, big: BigKind, soaker: boolean, spread?: Spread): void {
   spendKind(s, attacker, big);
   if (soaker) spendKind(s, attacker, "soaker");
-  emit(s, "attack", attacker, target, 0, `${CARD_INFO[big].label} — ${who(s, attacker)} attacks ${who(s, target)}`, big);
+  emit(s, "attack", attacker, target, 0, `${CARD_INFO[big].label}! ${who(s, attacker)} attacks ${who(s, target)}`, big);
   const { blockNumber, damage } = bigStats(big);
   if (spread) {
     spendKind(s, attacker, spread.modifier);
@@ -768,7 +884,7 @@ export function legalMoves(s: GameState): Move[] {
   if (p.stormCloud) {
     // D5: a Storm Cloud may only pass or splash a random living player.
     const moves: Move[] = [{ kind: "END_TURN" }];
-    if (handHas(p, "balloon") && livingSeats(s).length > 0 && s.stormThrowsUsed < s.options.stormThrows) {
+    if (livingSeats(s).length > 0 && s.stormThrowsUsed < s.options.stormThrows) {
       moves.push({ kind: "STORM_THROW" });
     }
     return moves;
@@ -789,6 +905,7 @@ export function legalMoves(s: GameState): Move[] {
     for (const t of opponents) {
       moves.push({ kind: "THROW", target: t });
       if (handHas(p, "soaker")) moves.push({ kind: "THROW", target: t, soaker: true }); // R2 pre-flip gamble
+      if (handHas(p, "launcher")) moves.push({ kind: "THROW", target: t, launcher: true });
     }
     if (opponents.length >= 2) {
       // Spread variants (only meaningful with ≥2 opponents); primary leads the list.
@@ -804,9 +921,15 @@ export function legalMoves(s: GameState): Move[] {
     if (handHas(p, big)) for (const t of opponents) moves.push({ kind: "PLAY_BIG", big, target: t });
   }
   if (handHas(p, "flashflood") && opponents.length > 0) moves.push({ kind: "FLASH_FLOOD" });
-  const sell = minimalSell(p, s.options.shopCost);
-  if (sell && !p.statuses.noShop) {
-    for (const st of STACK_IDS) if (s.stacks[st].length > 0) moves.push({ kind: "SHOP", sell, buy: [st] });
+  const sellIds = minimalSell(p, s.options.shopCost);
+  if (sellIds && !s.shopped && !p.statuses.noShop) {
+    for (const c of faceUpCards(s)) moves.push({ kind: "SHOP", sellIds, buyIds: [c.id] });
+  }
+  if (p.fighter && p.fighterUses > 0 && !s.fighterMoved && FIGHTERS[p.fighter].when === "free") {
+    const { needs } = FIGHTERS[p.fighter];
+    if (needs === "opponent") for (const t of opponents) moves.push({ kind: "FIGHTER", target: t });
+    else if (needs === "shopcard") for (const c of faceUpCards(s)) moves.push({ kind: "FIGHTER", cardId: c.id });
+    else moves.push({ kind: "FIGHTER" });
   }
   return moves;
 }
@@ -816,7 +939,14 @@ export function legalResolutions(s: GameState): Resolution[] {
   const seat = actingSeat(s);
   if (seat < 0) return [];
   const p = s.players[seat]!;
+  if (s.awaiting.kind === "ROLL") return [{ kind: "ROLL" }];
   if (s.awaiting.kind === "SPLASH_DRAW") return [{ kind: "DRAW_SPLASH" }]; // only the draw is legal
+  if (s.awaiting.kind === "POWER_SAVE") {
+    const out: Resolution[] = [{ kind: "POWER_SAVE", use: "pass" }];
+    if (handHas(p, "hit")) out.push({ kind: "POWER_SAVE", use: "hit" });
+    if (handHas(p, "wild")) out.push({ kind: "POWER_SAVE", use: "wild_hit" });
+    return out;
+  }
   if (s.awaiting.kind === "REACT") {
     const out: Resolution[] = [{ kind: "REACT", action: "pass" }];
     if (handHas(p, "towel")) out.push({ kind: "REACT", action: "towel" });
@@ -844,6 +974,7 @@ export function legalResolutions(s: GameState): Resolution[] {
     if (!s.awaiting.attack?.soaker && handHas(p, "miss")) out.push({ kind: "DEFEND", defense: "miss" }); // R2: Soaker negates hand-Miss
     if (handHas(p, "umbrella")) out.push({ kind: "DEFEND", defense: "umbrella" });
     if (handHas(p, "wild")) out.push({ kind: "DEFEND", defense: "wild_miss" });
+    if (p.fighter === "guardian" && p.fighterUses > 0) out.push({ kind: "DEFEND", defense: "wall" });
     return out;
   }
   if (s.awaiting.kind === "ATTACKER_RESPOND") {
@@ -854,7 +985,7 @@ export function legalResolutions(s: GameState): Resolution[] {
   }
   if (s.awaiting.kind === "EXTRA_THROW") {
     const out: Resolution[] = [{ kind: "EXTRA", action: "pass" }];
-    if (handHas(p, "balloon")) {
+    if (p.statuses.quickHands || handHas(p, "balloon")) {
       for (const t of livingSeats(s)) if (t !== seat) out.push({ kind: "EXTRA", action: "throw", target: t });
     }
     return out;
@@ -864,7 +995,7 @@ export function legalResolutions(s: GameState): Resolution[] {
 
 // ---- validation -------------------------------------------------------------
 
-function validateMove(s: GameState, move: Move): void {
+export function validateMove(s: GameState, move: Move): void {
   if (s.over) throw new Error("game over");
   if (s.awaiting.kind !== "MOVE") throw new Error("not awaiting a move");
   const seat = s.turnSeat;
@@ -872,7 +1003,6 @@ function validateMove(s: GameState, move: Move): void {
   if (p.stormCloud) {
     if (move.kind === "END_TURN") return;
     if (move.kind !== "STORM_THROW") throw new Error("a Storm Cloud may only pass or splash");
-    if (!handHas(p, "balloon")) throw new Error("no Water Balloon to splash");
     if (livingSeats(s).length === 0) throw new Error("no living target for the splash");
     if (s.stormThrowsUsed >= s.options.stormThrows) throw new Error("no Storm Cloud throws left this turn");
     return;
@@ -897,16 +1027,31 @@ function validateMove(s: GameState, move: Move): void {
   }
   if (move.kind === "SHOP") {
     if (p.statuses.noShop) throw new Error("cannot Shop this turn (Lemonade Spill)");
-    const { balloons, treasures, wild } = move.sell;
-    if (balloons < 0 || treasures < 0 || wild < 0 || wild > 1) throw new Error("invalid sell");
-    if (handCount(p, "balloon") < balloons) throw new Error("not enough balloons to sell");
-    if (handCount(p, "treasure") < treasures) throw new Error("not enough Treasure to sell");
-    if (handCount(p, "wild") < wild) throw new Error("not enough Wild to sell");
-    const coins = balloons * COIN_VALUES.balloon + treasures * COIN_VALUES.treasure + wild * COIN_VALUES.wild;
-    if (coins < move.buy.length * s.options.shopCost) throw new Error("not enough coins");
-    const need: Record<StackId, number> = { defense: 0, mischief: 0, attack: 0 };
-    for (const st of move.buy) need[st] += 1;
-    for (const st of STACK_IDS) if (need[st] > s.stacks[st].length) throw new Error(`stack ${st} has too few cards`);
+    if (s.shopped) throw new Error("already visited the shop this turn");
+    if (move.buyIds.length === 0) throw new Error("nothing to buy");
+    if (new Set(move.buyIds).size !== move.buyIds.length || new Set(move.sellIds).size !== move.sellIds.length) throw new Error("duplicate card id");
+    let coins = 0;
+    for (const id of move.sellIds) {
+      const card = p.hand.find((c) => c.id === id);
+      const value = card ? coinValue(card.kind) : 0;
+      if (value === 0) throw new Error(`cannot sell card ${id}`);
+      coins += value;
+    }
+    if (coins < move.buyIds.length * s.options.shopCost) throw new Error("not enough coins");
+    const up = faceUpCards(s);
+    for (const id of move.buyIds) if (!up.some((c) => c.id === id)) throw new Error(`card ${id} is not face up in the shop`);
+    return;
+  }
+  if (move.kind === "FIGHTER") {
+    if (!p.fighter || FIGHTERS[p.fighter].when !== "free") throw new Error("no fighter move to use on your turn");
+    if (p.fighterUses <= 0) throw new Error("fighter move already used");
+    if (s.fighterMoved) throw new Error("one fighter move a turn");
+    const { needs } = FIGHTERS[p.fighter];
+    if (needs === "opponent") {
+      const t = move.target === undefined || move.target === seat ? undefined : s.players[move.target];
+      if (!t || t.out) throw new Error("target not a living player");
+    }
+    if (needs === "shopcard" && !faceUpCards(s).some((c) => c.id === move.cardId)) throw new Error("that card is not face up in the shop");
     return;
   }
   // THROW / PLAY_BIG (targeted)
@@ -915,6 +1060,7 @@ function validateMove(s: GameState, move: Move): void {
   if (!t || t.out) throw new Error("target not a living player");
   if (move.kind === "THROW") {
     if (!handHas(p, "balloon")) throw new Error("no Water Balloon in hand");
+    if (move.launcher && !handHas(p, "launcher")) throw new Error("no Launcher in hand");
   } else if (!handHas(p, move.big)) {
     throw new Error(`no ${move.big} in hand`);
   }
@@ -979,7 +1125,7 @@ function validateResolution(s: GameState, res: Resolution): void {
     if (res.target === undefined || res.target === seat) throw new Error("invalid extra-throw target");
     const t = s.players[res.target];
     if (!t || t.out) throw new Error("target not a living player");
-    if (!handHas(p, "balloon")) throw new Error("no Water Balloon for the extra throw");
+    if (!p.statuses.quickHands && !handHas(p, "balloon")) throw new Error("no Water Balloon for the extra throw");
     if (res.soaker && !handHas(p, "soaker")) throw new Error("no Soaker Cannon in hand");
     return;
   }
@@ -992,6 +1138,14 @@ function validateResolution(s: GameState, res: Resolution): void {
     return;
   }
   if (res.kind === "DRAW_SPLASH") throw new Error("not awaiting a splash draw");
+  if (s.awaiting.kind === "ROLL" || res.kind === "ROLL") {
+    if (s.awaiting.kind !== res.kind) throw new Error("wrong time for the opening roll");
+    return;
+  }
+  if (s.awaiting.kind === "POWER_SAVE" || res.kind === "POWER_SAVE") {
+    if (res.kind !== "POWER_SAVE" || !legalResolutions(s).some((r) => r.kind === "POWER_SAVE" && r.use === res.use)) throw new Error("illegal rescue");
+    return;
+  }
   const allowed = legalResolutions(s);
   const ok = allowed.some((r) =>
     r.kind === res.kind &&
@@ -1015,7 +1169,67 @@ export function isLegalMove(s: GameState, move: Move): boolean {
 
 // ---- applying input ---------------------------------------------------------
 
+/** Answer block and push prompts for whoever has nothing to play, so the table never waits
+ *  on a choice with one option. Ends when someone has a real decision or the turn moves on. */
+function skipEmptyPrompts(s: GameState): void {
+  while (s.options.autoPass && !s.over && (s.awaiting.kind === "DEFEND" || s.awaiting.kind === "ATTACKER_RESPOND")) {
+    const only = legalResolutions(s);
+    if (only.length > 1) return;
+    const outcome = advanceLadder(s, only[0]!);
+    if (outcome.resolved) resolveTarget(s, outcome.hit);
+  }
+}
+
 export function applyMove(state: GameState, move: Move): ApplyResult {
+  const r = reduceMove(state, move);
+  skipEmptyPrompts(r.state);
+  return { ...r, awaiting: r.state.awaiting };
+}
+
+export function applyResolution(state: GameState, res: Resolution): ApplyResult {
+  if (res.kind === "ROLL") return applyRoll(state, actingSeat(state));
+  const r = reduceResolution(state, res);
+  skipEmptyPrompts(r.state);
+  return { ...r, awaiting: r.state.awaiting };
+}
+
+/** One seat's opening roll (two dice). Everyone still to roll may go in any order; a tie
+ *  for highest rolls again. The winner takes the first turn, everyone else an extra card. */
+export function applyRoll(state: GameState, seat: number): ApplyResult {
+  if (state.over || state.awaiting.kind !== "ROLL" || !state.awaiting.seats.includes(seat)) throw new Error("not awaiting this roll");
+  const s = clone(state);
+  s.reveals = [];
+  s.events = [];
+  const total = 2 + Math.floor(rand(s) * 6) + Math.floor(rand(s) * 6);
+  s.rolls[seat]!.push(total);
+  s.log.push(`${who(s, seat)} rolls ${total}`);
+  emit(s, "roll", seat, -1, total, `🎲 ${who(s, seat)} rolls ${total}`);
+  s.awaiting = { seats: s.awaiting.seats.filter((t) => t !== seat), kind: "ROLL" };
+  if (s.awaiting.seats.length === 0) {
+    // Only seats still tied for the lead rolled in the latest round.
+    const round = Math.max(...s.rolls.map((r) => r.length));
+    const inRound = s.players.map((p) => p.seat).filter((t) => s.rolls[t]!.length === round);
+    const top = Math.max(...inRound.map((t) => s.rolls[t]![round - 1]!));
+    const tied = inRound.filter((t) => s.rolls[t]![round - 1] === top);
+    if (tied.length > 1) s.awaiting = { seats: tied, kind: "ROLL" };
+    else beginPlay(s, tied[0]!);
+  }
+  return { state: s, awaiting: s.awaiting, events: s.events };
+}
+
+/** Start the game with `first` to play: everyone else gets 1 more card to even it out. */
+export function beginPlay(s: GameState, first: number): void {
+  for (const p of s.players) {
+    if (p.seat === first) continue;
+    // Never an Event: those only happen when drawn on a turn.
+    let i = s.mainDeck.length - 1;
+    while (i >= 0 && s.mainDeck[i]!.kind === "event") i -= 1;
+    if (i >= 0) p.hand.push(s.mainDeck.splice(i, 1)[0]!);
+  }
+  startTurn(s, first);
+}
+
+function reduceMove(state: GameState, move: Move): ApplyResult {
   validateMove(state, move);
   const s = clone(state);
   trimLog(s);
@@ -1025,18 +1239,54 @@ export function applyMove(state: GameState, move: Move): ApplyResult {
   const events = s.events; // emit(...) helpers push onto s.events; returned as ApplyResult.events
 
   if (move.kind === "END_TURN") {
-    endActiveTurn(s);
+    const p = s.players[seat]!;
+    if (!p.out && s.options.passDraw > 0) {
+      emit(s, "draw", seat, -1, s.options.passDraw, `🎴 ${who(s, seat)} passes and draws a card`);
+      drawAndTell(s, seat, s.options.passDraw); // may resolve an Event
+    }
+    endActiveTurn(s); // no-op if that Event ended the game
+    return { state: s, awaiting: s.awaiting, events };
+  }
+
+  if (move.kind === "FIGHTER") {
+    const p = s.players[seat]!;
+    const f = FIGHTERS[p.fighter!];
+    p.fighterUses -= 1;
+    s.fighterMoved = true;
+    emit(s, "fighter", seat, move.target ?? -1, 0, `${f.emoji} ${who(s, seat)} uses ${f.move}!`, p.fighter!);
+    s.log.push(`${who(s, seat)} uses ${f.move}`);
+    switch (p.fighter) {
+      case "striker":
+        gain(s, seat, "balloon", 2);
+        p.statuses.cannonball = true;
+        break;
+      case "speedster":
+        p.statuses.quickHands = true;
+        drawAndTell(s, seat, 1); // may resolve an Event
+        break;
+      case "trickster":
+        stealRandom(s, seat, move.target!, 1);
+        break;
+      case "survivor":
+        healSeat(s, seat);
+        break;
+      case "tycoon":
+        p.hand.push(takeFaceUp(s, move.cardId!));
+        break;
+    }
+    if (p.out) endActiveTurn(s); // that Event soaked them; no-op if it ended the game
     return { state: s, awaiting: s.awaiting, events };
   }
 
   if (move.kind === "STORM_THROW") {
     // D5: the engine picks the target at random (no ganging up). The Storm Cloud
-    // is the ladder attacker and may play Hit from its kept hand.
+    // is the ladder attacker and may play Hit from its kept hand. The throw is free, so a
+    // soaked player always has something to do.
     const targets = livingSeats(s);
     const target = targets[Math.floor(rand(s) * targets.length)]!;
     s.stormThrowsUsed += 1;
     s.log.push(`Storm Cloud ${who(s, seat)} splashes random target ${who(s, target)}`);
-    startThrow(s, seat, target, false);
+    startThrow(s, seat, target, { free: true });
     return { state: s, awaiting: s.awaiting, events };
   }
 
@@ -1076,45 +1326,27 @@ export function applyMove(state: GameState, move: Move): ApplyResult {
 
   if (move.kind === "SHOP") {
     const hand = s.players[seat]!.hand;
-    const sellKind = (kind: CardKind, n: number): void => {
-      for (let i = 0; i < n; i++) {
-        const idx = hand.findIndex((c) => c.kind === kind);
-        const [c] = hand.splice(idx, 1);
-        discardCard(s, c!);
-      }
-    };
-    sellKind("balloon", move.sell.balloons);
-    sellKind("treasure", move.sell.treasures);
-    sellKind("wild", move.sell.wild);
-    const bought: Card[] = [];
-    for (const st of move.buy) {
-      const card = s.stacks[st].pop();
-      if (card) {
-        hand.push(card);
-        bought.push(card);
-      }
-    }
-    s.log.push(`${who(s, seat)} shops -> buys [${move.buy.join(", ")}]`);
-    if (bought.length > 0) {
-      // PUBLIC: name the COUNT + which blind stack(s) — never the specific card (secret).
-      const stacks = [...new Set(move.buy)].map((st) => STACK_NAMES[st]).join(" + ");
-      emit(s, "shop", seat, -1, bought.length, `🛍️ ${who(s, seat)} buys ${bought.length} card${bought.length > 1 ? "s" : ""} from the ${stacks}`);
-      recordPrivate(s, seat, "bought", bought); // PRIVATE: the specific cards, to the buyer only
-    }
-    endActiveTurn(s);
+    for (const id of move.sellIds) discardCard(s, hand.splice(hand.findIndex((c) => c.id === id), 1)[0]!);
+    const bought = move.buyIds.map((id) => takeFaceUp(s, id));
+    hand.push(...bought);
+    s.shopped = true; // one visit per turn; the turn goes on
+    // PUBLIC: the cards were face up, so everyone saw which ones went.
+    const names = bought.map((c) => CARD_INFO[c.kind].label).join(", ");
+    s.log.push(`${who(s, seat)} buys ${names}`);
+    emit(s, "shop", seat, -1, bought.length, `🛍️ ${who(s, seat)} buys ${names}`, bought.length === 1 ? bought[0]!.kind : "");
     return { state: s, awaiting: s.awaiting, events };
   }
 
   // THROW / PLAY_BIG: spend the card(s) + modifiers, then run the attack machine.
   if (move.kind === "THROW") {
-    startThrow(s, seat, move.target, !!move.soaker, move.spread);
+    startThrow(s, seat, move.target, move);
   } else {
     startBig(s, seat, move.target, move.big, !!move.soaker, move.spread);
   }
   return { state: s, awaiting: s.awaiting, events };
 }
 
-export function applyResolution(state: GameState, res: Resolution): ApplyResult {
+function reduceResolution(state: GameState, res: Resolution): ApplyResult {
   validateResolution(state, res);
   const s = clone(state);
   trimLog(s);
@@ -1124,6 +1356,18 @@ export function applyResolution(state: GameState, res: Resolution): ApplyResult 
   const events = s.events; // emit(...) helpers push onto s.events; returned as ApplyResult.events
   if (res.kind === "DRAW_SPLASH") {
     resolveThrowFlip(s); // flip the committed throw in s.pendingFlip; resolves Miss/Hit
+    return { state: s, awaiting: s.awaiting, events };
+  }
+  if (res.kind === "POWER_SAVE") {
+    if (res.use === "pass") {
+      s.pendingFlip = null;
+      afterAttack(s, "basic");
+    } else {
+      spendKind(s, seat, res.use === "hit" ? "hit" : "wild");
+      s.log.push(`${who(s, seat)} powers it through`);
+      emit(s, "power", seat, s.pendingFlip!.target, 0, `💥 ${who(s, seat)} powers it through!`, "hit");
+      launchFlip(s);
+    }
     return { state: s, awaiting: s.awaiting, events };
   }
   if (res.kind === "DISCARD") {
@@ -1208,9 +1452,12 @@ export function applyResolution(state: GameState, res: Resolution): ApplyResult 
       endActiveTurn(s); // E4: declined the extra throw
       return { state: s, awaiting: s.awaiting, events };
     }
-    // Spend a Rapid Fire (preferred) or Launcher, then throw again.
-    spendKind(s, seat, handHas(s.players[seat]!, "rapidfire") ? "rapidfire" : "launcher");
-    startThrow(s, seat, res.target!, !!res.soaker);
+    // Quick Hands goes first: its balloon is free. Otherwise spend a Rapid Fire.
+    const { statuses } = s.players[seat]!;
+    const free = statuses.quickHands;
+    if (free) statuses.quickHands = false;
+    else spendKind(s, seat, "rapidfire");
+    startThrow(s, seat, res.target!, { soaker: res.soaker, free });
     return { state: s, awaiting: s.awaiting, events };
   }
   const outcome = advanceLadder(s, res);

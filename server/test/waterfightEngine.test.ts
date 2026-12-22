@@ -2,10 +2,12 @@
 // Mirrors splendorEngine.test.ts: rules unit tests + a fuzz suite that asserts
 // every structural invariant after every reduce.
 import assert from "node:assert/strict";
-import { WaterFightEngine as WF, CARD_INFO, EVENT_DESCRIPTIONS, EVENT_NAMES } from "@backbone/shared";
+import { WaterFightEngine as WF, CARD_INFO, EVENT_DESCRIPTIONS, EVENT_NAMES, FIGHTER_IDS, FIGHTERS, WF_MODES } from "@backbone/shared";
 
 const {
   createGame,
+  applyRoll,
+  faceUpCards,
   applyMove: applyMoveRaw,
   applyResolution: applyResolutionRaw,
   legalMoves,
@@ -15,7 +17,7 @@ const {
   drawMainCard,
   flipSplash,
   RandomPolicy,
-  GreedyPolicy,
+  SmartPolicy,
   MAIN_DECK_SIZE,
   validateWaterFightData,
 } = WF;
@@ -44,11 +46,13 @@ function applyResolution(g: GameState, res: WF.Resolution): WF.ApplyResult {
 
 // --- helpers (combat unit tests inject hands + force the splash; they do not
 //     assert full card conservation, like Splendor's injected-card tests) ---
-/** A pristine game with Events OFF — keeps the injected-hand unit tests
- *  deterministic (a seeded Event resolving on the opening draw would perturb
- *  lives/hands). The fuzz + the dedicated Events block opt back into Events. */
+/** A bare table for unit tests of one mechanic at a time: Events off (one resolving on the
+ *  opening draw would perturb lives/hands), no dealt hand, no free gear, no card for passing,
+ *  and every prompt asked even when passing is the only answer. The "new rules" block and the
+ *  fuzz play with the real defaults. */
+const BARE: Partial<WF.GameOptions> = { eventDensity: 0, startingLives: 3, startingHand: 0, startingGear: 0, passDraw: 0, autoPass: false };
 function game(pc: number, seed: number, opts?: Partial<WF.GameOptions>): GameState {
-  return createGame(pc, seed, { eventDensity: 0, ...(opts ?? {}) });
+  return createGame(pc, seed, { ...BARE, ...(opts ?? {}) });
 }
 function setHand(g: GameState, seat: number, kinds: CardKind[]): void {
   // Return any displaced REAL cards (e.g. the opening cushion) to the deck so
@@ -62,6 +66,10 @@ function setHand(g: GameState, seat: number, kinds: CardKind[]): void {
 function forceSplash(g: GameState, verdict: SplashCard): void {
   if (g.splashPile.length === 0) g.splashPile.push(verdict);
   else g.splashPile[g.splashPile.length - 1] = verdict;
+}
+/** Ids of `n` cards of a kind in a seat's hand. */
+function idsOf(g: GameState, seat: number, kind: CardKind, n: number): number[] {
+  return g.players[seat]!.hand.filter((c) => c.kind === kind).slice(0, n).map((c) => c.id);
 }
 /** Put an Event card on top of the main deck (drawn next). The next seat's
  *  opening draw resolves it. */
@@ -228,18 +236,14 @@ describe("water fight engine: event stream + two-tier secrecy", () => {
     assert.ok(Array.isArray(r2.state.events) && r2.state.events.every((e) => typeof e.kind === "string"), "fresh events only");
   });
 
-  it("Shop: the PUBLIC buy event never names the bought card; the buyer learns it privately", () => {
+  it("Shop: buying from the face-up cards is public, so the event names the card", () => {
     const g = game(2, 5, { shopCost: 4 });
     moveFromDeck(g, 0, "treasure", 2); // 2 Treasure = 4 coins
-    g.stacks.defense.push({ id: 30001, kind: "umbrella" }); // SHOP pops the end → buys this
-    const r = applyMove(g, { kind: "SHOP", sell: { balloons: 0, treasures: 2, wild: 0 }, buy: ["defense"] });
+    g.stacks.defense.push({ id: 30001, kind: "umbrella" }); // the top card is face up
+    const r = applyMove(g, { kind: "SHOP", sellIds: idsOf(g, 0, "treasure", 2), buyIds: [30001] });
     const pub = r.state.events.find((e) => e.kind === "shop");
-    assert.ok(pub, "a public shop event fired (the COUNT + stack is public)");
-    assert.ok(!mentions(pub!.text, "umbrella"), "the public shop event never names the bought card");
-    assert.strictEqual(pub!.detailKind, "", "shop carries no detailKind (the card is secret)");
-    const bought = r.state.reveals.find((rv) => rv.kind === "bought" && rv.seat === 0);
-    assert.ok(bought, "the buyer gets a private 'bought' reveal");
-    assert.ok(bought!.cards.some((c) => c.kind === "umbrella"), "the specific bought card is named privately to the buyer");
+    assert.ok(mentions(pub!.text, "umbrella"), "everyone saw which card went");
+    assert.strictEqual(pub!.detailKind, "umbrella");
   });
 
   it("a defensive Umbrella block emits a 'defend' event (detailKind=umbrella)", () => {
@@ -300,19 +304,6 @@ describe("water fight engine: event stream + two-tier secrecy", () => {
     assert.ok(!kinds.includes("damage"), "and deals no damage (E9)");
   });
 
-  it("the greedy bot never shops — so there is no bot→shop event path to test", () => {
-    // The `shop` event's funnel coverage rests on afterApply (shared by human + bot applies),
-    // and the human-shop wire test proves it. A bot can never trigger it: GreedyPolicy.move()
-    // only ever THROWs or ENDs the turn. This pins that, so "cover bot-shop" isn't a real gap.
-    const g = game(2, 5, { shopCost: 1 });
-    moveFromDeck(g, 0, "treasure", 6); // 12 coins → SHOP is affordable and a legal move
-    assert.ok(legalMoves(g).some((m) => m.kind === "SHOP"), "SHOP is a legal option in this state");
-    const policy = new GreedyPolicy(1);
-    for (let i = 0; i < 25; i++) {
-      assert.notEqual(policy.move(g).kind, "SHOP", "GreedyPolicy only THROWs or ENDs — never SHOP");
-    }
-  });
-
   it("events carry the specific PUBLIC detailKind (support/attack/event)", () => {
     const gs = game(2, 5);
     setHand(gs, 0, ["sabotage"]);
@@ -327,9 +318,9 @@ describe("water fight engine: event stream + two-tier secrecy", () => {
     assert.strictEqual(ra.state.events.find((e) => e.kind === "attack")?.detailKind, "balloon");
 
     const ge = game(2, 5);
-    injectTopEvent(ge, "mudslide");
+    injectTopEvent(ge, "tidalwave");
     const re = applyMove(ge, { kind: "END_TURN" }); // next seat draws + resolves the event
-    assert.strictEqual(re.state.events.find((e) => e.kind === "event")?.detailKind, "mudslide");
+    assert.strictEqual(re.state.events.find((e) => e.kind === "event")?.detailKind, "tidalwave");
 
     // react names the defense card played (public)
     const gr = game(2, 5);
@@ -631,28 +622,52 @@ describe("water fight engine: shop (D4)", () => {
     assertInvariants(g);
   });
 
-  it("sell Treasure for coins and buy a card into hand; SHOP ends the turn", () => {
+  it("sells the chosen cards for coins and takes the chosen face-up card, without ending the turn", () => {
     const g = game(2, 5, { shopCost: 4 });
     moveFromDeck(g, 0, "treasure", 2); // 2 Treasure = 4 coins
     const handBefore = g.players[0]!.hand.length;
-    const r = applyMove(g, { kind: "SHOP", sell: { balloons: 0, treasures: 2, wild: 0 }, buy: ["defense"] });
+    const want = faceUpCards(g)[1]!; // the second card of the first stall
+    const next = g.stacks.defense.at(-3)!;
+    const r = applyMove(g, { kind: "SHOP", sellIds: idsOf(g, 0, "treasure", 2), buyIds: [want.id] });
     assert.equal(r.state.players[0]!.hand.length, handBefore - 2 + 1, "sold 2, bought 1");
-    assert.equal(r.state.stacks.defense.length, 15, "stack lost a card");
-    assert.equal(r.state.turnSeat, 1, "SHOP is a Main Action — turn ends");
+    assert.ok(r.state.players[0]!.hand.some((c) => c.id === want.id), "got exactly the card picked");
+    assert.equal(r.state.stacks.defense.length, 15, "stall lost a card");
+    assert.ok(faceUpCards(r.state).some((c) => c.id === next.id), "the next card turned face up");
+    assert.equal(r.state.turnSeat, 0, "still the shopper's turn");
+    assert.equal(r.state.awaiting.kind, "MOVE");
+    assertInvariants(r.state);
+    // One visit per turn.
+    assert.ok(!legalMoves(r.state).some((m) => m.kind === "SHOP"));
+    moveFromDeck(r.state, 0, "treasure", 2);
+    assert.throws(
+      () => applyMove(r.state, { kind: "SHOP", sellIds: idsOf(r.state, 0, "treasure", 2), buyIds: [faceUpCards(r.state)[0]!.id] }),
+      /already visited/,
+    );
+  });
+
+  it("can buy several cards in one visit", () => {
+    const g = game(2, 5, { shopCost: 4 });
+    moveFromDeck(g, 0, "treasure", 4);
+    const [a, , b] = faceUpCards(g);
+    const r = applyMove(g, { kind: "SHOP", sellIds: idsOf(g, 0, "treasure", 4), buyIds: [a!.id, b!.id] });
+    assert.ok([a, b].every((c) => r.state.players[0]!.hand.some((h) => h.id === c!.id)));
     assertInvariants(r.state);
   });
 
-  it("rejects buying without enough coins", () => {
+  it("rejects bad sales: too few coins, cards the shop won't take, face-down cards, duplicates", () => {
     const g = game(2, 5, { shopCost: 4 });
-    assert.throws(
-      () => applyMove(g, { kind: "SHOP", sell: { balloons: 0, treasures: 0, wild: 0 }, buy: ["defense"] }),
-      /not enough coins/,
-    );
+    const up = faceUpCards(g)[0]!.id;
+    const shop = (sellIds: number[], buyIds: number[]) => () => applyMove(g, { kind: "SHOP", sellIds, buyIds });
+    assert.throws(shop([], [up]), /not enough coins/);
     moveFromDeck(g, 0, "treasure", 1); // 2 coins, still short of 4
-    assert.throws(
-      () => applyMove(g, { kind: "SHOP", sell: { balloons: 0, treasures: 1, wild: 0 }, buy: ["attack"] }),
-      /not enough coins/,
-    );
+    assert.throws(shop(idsOf(g, 0, "treasure", 1), [up]), /not enough coins/);
+    moveFromDeck(g, 0, "treasure", 1);
+    moveFromDeck(g, 0, "miss", 1);
+    const two = idsOf(g, 0, "treasure", 2);
+    assert.throws(shop([...two, ...idsOf(g, 0, "miss", 1)], [up]), /cannot sell/);
+    assert.throws(shop([two[0]!, two[0]!], [up]), /duplicate/);
+    assert.throws(shop(two, [g.stacks.defense[0]!.id]), /not face up/);
+    assert.throws(shop(two, []), /nothing to buy/);
   });
 });
 
@@ -706,7 +721,7 @@ describe("water fight engine: support/mischief effects (B.4)", () => {
     r = applyMove(r.state, { kind: "END_TURN" }); // -> seat 1's turn, noShop active
     moveFromDeck(r.state, 1, "treasure", 2);
     assert.throws(
-      () => applyMove(r.state, { kind: "SHOP", sell: { balloons: 0, treasures: 2, wild: 0 }, buy: ["defense"] }),
+      () => applyMove(r.state, { kind: "SHOP", sellIds: idsOf(r.state, 1, "treasure", 2), buyIds: [faceUpCards(r.state)[0]!.id] }),
       /Lemonade Spill/,
     );
   });
@@ -776,15 +791,30 @@ describe("water fight engine: modifiers (B.5)", () => {
     assert.equal(r.state.players[2]!.lives, 2);
   });
 
-  it("Launcher grants an extra basic throw after the attack resolves (E4)", () => {
+  it("Launcher makes a throw that can't miss: no splash draw, but it can still be blocked", () => {
     const g = game(2, 5);
-    setHand(g, 0, ["balloon", "balloon", "launcher"]);
+    setHand(g, 0, ["balloon", "launcher"]);
+    setHand(g, 1, ["miss"]);
+    const pile = g.splashPile.length;
+    const r = applyMoveRaw(g, { kind: "THROW", target: 1, launcher: true });
+    assert.equal(r.awaiting.kind, "DEFEND", "straight to the defender");
+    assert.equal(r.state.splashPile.length, pile, "no splash card drawn");
+    assert.equal(r.state.players[0]!.hand.length, 0, "Balloon and Launcher both spent");
+    const blocked = applyResolution(r.state, { kind: "DEFEND", defense: "miss" });
+    assert.equal(blocked.awaiting.kind, "ATTACKER_RESPOND");
+    setHand(g, 0, ["balloon"]);
+    assert.throws(() => applyMoveRaw(g, { kind: "THROW", target: 1, launcher: true }), /no Launcher/);
+  });
+
+  it("Rapid Fire grants an extra basic throw after the attack resolves (E4)", () => {
+    const g = game(2, 5);
+    setHand(g, 0, ["balloon", "balloon", "rapidfire"]);
     setHand(g, 1, []);
     g.splashPile = ["hit", "hit", "hit", "hit"];
     let r = applyMove(g, { kind: "THROW", target: 1 });
     r = applyResolution(r.state, { kind: "DEFEND", defense: "pass" });
     assert.equal(r.state.players[1]!.lives, 2);
-    assert.equal(r.awaiting.kind, "EXTRA_THROW", "Launcher offers an extra throw");
+    assert.equal(r.awaiting.kind, "EXTRA_THROW");
     assert.equal(r.awaiting.seats[0], 0);
     r = applyResolution(r.state, { kind: "EXTRA", action: "throw", target: 1 });
     assert.equal(r.awaiting.kind, "DEFEND", "the extra throw opened its own ladder");
@@ -935,7 +965,7 @@ describe("water fight engine: events (B.7)", () => {
   it("an Event resolves on draw, counts as a draw, and goes to the main discard (D3/E5)", () => {
     const g = game(2, 5);
     setHand(g, 1, []); // clear the opening cushion so we count just the two draws
-    injectTopEvent(g, "calmwaters"); // a dud — isolates the draw mechanics
+    injectTopEvent(g, "falsealarm"); // touches no hand — isolates the draw mechanics
     const r = applyMove(g, { kind: "END_TURN" }); // seat 1's opening draw resolves it
     assert.equal(r.state.turnSeat, 1);
     assert.equal(r.state.players[1]!.hand.length, 1, "the Event consumed one of the two draws (no replacement)");
@@ -944,7 +974,7 @@ describe("water fight engine: events (B.7)", () => {
 
   it("a table-wide storm damages every living player by 1", () => {
     const g = game(2, 5); // both at 3 lives
-    injectTopEvent(g, "mudslide");
+    injectTopEvent(g, "tidalwave");
     const r = applyMove(g, { kind: "END_TURN" });
     assert.equal(r.state.players[0]!.lives, 2);
     assert.equal(r.state.players[1]!.lives, 2);
@@ -954,7 +984,7 @@ describe("water fight engine: events (B.7)", () => {
     const g = game(2, 9);
     g.players[0]!.lives = 1;
     g.players[1]!.lives = 1;
-    injectTopEvent(g, "heatwave");
+    injectTopEvent(g, "tidalwave");
     const r = applyMove(g, { kind: "END_TURN" });
     assert.equal(r.state.players[0]!.lives, 1, "clamped, not soaked");
     assert.equal(r.state.players[1]!.lives, 1);
@@ -1045,7 +1075,7 @@ describe("water fight engine: Storm Cloud + Sudden-Death (B.8)", () => {
     makeStormCloud(g, 2);
     g.turnSeat = 1;
     g.awaiting = { seats: [1], kind: "MOVE" };
-    injectTopEvent(g, "mudslide");
+    injectTopEvent(g, "tidalwave");
     const before = [g.players[0]!.lives, g.players[1]!.lives];
     const r = applyMove(g, { kind: "END_TURN" }); // seat 1 ends -> seat 2 (Storm Cloud) draws the Event
     assert.equal(r.state.turnSeat, 2);
@@ -1073,7 +1103,7 @@ describe("water fight engine: Storm Cloud + Sudden-Death (B.8)", () => {
     const g = game(2, 9);
     g.players[0]!.lives = 1;
     g.players[1]!.lives = 1;
-    injectTopEvent(g, "mudslide");
+    injectTopEvent(g, "tidalwave");
     let r = applyMove(g, { kind: "END_TURN" }); // seat 1 draws it -> would soak both
     assert.equal(r.state.phase, "sudden-death");
     assert.equal(r.state.players[0]!.lives, 1, "finalists clamped to 1, not soaked");
@@ -1094,11 +1124,11 @@ describe("water fight engine: Storm Cloud + Sudden-Death (B.8)", () => {
     const g = game(2, 9);
     g.players[0]!.lives = 1;
     g.players[1]!.lives = 1;
-    injectTopEvent(g, "mudslide");
+    injectTopEvent(g, "tidalwave");
     let r = applyMove(g, { kind: "END_TURN" });
     assert.equal(r.state.phase, "sudden-death");
-    injectTopEvent(r.state, "heatwave");
-    const r2 = applyMove(r.state, { kind: "END_TURN" }); // seat 0 draws heatwave
+    injectTopEvent(r.state, "tidalwave");
+    const r2 = applyMove(r.state, { kind: "END_TURN" }); // seat 0 draws it
     assert.equal(r2.state.players[0]!.lives, 1, "table damage is suppressed");
     assert.equal(r2.state.players[1]!.lives, 1);
   });
@@ -1143,7 +1173,7 @@ describe("water fight engine: regression gaps (review)", () => {
     const g = game(3, 5);
     g.players[0]!.lives = 1;
     g.players[0]!.hand.push({ id: 10002, kind: "backpack" });
-    injectTopEvent(g, "mudslide"); // table -1; seat 0 is at 1 life
+    injectTopEvent(g, "tidalwave"); // table -1; seat 0 is at 1 life
     const r = applyMove(g, { kind: "PLAY_SUPPORT", support: "backpack" });
     assert.equal(r.state.players[0]!.out, true, "the drawer soaked mid-turn");
     assert.notEqual(r.state.turnSeat, 0, "the turn advanced");
@@ -1161,7 +1191,7 @@ describe("water fight engine: regression gaps (review)", () => {
 });
 
 describe("water fight engine: effects + edges (review)", () => {
-  it("Storm Cloud splash distributes across living targets, and needs a balloon", () => {
+  it("Storm Cloud splash distributes across living targets, and needs no balloon", () => {
     const seen = new Set<number>();
     for (let seed = 0; seed < 40; seed++) {
       const g = game(3, seed);
@@ -1181,12 +1211,11 @@ describe("water fight engine: effects + edges (review)", () => {
     g2.players[1]!.lives = 0;
     g2.players[1]!.out = true;
     g2.players[1]!.stormCloud = true;
-    setHand(g2, 1, ["miss"]); // no balloon
+    setHand(g2, 1, []);
     g2.turnSeat = 1;
     g2.awaiting = { seats: [1], kind: "MOVE" };
     const moves = legalMoves(g2);
-    assert.ok(!moves.some((m) => m.kind === "STORM_THROW"), "no balloon -> no splash offered");
-    assert.ok(moves.some((m) => m.kind === "END_TURN"));
+    assert.ok(moves.some((m) => m.kind === "STORM_THROW"), "a Storm Cloud always has something to do");
   });
 
   it("Lost and Found takes one card from each living opponent (E7)", () => {
@@ -1261,15 +1290,15 @@ describe("water fight engine: Flash Flood (G5)", () => {
     assert.equal(r.state.players[2]!.lives, 3, "seat 2 blocked it with a Miss");
   });
 
-  it("a Launcher grants an extra throw after a Flash Flood (E4)", () => {
+  it("Rapid Fire grants an extra throw after a Flash Flood (E4)", () => {
     const g = game(3, 5);
-    setHand(g, 0, ["flashflood", "launcher", "balloon"]);
+    setHand(g, 0, ["flashflood", "rapidfire", "balloon"]);
     setHand(g, 1, []);
     setHand(g, 2, []);
     let r = applyMove(g, { kind: "FLASH_FLOOD" });
     r = applyResolution(r.state, { kind: "DEFEND", defense: "pass" });
     r = applyResolution(r.state, { kind: "DEFEND", defense: "pass" });
-    assert.equal(r.awaiting.kind, "EXTRA_THROW", "Flash Flood is an attack, so Launcher applies");
+    assert.equal(r.awaiting.kind, "EXTRA_THROW", "Flash Flood is an attack, so Rapid Fire applies");
     assert.equal(r.awaiting.seats[0], 0);
   });
 
@@ -1577,7 +1606,7 @@ describe("water fight engine: new dials (G2)", () => {
   });
 
   it("a Storm Cloud's SECOND throw can end the game mid-multi-throw", () => {
-    const g = game(4, 11, { stormThrows: 2 });
+    const g = game(4, 11, { stormThrows: 2, comebackHits: 0 });
     g.players[3]!.lives = 0;
     g.players[3]!.out = true;
     g.players[3]!.stormCloud = true;
@@ -1605,7 +1634,7 @@ describe("water fight engine: new dials (G2)", () => {
     g.players[2]!.out = true;
     g.players[2]!.stormCloud = true;
     setHand(g, 2, []);
-    injectTopEvent(g, "mudslide"); // drawn first; a Storm Cloud's Event has no effect
+    injectTopEvent(g, "tidalwave"); // drawn first; a Storm Cloud's Event has no effect
     g.turnSeat = 1;
     g.awaiting = { seats: [1], kind: "MOVE" };
     const r = applyMove(g, { kind: "END_TURN" }); // -> seat 2's Storm Cloud turn
@@ -1680,9 +1709,358 @@ describe("water fight engine: decks", () => {
   });
 });
 
+describe("water fight engine: new rules", () => {
+  /** The real rules with Events off, seat 0 first. */
+  const real = (pc: number, seed: number, opts?: Partial<WF.GameOptions>, fighters?: WF.FighterKind[]) =>
+    createGame(pc, seed, { eventDensity: 0, ...(opts ?? {}) }, undefined, fighters);
+  const cloud = (g: GameState, seat: number, hand: CardKind[] = []) => {
+    Object.assign(g.players[seat]!, { lives: 0, out: true, stormCloud: true });
+    setHand(g, seat, hand);
+    g.turnSeat = seat;
+    g.awaiting = { seats: [seat], kind: "MOVE" };
+  };
+
+  it("deals 4 cards with a Balloon and a Dodge, 1 more to later players, and 1 secret shop card", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const g = real(4, seed);
+      const main = (seat: number) => g.players[seat]!.hand.filter((c) => c.id <= g.mainIdMax);
+      assert.equal(main(0).length, 4 + 2, "the first player has also drawn for the turn");
+      for (const p of g.players) {
+        assert.equal(p.lives, 4);
+        assert.ok(p.hand.some((c) => c.kind === "balloon") && p.hand.some((c) => c.kind === "miss"));
+        assert.equal(p.hand.filter((c) => c.id >= WF.SHOP_ID_BASE).length, 1, "one free shop card");
+        if (p.seat > 0) assert.equal(main(p.seat).length, 5);
+      }
+      assertInvariants(g);
+    }
+  });
+
+  it("the opening roll: any order, highest starts, ties roll again, then the cards even out", () => {
+    let ties = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      let g = real(3, seed, { openingRoll: true });
+      assert.deepEqual(g.awaiting, { seats: [0, 1, 2], kind: "ROLL" });
+      g = applyRoll(g, 2).state; // seat 2 may roll before seat 0
+      assert.throws(() => applyRoll(g, 2), /not awaiting/);
+      assert.throws(() => applyMoveRaw(g, { kind: "END_TURN" }));
+      while (g.awaiting.kind === "ROLL") {
+        assertInvariants(g);
+        g = applyResolutionRaw(g, { kind: "ROLL" }).state;
+      }
+      const best = Math.max(...g.rolls.map((r) => r[0]!));
+      if (g.rolls.some((r) => r.length > 1)) ties++;
+      assert.equal(g.rolls[g.turnSeat]![0], best, "the winner had the highest first roll");
+      assert.equal(g.awaiting.kind, "MOVE");
+      for (const p of g.players) assert.equal(p.hand.length, p.seat === g.turnSeat ? 7 : 6);
+      assertInvariants(g);
+    }
+    assert.ok(ties > 0, "at least one tie was rolled off");
+  });
+
+  it("passing draws a card", () => {
+    const g = real(2, 5);
+    const before = g.players[0]!.hand.length;
+    setHand(g, 0, ["treasure"]);
+    const r = applyMove(g, { kind: "END_TURN" });
+    assert.ok(before > 1);
+    assert.equal(r.state.players[0]!.hand.length, 2);
+    assert.equal(r.state.turnSeat, 1);
+    assert.ok(r.state.reveals.some((v) => v.seat === 0 && v.kind === "drew"), "only you learn which");
+  });
+
+  it("a Power Throw rescues a missed throw, and then it can still be blocked", () => {
+    const g = real(2, 5, { startingGear: 0 });
+    setHand(g, 0, ["balloon", "hit"]);
+    setHand(g, 1, ["miss"]);
+    forceSplash(g, "miss");
+    const r = applyMove(g, { kind: "THROW", target: 1 });
+    assert.equal(r.awaiting.kind, "POWER_SAVE");
+    assertInvariants(r.state);
+    assert.deepEqual(legalResolutions(r.state), [{ kind: "POWER_SAVE", use: "pass" }, { kind: "POWER_SAVE", use: "hit" }]);
+    assert.throws(() => applyResolutionRaw(r.state, { kind: "POWER_SAVE", use: "wild_hit" }), /illegal/);
+    const saved = applyResolution(r.state, { kind: "POWER_SAVE", use: "hit" });
+    assert.equal(saved.awaiting.kind, "DEFEND");
+    assert.equal(saved.state.players[0]!.hand.length, 0);
+    const let_go = applyResolution(r.state, { kind: "POWER_SAVE", use: "pass" });
+    assert.equal(let_go.state.turnSeat, 1, "letting it miss ends the turn");
+    assert.equal(let_go.state.players[0]!.hand.length, 1, "and keeps the card");
+  });
+
+  it("a miss with nothing to rescue it just ends", () => {
+    const g = real(2, 5);
+    setHand(g, 0, ["balloon", "treasure"]);
+    forceSplash(g, "miss");
+    assert.equal(applyMove(g, { kind: "THROW", target: 1 }).state.turnSeat, 1);
+  });
+
+  it("rescuing a Triple Splash still spreads it", () => {
+    const g = real(3, 5);
+    setHand(g, 0, ["balloon", "triplesplash", "hit"]);
+    setHand(g, 1, []);
+    setHand(g, 2, []);
+    forceSplash(g, "miss");
+    let r = applyMove(g, { kind: "THROW", target: 1, spread: { modifier: "triplesplash", extraTargets: [2] } });
+    r = applyResolution(r.state, { kind: "POWER_SAVE", use: "hit" });
+    assert.deepEqual(r.state.players.map((p) => p.lives), [4, 3, 3]);
+  });
+
+  it("nobody is asked to block or push when passing is their only choice", () => {
+    const g = real(2, 5);
+    setHand(g, 0, ["balloon"]);
+    setHand(g, 1, []);
+    forceSplash(g, "hit");
+    const r = applyMove(g, { kind: "THROW", target: 1 });
+    assert.equal(r.state.players[1]!.lives, 3, "it landed without a prompt");
+    assert.equal(r.state.turnSeat, 1);
+    // With a Dodge the defender is asked, but an attacker with no answer isn't.
+    setHand(g, 1, ["miss"]);
+    const d = applyMove(g, { kind: "THROW", target: 1 });
+    assert.equal(d.awaiting.kind, "DEFEND");
+    assert.equal(applyResolution(d.state, { kind: "DEFEND", defense: "miss" }).state.turnSeat, 1);
+  });
+
+  it("a Storm Cloud throws for free and is back with 1 life after 2 hits, once", () => {
+    const g = real(3, 5);
+    setHand(g, 0, []);
+    setHand(g, 2, []);
+    cloud(g, 1);
+    g.splashPile = ["hit", "hit", "hit", "hit"];
+    const one = applyMove(g, { kind: "STORM_THROW" }).state;
+    assert.equal(one.players[1]!.stormHits, 1);
+    assert.equal(one.players[1]!.out, true);
+    one.turnSeat = 1;
+    one.awaiting = { seats: [1], kind: "MOVE" };
+    const two = applyMove(one, { kind: "STORM_THROW" }).state;
+    const back = two.players[1]!;
+    assert.deepEqual([back.lives, back.out, back.stormCloud, back.comebackUsed], [1, false, false, true]);
+    assert.ok(two.events.some((e) => e.kind === "comeback"));
+    // A second soak is for good.
+    cloud(two, 1);
+    two.splashPile = ["hit", "hit"];
+    assert.equal(applyMove(two, { kind: "STORM_THROW" }).state.players[1]!.stormHits, back.stormHits);
+  });
+
+  it("a comeback on the last hit keeps the game going", () => {
+    const g = real(3, 5);
+    for (const seat of [0, 2]) {
+      g.players[seat]!.lives = 1;
+      setHand(g, seat, []);
+    }
+    cloud(g, 1);
+    g.players[1]!.stormHits = 1;
+    g.splashPile = ["hit"];
+    const s = applyMove(g, { kind: "STORM_THROW" }).state;
+    assert.equal(s.over, false);
+    assert.equal(s.players.filter((p) => !p.out).length, 2);
+  });
+
+  it("Lightning breaks a tie at random", () => {
+    const struck = new Set<number>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const g = real(3, seed);
+      injectTopEvent(g, "lightning");
+      const s = applyMove(g, { kind: "END_TURN" }).state;
+      struck.add(s.players.findIndex((p) => p.lives === 3));
+    }
+    assert.deepEqual([...struck].sort(), [0, 1, 2]);
+  });
+
+  describe("every event does its own thing", () => {
+    /** Seat 1 draws the event at the start of their turn. */
+    const draw = (event: WF.EventKind, set: (g: GameState) => void, pc = 3): GameState => {
+      const g = real(pc, 5, { passDraw: 0 });
+      set(g);
+      g.mainDeck.push({ id: 3001, kind: "goggles" }); // their second draw
+      injectTopEvent(g, event);
+      const top = g.mainDeck.pop()!;
+      const second = g.mainDeck.pop()!;
+      g.mainDeck.push(second, top);
+      return applyMove(g, { kind: "END_TURN" }).state;
+    };
+    const kinds = (g: GameState, seat: number) => g.players[seat]!.hand.map((c) => c.kind).filter((k) => k !== "goggles");
+
+    it("no two descriptions are the same and none is a dud", () => {
+      const all = Object.values(EVENT_DESCRIPTIONS);
+      assert.equal(new Set(all).size, all.length);
+      assert.ok(!all.some((d) => /nothing/i.test(d)));
+    });
+    it("Mudslide passes a card to the next player", () => {
+      const s = draw("mudslide", (g) => { setHand(g, 0, ["hit"]); setHand(g, 1, ["miss"]); setHand(g, 2, ["treasure"]); });
+      assert.deepEqual([kinds(s, 0), kinds(s, 1), kinds(s, 2)], [["treasure"], ["hit"], ["miss"]]);
+    });
+    it("Storm Surge hits the fullest hand", () => {
+      const s = draw("stormsurge", (g) => { setHand(g, 0, ["hit"]); setHand(g, 1, []); setHand(g, 2, ["hit", "hit"]); });
+      assert.deepEqual(s.players.map((p) => p.lives), [4, 4, 3]);
+    });
+    it("Heatwave and Downpour take and give a Balloon", () => {
+      const set = (g: GameState) => { setHand(g, 0, ["balloon", "balloon"]); setHand(g, 1, ["hit"]); setHand(g, 2, ["balloon"]); };
+      const hot = draw("heatwave", set);
+      assert.deepEqual([kinds(hot, 0), kinds(hot, 1), kinds(hot, 2)], [["balloon"], ["hit"], []]);
+      const wet = draw("downpour", set);
+      assert.deepEqual([kinds(wet, 0).length, kinds(wet, 1), kinds(wet, 2).length], [3, ["hit", "balloon"], 2]);
+    });
+    it("Targeted Storm never hits the player who drew it", () => {
+      for (let i = 0; i < 10; i++) assert.equal(draw("targetedstorm", (g) => { g.rngState += i * 977; }).players[1]!.lives, 4);
+    });
+    it("Rainbow heals only the player with the fewest lives", () => {
+      const s = draw("rainbow", (g) => { g.players[0]!.lives = 2; g.players[1]!.lives = 3; g.players[2]!.lives = 1; });
+      assert.deepEqual(s.players.map((p) => p.lives), [2, 3, 2]);
+    });
+    it("Supply Cache gives a mystery shop card only you see", () => {
+      const s = draw("supplycache", (g) => setHand(g, 1, []));
+      const gear = s.players[1]!.hand.find((c) => c.id >= WF.SHOP_ID_BASE && c.id < WF.EVENT_ID_BASE)!;
+      assert.ok(gear);
+      assert.ok(s.reveals.some((v) => v.seat === 1 && v.cards.some((c) => c.id === gear.id)));
+      assert.ok(!s.events.some((e) => e.detailKind === gear.kind));
+    });
+    it("Calm Waters draws 2 more", () => {
+      const s = draw("calmwaters", (g) => setHand(g, 1, []));
+      assert.equal(s.players[1]!.hand.length, 3);
+    });
+    it("False Alarm swaps every face-up shop card", () => {
+      let before: number[] = [];
+      const s = draw("falsealarm", (g) => { before = faceUpCards(g).map((c) => c.id); });
+      const after = faceUpCards(s).map((c) => c.id);
+      assert.equal(after.length, 6);
+      assert.ok(!after.some((id) => before.includes(id)));
+    });
+    it("Gentle Breeze makes the next throw a sure hit, once", () => {
+      const s = draw("gentlebreeze", (g) => { setHand(g, 1, ["balloon", "balloon"]); setHand(g, 0, []); });
+      assert.equal(s.players[1]!.statuses.sureShot, true);
+      const r = applyMoveRaw(s, { kind: "THROW", target: 0 });
+      assert.equal(r.state.players[0]!.lives, 3, "no splash draw, no block to ask about");
+      assert.equal(r.state.players[1]!.statuses.sureShot, false);
+    });
+  });
+
+  describe("fighters", () => {
+    const with0 = (f: WF.FighterKind) => {
+      const g = real(3, 5, {}, [f, "guardian", "survivor"]);
+      for (const seat of [0, 1, 2]) setHand(g, seat, []);
+      return g;
+    };
+    it("each move has a limited number of uses, and none without fighters", () => {
+      assert.equal(real(2, 5).players[0]!.fighter, null);
+      assert.throws(() => applyMove(real(2, 5), { kind: "FIGHTER" }), /no fighter/);
+      let g = with0("survivor");
+      g.players[0]!.lives = 1;
+      for (let i = 0; i < FIGHTERS.survivor.uses; i++) g = applyMove(g, { kind: "FIGHTER" }).state;
+      assert.equal(g.players[0]!.lives, 1 + FIGHTERS.survivor.uses);
+      assert.equal(g.turnSeat, 0, "using it doesn't end the turn");
+      assert.throws(() => applyMove(g, { kind: "FIGHTER" }), /already used/);
+    });
+    it("every move works once in a 2-player game", () => {
+      assert.deepEqual(real(2, 5, {}, ["striker", "guardian"]).players.map((p) => p.fighterUses), [1, 1]);
+      assert.deepEqual(real(3, 5, {}, ["striker", "guardian", "tycoon"]).players.map((p) => p.fighterUses), [2, 1, 2]);
+    });
+    it("works once a turn", () => {
+      const g = with0("trickster");
+      setHand(g, 2, ["hit", "hit"]);
+      const s = applyMove(g, { kind: "FIGHTER", target: 2 }).state;
+      assert.equal(s.players[0]!.fighterUses, FIGHTERS.trickster.uses - 1);
+      assert.throws(() => applyMove(s, { kind: "FIGHTER", target: 2 }), /one fighter move a turn/);
+      assert.ok(!legalMoves(s).some((m) => m.kind === "FIGHTER"));
+      assert.equal(applyMove(s, { kind: "END_TURN" }).state.fighterMoved, false, "ready again next turn");
+    });
+    it("Cannonball: 2 Balloons, then a throw that can't miss and does 2", () => {
+      const g = with0("striker");
+      const s = applyMove(g, { kind: "FIGHTER" }).state;
+      assert.equal(s.players[0]!.hand.length, 2);
+      const r = applyMoveRaw(s, { kind: "THROW", target: 2 });
+      assert.equal(r.state.players[2]!.lives, 2);
+      // Unused, it is gone at the end of the turn.
+      assert.equal(applyMove(s, { kind: "END_TURN" }).state.players[0]!.statuses.cannonball, false);
+    });
+    it("Quick Hands: a free balloon after the attack", () => {
+      const g = with0("speedster");
+      const s = applyMove(g, { kind: "FIGHTER" }).state;
+      assert.equal(s.players[0]!.hand.length, 1, "drew a card");
+      setHand(s, 0, ["balloon"]);
+      s.splashPile = ["hit", "hit"];
+      let r = applyMove(s, { kind: "THROW", target: 2 });
+      assert.equal(r.awaiting.kind, "EXTRA_THROW", "even with no Balloon left");
+      r = applyResolution(r.state, { kind: "EXTRA", action: "throw", target: 2 });
+      assert.equal(r.state.players[2]!.lives, 2);
+      assert.equal(r.state.turnSeat, 1, "one free throw only");
+    });
+    it("Sticky Fingers takes a card from the chosen player", () => {
+      const g = with0("trickster");
+      setHand(g, 2, ["hit"]);
+      const s = applyMove(g, { kind: "FIGHTER", target: 2 }).state;
+      assert.deepEqual([s.players[0]!.hand.length, s.players[2]!.hand.length], [1, 0]);
+      assert.throws(() => applyMove(g, { kind: "FIGHTER", target: 0 }), /target/);
+      assert.throws(() => applyMove(g, { kind: "FIGHTER" }), /target/);
+    });
+    it("VIP Pass takes a face-up card without a shop visit", () => {
+      const g = with0("tycoon");
+      const card = faceUpCards(g)[4]!;
+      const s = applyMove(g, { kind: "FIGHTER", cardId: card.id }).state;
+      assert.ok(s.players[0]!.hand.some((c) => c.id === card.id));
+      assert.equal(s.shopped, false);
+      assert.throws(() => applyMove(g, { kind: "FIGHTER", cardId: g.stacks.attack[0]!.id }), /not face up/);
+    });
+    it("Water Wall stops any attack, and nothing pushes through it", () => {
+      const g = with0("striker");
+      setHand(g, 0, ["giant", "soaker", "hit", "wild"]);
+      let r = applyMove(g, { kind: "PLAY_BIG", big: "giant", target: 1, soaker: true });
+      assert.equal(r.awaiting.kind, "DEFEND");
+      r = applyResolution(r.state, { kind: "DEFEND", defense: "wall" });
+      assert.equal(r.state.players[1]!.lives, 4);
+      assert.equal(r.state.players[1]!.fighterUses, 0);
+      assert.equal(r.state.turnSeat, 1, "no push was offered");
+      assert.throws(() => applyMove(r.state, { kind: "FIGHTER" }), /no fighter move/, "it only answers attacks");
+    });
+  });
+
+  it("the computer player only uses what a person could see", () => {
+    // Change everything hidden from it (other hands, deck order, face-down cards): same choice.
+    for (let seed = 1; seed <= 25; seed++) {
+      const g = real(4, seed, { startingGear: 3 }, FIGHTER_IDS.slice(0, 4));
+      moveFromDeck(g, 0, "treasure", 2);
+      const h = structuredClone(g);
+      for (const p of h.players) if (p.seat !== 0) p.hand = p.hand.map((c) => ({ ...c, kind: "treasure" as const }));
+      h.mainDeck.reverse();
+      h.splashPile.reverse();
+      for (const st of ["defense", "mischief", "attack"] as const) h.stacks[st].slice(0, -2).forEach((c) => (c.kind = "goggles"));
+      assert.deepEqual(new SmartPolicy(seed).move(h), new SmartPolicy(seed).move(g));
+    }
+  });
+
+  it("the computer player shops, plays its cards and uses its fighter", () => {
+    const seen = new Set<string>();
+    for (let k = 0; k < 40; k++) {
+      let g = createGame(4, 700 + k, { ...WF_MODES.chaos.options, openingRoll: true }, undefined, FIGHTER_IDS.slice(k % 3, (k % 3) + 4));
+      const bot = new SmartPolicy(k);
+      while (!g.over) {
+        if (g.awaiting.kind === "MOVE") {
+          const m = bot.move(g);
+          seen.add(m.kind === "PLAY_SUPPORT" ? m.support : m.kind === "PLAY_BIG" ? m.big : m.kind === "FIGHTER" ? g.players[g.turnSeat]!.fighter! : m.kind);
+          if ("spread" in m && m.spread) seen.add(m.spread.modifier);
+          if ("soaker" in m && m.soaker) seen.add("soaker");
+          if ("launcher" in m && m.launcher) seen.add("launcher");
+          g = applyMoveRaw(g, m).state;
+        } else {
+          const res = bot.resolve(g);
+          seen.add(Object.values(res).filter((v) => typeof v === "string").join(":"));
+          g = applyResolutionRaw(g, res).state;
+        }
+      }
+    }
+    const expected = [
+      ...WF.SUPPORT_KINDS, "mega", "giant", "golden", "FLASH_FLOOD", "THROW", "STORM_THROW", "SHOP", "END_TURN", "soaker", "launcher",
+      "triplesplash", "splashzone", ...FIGHTER_IDS.filter((f) => f !== "guardian"), "DEFEND:wall", "DEFEND:umbrella", "DEFEND:miss",
+      "POWER_SAVE:hit", "ATTACKER_RESPOND:hit", "REACT:watertrap", "REACT:redirect", "REACT:towel", "EXTRA:throw",
+    ];
+    assert.deepEqual(expected.filter((k) => !seen.has(k)), []);
+  });
+});
+
 describe("water fight engine: fuzz", () => {
   function playGame(pc: number, seed: number, policy: Policy, turnCap: number): GameState {
-    let g = createGame(pc, seed, { turnCap }); // Events ON (default density) — fuzz exercises them
+    // The real rules: Events on, an opening roll, each mode in turn, fighters in most games.
+    const mode = Object.values(WF_MODES)[seed % 3]!;
+    const fighters = seed % 4 === 0 ? undefined : Array.from({ length: pc }, (_, i) => FIGHTER_IDS[(seed + i) % 6]!);
+    let g = createGame(pc, seed, { ...mode.options, openingRoll: true, turnCap }, undefined, fighters);
     assertInvariants(g);
     let guard = 0;
     while (!isGameOver(g)) {
@@ -1713,16 +2091,16 @@ describe("water fight engine: fuzz", () => {
     }
   });
 
-  it("greedy playouts converge to a last-standing winner", function () {
+  it("smart playouts converge to a last-standing winner", function () {
     this.timeout(120000);
     const N = 30;
     for (const pc of [2, 3, 4, 5]) {
       let lastStanding = 0;
       for (let k = 0; k < N; k++) {
-        const g = playGame(pc, 50000 * pc + k, new GreedyPolicy(k + 1), 1500);
+        const g = playGame(pc, 50000 * pc + k, new SmartPolicy(k + 1), 1500);
         if (g.endReason === "last-standing") lastStanding++;
       }
-      assert.ok(lastStanding >= N * 0.8, `${pc}p: only ${lastStanding}/${N} greedy games ended by soaking`);
+      assert.ok(lastStanding >= N * 0.8, `${pc}p: only ${lastStanding}/${N} smart games ended by soaking`);
     }
   });
 });

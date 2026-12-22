@@ -7,7 +7,7 @@
  * it; that is the family-game trade-off for a stateless server (no worse than
  * hosting the physical box).
  */
-import { WaterFightEngine as WF } from "@backbone/shared";
+import { EVENT_LABELS, FIGHTERS, fighterUses, WaterFightEngine as WF, WF_MODES, type WFMode } from "@backbone/shared";
 
 const { ENGINE_VERSION, assertInvariants, legalMoves, mainDeckSize } = WF;
 type GameState = WF.GameState;
@@ -22,22 +22,8 @@ export interface SaveSeat {
 export interface ParsedSave {
   engine: GameState;
   seats: SaveSeat[];
-  /** The lobby dials in force, restored to the room state on stage. */
-  options: {
-    startingLives: number;
-    splashHit: number;
-    splashMiss: number;
-    mainHit: number;
-    mainMiss: number;
-    handLimit: number;
-    shopCost: number;
-    eventDensity: number;
-    stormDraw: number;
-    stormThrows: number;
-    maxReactions: number;
-    turnSeconds: number;
-    reactionSeconds: number;
-  };
+  /** The lobby choices in force, restored to the room state on stage. */
+  options: { mode: WFMode; fighters: boolean };
 }
 
 // ---- primitive validators ----
@@ -49,14 +35,12 @@ const isBool = (x: unknown): x is boolean => typeof x === "boolean";
 const intIn = (x: unknown, lo: number, hi: number): x is number => isInt(x) && x >= lo && x <= hi;
 
 const ATTACK_KINDS = new Set(["basic", "flashflood", "mega", "giant", "golden"]);
-/** Valid `finalBlow.means`: the attack kinds plus ONLY the 7 damaging Event kinds
- *  (the other 12 events never soak anyone). Guards the synced victory reveal against
+/** Valid `finalBlow.means`: the attack kinds plus ONLY the damaging Event kinds
+ *  (the other events never soak anyone). Guards the synced victory reveal against
  *  a tampered/legacy save rendering a bogus finishing card. */
-const FINAL_BLOW_MEANS = new Set([
-  ...ATTACK_KINDS,
-  "mudslide", "stormsurge", "heatwave", "downpour", "tidalwave", "lightning", "targetedstorm",
-]);
-const AWAIT_KINDS = new Set(["MOVE", "REACT", "DEFEND", "ATTACKER_RESPOND", "DISCARD", "EXTRA_THROW", "SPLASH_DRAW", "GAME_OVER"]);
+const FINAL_BLOW_MEANS = new Set([...ATTACK_KINDS, ...Object.keys(EVENT_LABELS)]);
+const EVENT_KINDS = new Set<string>(WF.EVENT_KINDS);
+const AWAIT_KINDS = new Set(["ROLL", "POWER_SAVE", "MOVE", "REACT", "DEFEND", "ATTACKER_RESPOND", "DISCARD", "EXTRA_THROW", "SPLASH_DRAW", "GAME_OVER"]);
 const PENDING_KINDS = new Set(["THROW", "PLAY_BIG", "SUPPORT"]);
 const BIG_KINDS = new Set(["mega", "giant", "golden"]);
 const SPREAD_MODS = new Set(["triplesplash", "splashzone"]);
@@ -80,7 +64,7 @@ function rebuildCard(c: unknown): { id: number; kind: string; event?: string } {
   need(isObj(c) && isInt(c.id) && c.id >= 0 && isStr(c.kind) && CARD_KINDS.has(c.kind), "card");
   const card: { id: number; kind: string; event?: string } = { id: c.id as number, kind: c.kind as string };
   if (c.kind === "event") {
-    need(isStr(c.event) && c.event.length > 0, "event card needs an event name");
+    need(isStr(c.event) && EVENT_KINDS.has(c.event), "event card needs a real event");
     card.event = c.event as string;
   }
   return card;
@@ -113,6 +97,12 @@ function rebuildEngine(e: unknown): GameState {
   need(isObj(o), "options");
   const options = {
     startingLives: clampInt(o.startingLives, 1, 50),
+    openingRoll: o.openingRoll === true,
+    startingHand: clampInt(o.startingHand, 0, 20),
+    startingGear: clampInt(o.startingGear, 0, 20),
+    passDraw: clampInt(o.passDraw, 0, 20),
+    comebackHits: clampInt(o.comebackHits, 0, 100),
+    autoPass: o.autoPass === true,
     splashHit: clampInt(o.splashHit, 0, 200),
     splashMiss: clampInt(o.splashMiss, 0, 200),
     mainHit: clampInt(o.mainHit, 0, 200),
@@ -135,7 +125,11 @@ function rebuildEngine(e: unknown): GameState {
     need(isBool(p.out) && isBool(p.stormCloud), "player flags");
     need(p.out === (p.lives <= 0), "out/lives mismatch");
     const st = p.statuses;
-    need(isObj(st) && isBool(st.freezeOut) && isBool(st.noShop), "statuses");
+    need(isObj(st) && isBool(st.freezeOut) && isBool(st.noShop) && isBool(st.sureShot) && isBool(st.cannonball) && isBool(st.quickHands), "statuses");
+    need(intIn(p.stormHits, 0, 1000) && isBool(p.comebackUsed), "comeback");
+    need(p.fighter === null || (isStr(p.fighter) && Object.hasOwn(FIGHTERS, p.fighter)), "fighter");
+    const fighter = p.fighter as WF.FighterKind | null;
+    need(intIn(p.fighterUses, 0, fighter ? fighterUses(fighter, (e.players as unknown[]).length) : 0), "fighter uses");
     return {
       seat: i,
       name: isStr(p.name) ? p.name : `Player ${i + 1}`,
@@ -143,7 +137,11 @@ function rebuildEngine(e: unknown): GameState {
       hand: rebuildCards(p.hand),
       out: p.out as boolean,
       stormCloud: p.stormCloud as boolean,
-      statuses: { freezeOut: st.freezeOut as boolean, noShop: st.noShop as boolean },
+      statuses: { freezeOut: st.freezeOut, noShop: st.noShop, sureShot: st.sureShot, cannonball: st.cannonball, quickHands: st.quickHands },
+      stormHits: p.stormHits,
+      comebackUsed: p.comebackUsed,
+      fighter,
+      fighterUses: p.fighterUses,
     };
   });
 
@@ -156,7 +154,12 @@ function rebuildEngine(e: unknown): GameState {
   };
 
   need(intIn(e.turnSeat, 0, players.length - 1), "turnSeat");
-  need(isBool(e.supportUsed), "supportUsed");
+  need(isBool(e.supportUsed) && isBool(e.shopped) && isBool(e.fighterMoved), "turn flags");
+  need(Array.isArray(e.rolls) && e.rolls.length === players.length, "rolls");
+  const rolls = (e.rolls as unknown[]).map((r) => {
+    need(Array.isArray(r) && r.length <= 1000 && r.every((v) => intIn(v, 2, 12)), "roll");
+    return r as number[];
+  });
   need(e.phase === "playing" || e.phase === "sudden-death", "phase");
 
   const awaiting = rebuildAwaiting(e.awaiting, players.length);
@@ -190,7 +193,7 @@ function rebuildEngine(e: unknown): GameState {
     need(!awaiting.attack, "an attack is present without a ladder await");
   }
   if (awaiting.attack) {
-    need(alive(awaiting.attack.attackerSeat), "the attacker is soaked");
+    need(alive(awaiting.attack.attackerSeat) || players[awaiting.attack.attackerSeat]!.stormCloud, "the attacker is out of the game");
     need(alive(awaiting.attack.targets[awaiting.attack.targetIdx]), "the ladder/reaction target is soaked");
   }
   if (awaiting.kind === "REACT") {
@@ -198,11 +201,14 @@ function rebuildEngine(e: unknown): GameState {
   } else {
     need(!pending, "a pending action is present without a REACT await");
   }
-  if (awaiting.kind === "SPLASH_DRAW") {
-    need(pendingFlip, "a SPLASH_DRAW await needs a pendingFlip");
-    need(head === pendingFlip!.attacker, "the SPLASH_DRAW attacker must head the await");
+  if (awaiting.kind === "ROLL") {
+    need(new Set(awaiting.seats).size === awaiting.seats.length, "a seat rolls twice");
+  }
+  if (awaiting.kind === "SPLASH_DRAW" || awaiting.kind === "POWER_SAVE") {
+    need(pendingFlip, "a splash await needs a pendingFlip");
+    need(head === pendingFlip!.attacker, "the attacker must head the splash await");
   } else {
-    need(!pendingFlip, "a pendingFlip is present without a SPLASH_DRAW await");
+    need(!pendingFlip, "a pendingFlip is present without a splash await");
   }
   if (awaiting.kind === "DISCARD") {
     need(head !== undefined && players[head]!.hand.length > options.handLimit, "a DISCARD await with nothing to discard");
@@ -223,6 +229,9 @@ function rebuildEngine(e: unknown): GameState {
     splashDiscard: rebuildSplash(e.splashDiscard),
     turnSeat: e.turnSeat as number,
     supportUsed: e.supportUsed as boolean,
+    shopped: e.shopped,
+    fighterMoved: e.fighterMoved,
+    rolls,
     stormThrowsUsed: clampInt(e.stormThrowsUsed ?? 0, 0, options.stormThrows),
     pending,
     pendingFlip,
@@ -270,6 +279,7 @@ function rebuildAttack(a: unknown, n: number): NonNullable<GameState["awaiting"]
     redirectedSeats: Array.isArray(a.redirectedSeats) ? (a.redirectedSeats as unknown[]).filter((v) => intIn(v, 0, n - 1)) : [],
     missBlocks: Math.max(0, a.missBlocks as number),
     umbrellaBlock: a.umbrellaBlock as boolean,
+    wallBlock: a.wallBlock === true,
     rounds: Math.max(0, a.rounds as number),
   };
 }
@@ -294,7 +304,9 @@ function rebuildPending(p: unknown, n: number): GameState["pending"] {
     need(isStr(p.support) && SUPPORT_KINDS_SET.has(p.support), "pending support kind");
     (out as { support?: string }).support = p.support as string;
   }
-  if (p.soaker === true) (out as { soaker?: boolean }).soaker = true;
+  if (p.soaker === true) out.soaker = true;
+  if (p.sure === true) out.sure = true;
+  if (p.damage !== undefined) out.damage = clampInt(p.damage, 1, 5);
   if (isObj(p.spread)) {
     need(isStr(p.spread.modifier) && SPREAD_MODS.has(p.spread.modifier), "pending spread modifier");
     (out as { spread?: unknown }).spread = {
@@ -313,6 +325,7 @@ function rebuildPendingFlip(f: unknown, n: number): GameState["pendingFlip"] {
     attacker: f.attacker as number,
     target: f.target as number,
     soaker: f.soaker === true,
+    damage: clampInt(f.damage ?? 1, 1, 5),
   } as NonNullable<GameState["pendingFlip"]>;
   if (isObj(f.spread)) {
     need(isStr(f.spread.modifier) && SPREAD_MODS.has(f.spread.modifier), "pendingFlip spread modifier");
@@ -371,22 +384,8 @@ export function parseSave(raw: unknown): ParsedSave | null {
       // Cap the (host-supplied) nickname — it is displayed and fed into the engine log.
       return { nickname: (s.nickname as string).slice(0, 24), isBot: s.isBot as boolean, gone: s.gone as boolean };
     });
-    const o = isObj(raw.options) ? raw.options : {};
-    const options = {
-      startingLives: clampInt(o.startingLives ?? 3, 1, 5),
-      splashHit: clampInt(o.splashHit ?? 13, 1, 30),
-      splashMiss: clampInt(o.splashMiss ?? 7, 0, 30),
-      mainHit: clampInt(o.mainHit ?? 20, 0, 50),
-      mainMiss: clampInt(o.mainMiss ?? 20, 0, 50),
-      handLimit: clampInt(o.handLimit ?? 8, 3, 20),
-      shopCost: clampInt(o.shopCost ?? 4, 1, 10),
-      eventDensity: clampInt(o.eventDensity ?? 8, 0, 19),
-      stormDraw: clampInt(o.stormDraw ?? 1, 0, 5),
-      stormThrows: clampInt(o.stormThrows ?? 1, 0, 5),
-      maxReactions: clampInt(o.maxReactions ?? 0, 0, 50),
-      turnSeconds: clampInt(o.turnSeconds ?? 0, 0, 300),
-      reactionSeconds: clampInt(o.reactionSeconds ?? 12, 0, 60),
-    };
+    need(isObj(raw.options) && isStr(raw.options.mode) && Object.hasOwn(WF_MODES, raw.options.mode) && isBool(raw.options.fighters), "options");
+    const options = { mode: raw.options.mode as WFMode, fighters: raw.options.fighters };
     const engine = rebuildEngine(raw.engine);
     assertInvariants(engine); // the canonical structural gate
     legalMoves(engine); // smoke: must not throw

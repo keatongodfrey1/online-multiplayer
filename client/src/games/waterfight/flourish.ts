@@ -12,6 +12,8 @@ import {
   EVENT_EMOJI,
   EVENT_NAMES,
   EVENT_TONE,
+  type FighterInfo,
+  FIGHTERS,
   type FlourishTone,
   SUPPORT_TONE,
 } from "@backbone/shared/games/waterfight/constants";
@@ -19,7 +21,7 @@ import {
 /** Per-reduce headline priority — one flourish per reduce shows the highest-priority event,
  *  so a multi-target moment (Flash Flood: attack + N damage) collapses to one summary. */
 export const EVENT_PRIORITY: Record<string, number> = {
-  suddendeath: 9, event: 8, attack: 7, turn: 6, defend: 6, save: 5, soak: 5,
+  comeback: 10, suddendeath: 9, event: 8, fighter: 7, attack: 7, turn: 6, defend: 6, power: 6, save: 5, soak: 5,
   support: 4, react: 4, shop: 4, draw: 3, heal: 2, damage: 1,
 };
 /** Kinds that get a centered explanatory flourish. `turn` is excluded — the banner +
@@ -50,7 +52,7 @@ export const cardName = (kind: string): string => cardLabel(kind).split(" ").sli
  *  helpful ones green, utility/neutral blue, Sudden-Death yellow. */
 export const flourishTone = (kind: string, detailKind: string): FlourishTone => {
   if (kind === "damage" || kind === "soak") return "danger";
-  if (kind === "save" || kind === "heal" || kind === "defend") return "ok";
+  if (kind === "save" || kind === "heal" || kind === "defend" || kind === "comeback") return "ok";
   if (kind === "suddendeath") return "warn";
   if (kind === "event") return EVENT_TONE[detailKind as keyof typeof EVENT_TONE] ?? "accent";
   if (kind === "support") return SUPPORT_TONE[detailKind as keyof typeof SUPPORT_TONE] ?? "accent";
@@ -67,6 +69,8 @@ export const flourishContent = (
 ): { emoji: string; name: string; desc: string } | { line: string } => {
   const dk = ev.detailKind;
   if (dk) {
+    const fighter = (FIGHTERS as Record<string, FighterInfo>)[dk];
+    if (fighter) return { emoji: fighter.emoji, name: fighter.move, desc: fighter.desc };
     if (ev.kind === "event" && EVENT_NAMES[dk as keyof typeof EVENT_NAMES]) {
       const emoji = EVENT_EMOJI[dk as keyof typeof EVENT_EMOJI] ?? "🎲"; // themed per-event, all 19
       return {

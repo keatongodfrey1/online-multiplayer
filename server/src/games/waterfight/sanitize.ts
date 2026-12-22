@@ -5,18 +5,17 @@
  * The engine then validates LEGALITY; this layer only guarantees a well-typed
  * value so applyMove/applyResolution can't be fed garbage.
  */
-import { WaterFightEngine as WF, WF_STACK_IDS } from "@backbone/shared";
+import { WaterFightEngine as WF } from "@backbone/shared";
 
 type Move = WF.Move;
 type Resolution = WF.Resolution;
 type Spread = WF.Spread;
 
-const STACK_IDS = WF_STACK_IDS;
 const BIG_KINDS = ["mega", "giant", "golden"] as const;
 const SPREAD_MODS = ["triplesplash", "splashzone"] as const;
 /** Single source of truth — the engine's exported support list. */
 const SUPPORTS = WF.SUPPORT_KINDS;
-const DEFENSES = ["miss", "umbrella", "wild_miss", "pass"] as const;
+const DEFENSES = ["miss", "umbrella", "wild_miss", "wall", "pass"] as const;
 const RESPONDS = ["hit", "wild_hit", "pass"] as const;
 const REACT_ACTIONS = ["pass", "towel", "redirect", "watertrap"] as const;
 const EXTRA_ACTIONS = ["throw", "pass"] as const;
@@ -30,8 +29,11 @@ function isSeat(x: unknown): x is number {
 function inSet<T extends readonly string[]>(set: T, x: unknown): x is T[number] {
   return typeof x === "string" && (set as readonly string[]).includes(x);
 }
-function isCount(x: unknown): x is number {
-  return typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 50;
+function isCardId(x: unknown): x is number {
+  return typeof x === "number" && Number.isInteger(x);
+}
+function cardIds(x: unknown): number[] {
+  return Array.isArray(x) ? x.filter(isCardId).slice(0, 50) : [];
 }
 
 function parseSpread(x: unknown): Spread | undefined {
@@ -60,6 +62,7 @@ export function parseMove(payload: unknown): Move | null {
       if (!isSeat(payload.target)) return null;
       const move: Move = { kind: "THROW", target: payload.target };
       if (payload.soaker === true) move.soaker = true;
+      if (payload.launcher === true) move.launcher = true;
       const spread = parseSpread(payload.spread);
       if (spread) move.spread = spread;
       return move;
@@ -72,13 +75,13 @@ export function parseMove(payload: unknown): Move | null {
       if (spread) move.spread = spread;
       return move;
     }
-    case "SHOP": {
-      const sell = isObj(payload.sell) ? payload.sell : {};
-      const balloons = isCount(sell.balloons) ? sell.balloons : 0;
-      const treasures = isCount(sell.treasures) ? sell.treasures : 0;
-      const wild = isCount(sell.wild) ? sell.wild : 0;
-      const buy = Array.isArray(payload.buy) ? payload.buy.filter((b) => inSet(STACK_IDS, b)).slice(0, 4) : [];
-      return { kind: "SHOP", sell: { balloons, treasures, wild }, buy: buy as WF.StackId[] };
+    case "SHOP":
+      return { kind: "SHOP", sellIds: cardIds(payload.sellIds), buyIds: cardIds(payload.buyIds) };
+    case "FIGHTER": {
+      const move: Move = { kind: "FIGHTER" };
+      if (isSeat(payload.target)) move.target = payload.target;
+      if (isCardId(payload.cardId)) move.cardId = payload.cardId;
+      return move;
     }
     default:
       return null;
@@ -107,9 +110,12 @@ export function parseResolution(payload: unknown): Resolution | null {
     }
     case "DISCARD": {
       if (!Array.isArray(payload.cardIds)) return null;
-      const cardIds = payload.cardIds.filter((id) => typeof id === "number" && Number.isInteger(id)).slice(0, 50);
-      return { kind: "DISCARD", cardIds };
+      return { kind: "DISCARD", cardIds: cardIds(payload.cardIds) };
     }
+    case "ROLL":
+      return { kind: "ROLL" };
+    case "POWER_SAVE":
+      return inSet(RESPONDS, payload.use) ? { kind: "POWER_SAVE", use: payload.use } : null;
     case "DRAW_SPLASH":
       return { kind: "DRAW_SPLASH" }; // no fields to validate; engine gates it to the awaited attacker
     default:

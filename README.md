@@ -70,7 +70,7 @@ card) as a single service in a few clicks - the full walkthrough is in
 4. Finish the game; both press "Play again"; the board must reset.
 5. Repeat 2-3 with Dot Arena (arrows/WASD to move; phone: drag on the field).
 6. Repeat 2-4 with **Water Fight** (2-5 players): create as "Ann", join as
-   "Ben", optionally add a bot, throw a balloon and confirm the block/defense
+   "Ben", optionally add a bot, both roll for who goes first, throw a balloon and confirm the block/defense
    prompts reach the right player; **refresh window B mid-game** and confirm your
    hand stays hidden from the other window; then close window B's tab and rejoin
    from a fresh tab to retake your seat. Play to a winner.

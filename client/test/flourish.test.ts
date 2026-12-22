@@ -2,7 +2,7 @@
 // mocha + tsx harness as the server suite (flourish.ts is DOM-free — it imports only
 // shared constants — so no browser/jsdom is needed).
 import assert from "node:assert/strict";
-import { EVENT_TONE, SUPPORT_TONE } from "@backbone/shared/games/waterfight/constants";
+import { EVENT_EMOJI, EVENT_TONE, SUPPORT_TONE } from "@backbone/shared/games/waterfight/constants";
 import { flourishContent, flourishTone, pickFlourish } from "../src/games/waterfight/flourish.js";
 
 const ev = (kind: string, text = "x", detailKind = "") => ({ kind, text, detailKind });
@@ -30,12 +30,12 @@ describe("waterfight flourish: flourishTone", () => {
     assert.equal(flourishTone("support", "switcheroo"), "accent");
   });
 
-  it("event tone follows its effect: harm red, heal/gain green, dud neutral", () => {
-    assert.equal(flourishTone("event", "mudslide"), "danger");
+  it("event tone follows its effect: harm red, heal/gain green, the rest neutral", () => {
+    assert.equal(flourishTone("event", "tidalwave"), "danger");
     assert.equal(flourishTone("event", "lightning"), "danger");
     assert.equal(flourishTone("event", "rainbow"), "ok");
     assert.equal(flourishTone("event", "treasurechest"), "ok");
-    assert.equal(flourishTone("event", "calmwaters"), "accent");
+    assert.equal(flourishTone("event", "falsealarm"), "accent");
   });
 
   it("flourishTone reads a valid tone for every entry in the support + event tables", () => {
@@ -55,11 +55,11 @@ describe("waterfight flourish: flourishTone", () => {
 
 describe("waterfight flourish: flourishContent", () => {
   it("an event renders NAME + effect + themed emoji (not a generic die)", () => {
-    const c = flourishContent(ev("event", "🎲 Keaton drew Mudslide", "mudslide"));
+    const c = flourishContent(ev("event", "🎲 Keaton drew Tidal Wave", "tidalwave"));
     assert.ok("name" in c);
-    assert.equal(c.name, "Mudslide");
+    assert.equal(c.name, "Tidal Wave");
     assert.equal(c.desc, "Everyone takes 1 damage.");
-    assert.equal(c.emoji, "🌊"); // themed, from EVENT_EMOJI — not "🎲"
+    assert.equal(c.emoji, EVENT_EMOJI.tidalwave); // themed, from EVENT_EMOJI — not "🎲"
   });
 
   it("a played card renders its name + effect from CARD_INFO", () => {
@@ -67,6 +67,13 @@ describe("waterfight flourish: flourishContent", () => {
     assert.ok("name" in c);
     assert.equal(c.name, "Sabotage");
     assert.match(c.desc, /discards 2/i);
+  });
+
+  it("a fighter's move shows its name and what it does", () => {
+    const c = flourishContent(ev("fighter", "☄️ Keaton uses Cannonball!", "striker"));
+    assert.ok("name" in c);
+    assert.equal(c.name, "Cannonball");
+    assert.match(c.desc, /2 damage/);
   });
 
   it("a secret/aggregate moment (no detailKind) falls back to the generic public text", () => {

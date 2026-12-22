@@ -12,6 +12,7 @@ import type { Client } from "colyseus";
 import type { Delayed } from "@colyseus/timer";
 import {
   EndReason,
+  FIGHTER_IDS,
   Phase,
   WaterFightCard,
   WaterFightEngine as WF,
@@ -20,8 +21,10 @@ import {
   WaterFightPlayer,
   WaterFightSeat,
   WaterFightState,
+  WF_MODE_IDS,
+  WF_MODES,
   WF_STACK_IDS,
-  wfSettingByKey,
+  type WFMode,
 } from "@backbone/shared";
 import { BaseGameRoom } from "../../framework/BaseGameRoom.js";
 import { grantPrivateView, revokePrivateView } from "../../framework/privateState.js";
@@ -32,14 +35,12 @@ type GameState = WF.GameState;
 type Policy = WF.Policy;
 type EngineCard = WF.Card;
 type Resolution = WF.Resolution;
+type AwaitKind = WF.AwaitKind;
 
 const LOG_CAP = 80;
 /** Cap on the synced public event stream (kept small — Water Fight emits several per
  *  reduce; enough for a reconnect catch-up without bloating the full-state encode). */
 const EVENTS_CAP = 30;
-/** Fallback auto-draw deadline for an idle attacker when the turn timer is off, so the
- *  interactive Splash draw can never stall the table indefinitely. */
-const SPLASH_DRAW_FLOOR_MS = 10_000;
 
 export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
   state = new WaterFightState();
@@ -59,7 +60,9 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
 
   private ghost: Policy = new WF.RandomPolicy(1);
   public botBrains = new Map<string, Policy>();
-  public botDelayMs = 700;
+  public botDelayMs = 1100;
+  /** Engine options on top of the chosen mode's (public so tests can set up a table). */
+  public rules: Partial<WF.GameOptions> = { openingRoll: true };
   /** How long the end-of-game "result reveal" beat holds before auto-advancing to
    *  the standings screen (public so tests can shorten it, like botDelayMs). */
   public revealHoldMs = 10_000;
@@ -78,12 +81,17 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     return new WaterFightPlayer();
   }
 
+  private allPlayers(): WaterFightPlayer[] {
+    return [...this.state.players.values()] as WaterFightPlayer[];
+  }
+
   protected override onRoomCreate(options: unknown): void {
     const seed = (options as { seed?: unknown } | null)?.seed;
     if (typeof seed === "number" && Number.isFinite(seed)) this.seedOption = seed >>> 0;
     this.onMessage(WaterFightMsg.MOVE, (client, payload) => this.handleMove(client, payload));
     this.onMessage(WaterFightMsg.RESOLVE, (client, payload) => this.handleResolve(client, payload));
     this.onMessage(WaterFightMsg.CONFIG, (client, payload) => this.handleConfig(client, payload));
+    this.onMessage(WaterFightMsg.FIGHTER, (client, payload) => this.handleFighter(client, payload));
     this.onMessage(WaterFightMsg.CONTINUE, (client) => this.handleContinue(client));
   }
 
@@ -95,7 +103,7 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     // then appends the fresh game's "goes first" event.
     this.state.events.clear();
     this.eventSeq = 0;
-    const players = [...this.state.players.values()].sort((a, b) => a.seat - b.seat);
+    const players = this.allPlayers().sort((a, b) => a.seat - b.seat);
     const seed = this.seedOption ?? (Math.floor(Math.random() * 0xffffffff) >>> 0);
     const load = this.pendingLoad?.payload as ParsedSave | undefined;
     this.pendingLoad = undefined;
@@ -109,19 +117,14 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       );
       this.frameworkSeatByEngineSeat = this.seatOrder.map((sid) => players.find((p) => p.sessionId === sid)?.seat ?? -1);
     } else {
-      this.engine = WF.createGame(players.length, seed, {
-        startingLives: this.state.startingLives,
-        splashHit: this.state.splashHit,
-        splashMiss: this.state.splashMiss,
-        mainHit: this.state.mainHit,
-        mainMiss: this.state.mainMiss,
-        handLimit: this.state.handLimit,
-        shopCost: this.state.shopCost,
-        eventDensity: this.state.eventDensity,
-        stormDraw: this.state.stormDraw,
-        stormThrows: this.state.stormThrows,
-        maxReactions: this.state.maxReactions,
-      }, players.map((p) => p.nickname)); // names → readable opening-draw log
+      const { options } = WF_MODES[this.state.mode as WFMode];
+      this.engine = WF.createGame(
+        players.length,
+        seed,
+        { ...options, ...this.rules },
+        players.map((p) => p.nickname), // names → readable log
+        this.state.fighters ? this.dealFighters(players, seed) : undefined,
+      );
       this.seatOrder = players.map((p) => p.sessionId);
       this.frameworkSeatByEngineSeat = players.map((p) => p.seat);
     }
@@ -130,7 +133,7 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     this.botBrains.clear();
     this.seatOrder.forEach((sid, i) => {
       if (sid && this.state.players.get(sid)?.isBot) {
-        this.botBrains.set(sid, new WF.GreedyPolicy((seed ^ ((i + 1) * 0x5bd1e995)) >>> 0));
+        this.botBrains.set(sid, new WF.SmartPolicy((seed ^ ((i + 1) * 0x5bd1e995)) >>> 0));
       }
     });
 
@@ -173,19 +176,8 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
 
   protected override onSaveStaged(parsed: unknown): void {
     const o = (parsed as ParsedSave).options;
-    this.state.startingLives = o.startingLives;
-    this.state.splashHit = o.splashHit;
-    this.state.splashMiss = o.splashMiss;
-    this.state.mainHit = o.mainHit;
-    this.state.mainMiss = o.mainMiss;
-    this.state.handLimit = o.handLimit;
-    this.state.shopCost = o.shopCost;
-    this.state.eventDensity = o.eventDensity;
-    this.state.stormDraw = o.stormDraw;
-    this.state.stormThrows = o.stormThrows;
-    this.state.maxReactions = o.maxReactions;
-    this.state.turnSeconds = o.turnSeconds;
-    this.state.reactionSeconds = o.reactionSeconds;
+    this.state.mode = o.mode;
+    this.state.fighters = o.fighters;
   }
 
   protected override parseSave(raw: unknown): ParsedSave | null {
@@ -199,21 +191,7 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
         const p = sid ? this.state.players.get(sid) : undefined;
         return { nickname: this.state.seats[i]?.nickname ?? `Seat ${i + 1}`, isBot: p?.isBot === true, gone: !p };
       }),
-      options: {
-        startingLives: this.state.startingLives,
-        splashHit: this.state.splashHit,
-        splashMiss: this.state.splashMiss,
-        mainHit: this.state.mainHit,
-        mainMiss: this.state.mainMiss,
-        handLimit: this.state.handLimit,
-        shopCost: this.state.shopCost,
-        eventDensity: this.state.eventDensity,
-        stormDraw: this.state.stormDraw,
-        stormThrows: this.state.stormThrows,
-        maxReactions: this.state.maxReactions,
-        turnSeconds: this.state.turnSeconds,
-        reactionSeconds: this.state.reactionSeconds,
-      },
+      options: { mode: this.state.mode as WFMode, fighters: this.state.fighters },
     });
   }
 
@@ -247,7 +225,7 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     const res = parseResolution(payload);
     if (!res) return;
     try {
-      this.engine = WF.applyResolution(this.engine, res).state;
+      this.engine = res.kind === "ROLL" ? WF.applyRoll(this.engine, seat).state : WF.applyResolution(this.engine, res).state;
     } catch {
       return; // illegal for the current await: reject silently
     }
@@ -258,12 +236,30 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     if (this.state.phase !== Phase.LOBBY) return;
     if (client.sessionId !== this.state.hostSessionId) return;
     if (typeof payload !== "object" || payload === null) return;
-    const { key, value } = payload as { key?: unknown; value?: unknown };
-    if (typeof key !== "string" || typeof value !== "number" || !Number.isFinite(value)) return;
-    const setting = wfSettingByKey(key);
-    if (!setting) return;
-    const v = Math.min(setting.max, Math.max(setting.min, Math.round(value)));
-    (this.state as unknown as Record<string, number>)[key] = v;
+    const { mode, fighters } = payload as { mode?: unknown; fighters?: unknown };
+    if (WF_MODE_IDS.includes(mode as WFMode)) this.state.mode = mode as WFMode;
+    if (typeof fighters === "boolean") this.state.fighters = fighters;
+  }
+
+  /** Lobby: pick a fighter nobody else has, or "" to let go of yours. */
+  private handleFighter(client: Client, payload: unknown): void {
+    if (this.state.phase !== Phase.LOBBY || typeof payload !== "object" || payload === null) return;
+    const player = this.state.players.get(client.sessionId) as WaterFightPlayer | undefined;
+    const { fighter } = payload as { fighter?: unknown };
+    if (!player || (fighter !== "" && !FIGHTER_IDS.includes(fighter as WF.FighterKind))) return;
+    if (fighter !== "" && this.allPlayers().some((p) => p !== player && p.fighter === fighter)) return;
+    player.fighter = fighter as string;
+  }
+
+  /** Everyone's pick, with the free fighters dealt at random to anyone who didn't choose. */
+  private dealFighters(players: WaterFightPlayer[], seed: number): WF.FighterKind[] {
+    const free = FIGHTER_IDS.filter((f) => !players.some((p) => p.fighter === f));
+    let x = seed >>> 0;
+    return players.map((p) => {
+      if (p.fighter) return p.fighter as WF.FighterKind;
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+      return free.splice(Math.floor((x / 4294967296) * free.length), 1)[0]!;
+    });
   }
 
   // ---- the funnel ---------------------------------------------------------
@@ -365,8 +361,11 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
 
   // ---- auto-advance (bots / vacated / disconnected / idle) ----------------
 
+  /** The seat to act for next. Everyone rolls at once at the start, so the computer players
+   *  and empty seats go ahead there instead of waiting behind a person. */
   private awaitedSeat(): number {
-    return this.engine.awaiting.seats[0] ?? -1;
+    const { kind, seats } = this.engine.awaiting;
+    return (kind === "ROLL" ? seats.find((s) => this.isAutoSeat(s)) : undefined) ?? seats[0] ?? -1;
   }
 
   private isAutoSeat(seat: number): boolean {
@@ -377,12 +376,8 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     return p.isBot === true || p.connected === false;
   }
 
-  private timeoutSecondsFor(kind: string): number {
-    // SPLASH_DRAW is the turn player's own action, so it honors the turn timer
-    // (and "turn timer off"), like MOVE/DISCARD — not the reaction timer.
-    return kind === "MOVE" || kind === "DISCARD" || kind === "SPLASH_DRAW"
-      ? this.state.turnSeconds
-      : this.state.reactionSeconds;
+  private timeoutSecondsFor(kind: AwaitKind): number {
+    return kind === "MOVE" || kind === "DISCARD" ? this.state.turnSeconds : this.state.reactionSeconds;
   }
 
   private scheduleAuto(): void {
@@ -397,16 +392,10 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       this.autoTimer = this.clock.setTimeout(() => this.autoPlay(seat), this.botDelayMs);
       return;
     }
-    let ms = this.timeoutSecondsFor(this.engine.awaiting.kind) * 1000;
+    const ms = this.timeoutSecondsFor(this.engine.awaiting.kind) * 1000;
     if (ms <= 0) {
-      // The interactive Splash draw must always make progress: even with the turn
-      // timer off, cap a connected-but-idle attacker's wait so the table can't
-      // stall forever (applyGentle then auto-draws). Other awaits wait for the human.
-      if (this.engine.awaiting.kind === "SPLASH_DRAW") ms = SPLASH_DRAW_FLOOR_MS;
-      else {
-        this.state.actionDeadline = 0; // wait for the human
-        return;
-      }
+      this.state.actionDeadline = 0; // timers off (tests): wait for the human
+      return;
     }
     this.state.actionDeadline = Date.now() + ms;
     this.autoTimer = this.clock.setTimeout(() => this.autoPlay(seat), ms);
@@ -421,7 +410,11 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     const sid = this.seatOrder[seat];
     const isBot = !!sid && this.state.players.get(sid)?.isBot === true;
     try {
-      if (isBot) {
+      if (this.engine.awaiting.kind === "ROLL") {
+        // Out of time: roll for everyone still holding the dice, not one per timer.
+        const late = this.isAutoSeat(seat) ? [seat] : [...this.engine.awaiting.seats];
+        for (const s of late) this.engine = this.rollFor(s);
+      } else if (isBot) {
         const policy = this.botBrains.get(sid) ?? this.ghost;
         const a = this.engine.awaiting;
         this.engine =
@@ -435,6 +428,14 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       return;
     }
     this.afterApply();
+  }
+
+  /** One opening roll, keeping the events of the rolls before it in the same go. */
+  private rollFor(seat: number): GameState {
+    const earlier = this.engine.events;
+    const next = WF.applyRoll(this.engine, seat).state;
+    next.events = [...earlier, ...next.events];
+    return next;
   }
 
   /** The safe "do nothing" decision for the current await (pass / END_TURN / discard). */
@@ -457,6 +458,9 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
         break;
       case "EXTRA_THROW":
         res = { kind: "EXTRA", action: "pass" };
+        break;
+      case "POWER_SAVE":
+        res = { kind: "POWER_SAVE", use: "pass" };
         break;
       case "SPLASH_DRAW":
         res = { kind: "DRAW_SPLASH" }; // a vacated/disconnected/idle attacker auto-flips
@@ -517,6 +521,16 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     WF_STACK_IDS.forEach((id, i) => {
       this.state.stackCounts[i] = e.stacks[id].length;
     });
+    const up = WF.faceUpCards(e);
+    if (up.length !== this.state.shop.length || up.some((c, i) => this.state.shop[i]?.id !== c.id)) {
+      this.state.shop.clear();
+      for (const c of up) this.state.shop.push(new WaterFightCard().assign({ id: c.id, kind: c.kind }));
+    }
+    this.state.supportUsed = e.supportUsed;
+    this.state.shopped = e.shopped;
+    this.state.fighterMoved = e.fighterMoved;
+    this.state.maxLives = e.options.startingLives;
+    this.state.shopCost = e.options.shopCost;
 
     e.players.forEach((p, i) => {
       const seat = this.state.seats[i];
@@ -527,6 +541,14 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       seat.handCount = p.hand.length;
       seat.freezeOut = p.statuses.freezeOut;
       seat.noShop = p.statuses.noShop;
+      seat.sureShot = p.statuses.sureShot;
+      seat.cannonball = p.statuses.cannonball;
+      seat.quickHands = p.statuses.quickHands;
+      seat.stormHits = p.stormHits;
+      seat.comebackUsed = p.comebackUsed;
+      seat.fighter = p.fighter ?? "";
+      seat.fighterUses = p.fighterUses;
+      seat.roll = e.rolls[i]?.at(-1) ?? 0;
       if (!this.seatOrder[i]) {
         seat.gone = true;
         seat.sessionId = "";
@@ -555,6 +577,10 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       this.state.attackDamage = atk.damage;
       this.state.attackSoaker = atk.soaker;
     } else {
+      if (e.pendingFlip) {
+        this.state.attackerSeat = e.pendingFlip.attacker;
+        this.state.attackTarget = e.pendingFlip.target;
+      }
       this.state.attackKind = "";
       this.state.attackBlockNumber = 0;
       this.state.attackDamage = 0;
