@@ -171,7 +171,7 @@ describe("BaseGameRoom framework", () => {
     });
 
     host.send(LobbyMsg.KICK, { sessionId: guest.sessionId });
-    await room.waitForNextPatch();
+    await until(() => room.state.players.size === 1);
 
     assert.strictEqual(room.state.players.size, 1);
     assert.ok(!room.state.players.has(guest.sessionId));

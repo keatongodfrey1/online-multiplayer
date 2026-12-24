@@ -407,7 +407,7 @@ export class SpaceChase2View implements GameView {
     this.closeCard();
     this.sceneHost.innerHTML = "";
     this.stageEl.classList.remove("shake");
-    this.stageEl.querySelector(".sc2-bigbanner")?.remove();
+    this.root.querySelectorAll(".sc2-bigbanner").forEach((b) => b.remove());
     this.fx.clear();
     this.groundFx.clear();
     this.ensureBoard();
@@ -1164,6 +1164,8 @@ export class SpaceChase2View implements GameView {
     if (this.locked()) return;
     this.lock = { seq: this.maxSeq(), until: performance.now() + LOCK_MS };
     this.room.send(SC2Msg.ACTION, payload);
+    // They've moved: YOUR TURN must not hang over what comes next.
+    this.root.querySelectorAll(":scope > .sc2-bigbanner").forEach((b) => b.remove());
     this.renderSide();
     setTimeout(() => !this.destroyed && this.renderSide(), LOCK_MS + 20);
   }

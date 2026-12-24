@@ -88,8 +88,9 @@ return  -> onReconnect: connected = true, game hooks
            onPlayerReconnected(player) + syncPrivate(client)
 gone    -> onLeave (consented quit, kick, or grace expired):
            remove player, migrate host if needed, game hook
-           onPlayerLeftForGood(player); if playing and players <
-           minPlayers -> endGame("abandoned")
+           onPlayerLeftForGood(player); if playing and
+           endsWhenPlayerLeaves() (default: players < minPlayers)
+           -> endGame("abandoned")
 end     -> game calls this.endGame("win:<seat>" | "draw" | "abandoned");
            phase="ended"; game hook onGameEnded() (stop timers/loops here)
 rematch -> every player sends LobbyMsg.REMATCH -> phase="playing",
@@ -114,7 +115,13 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
 - **Reconnection + host migration** (always on): abnormal drops hold the
   seat for `reconnectionGraceSeconds` (default 180 - tuned for tablets that
   lock their screen mid-game); the host role migrates automatically when the
-  host leaves. A game does nothing for this.
+  host leaves. A game does nothing for this. The page keeps retrying for a
+  little longer than that (`RECONNECT` in `client/src/framework/GameClient.ts`:
+  raise it with the grace period), then says the connection was lost and offers
+  Rejoin.
+- **Playing on after someone leaves**: a game whose bots fly empty seats can
+  override `endsWhenPlayerLeaves()`, and `playersToStart()` so a save made after
+  a departure can start with fewer people. Only Space Chase does today.
 - **AI bots** (`supportsBots = true`): the framework owns the lobby roster
   entry (LobbyMsg.ADD_BOT, naming, removal); the game plays the bot's turns
   off `player.isBot` and may read a difficulty choice in `onBotAdded`.

@@ -3061,7 +3061,7 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   }
   /* The history takes all the room that's left, and scrolls on its own. */
   .sc2-history {
-    flex: 1 0 200px;
+    flex: 1 0 120px;
     min-height: 0;
     overflow: auto;
     scrollbar-color: #46546b transparent;
@@ -3196,6 +3196,15 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
 }
 .sc2-prompt button.sc2-artbtn.draw_card:hover:not(:disabled) {
   background-image: url("/games/spacechase2/ui/btn_draw_card_hover.png");
+}
+/* A thumb's worth of room, even where the picture is small. */
+.sc2-artbtn::after {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
+.sc2-prompt button.sc2-artbtn {
+  position: relative;
 }
 .sc2-artbtn:active:not(:disabled) {
   transform: translateY(2px);
@@ -3521,8 +3530,10 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
 
 /* ---- the movement history ---- */
 .sc2-history {
-  flex: none;
   outline-offset: -2px;
+}
+.sc2-details.open .sc2-history {
+  flex: none;
 }
 .sc2-history h3 {
   position: sticky;
@@ -4356,8 +4367,9 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
     height: 26px;
   }
   .sc2-quick .sc2-framebtn {
-    font-size: 0.95rem;
-    border-width: 14px 10px;
+    font-size: 0.9rem;
+    border-width: 14px 13px;
+    border-image-width: 14px 13px;
   }
   .sc2-quick .sc2-thumb,
   .sc2-quick .sc2-die.small {
@@ -4411,6 +4423,9 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
 }
 
 /* ---- How to Play ---- */
+.sc2-howto-host .sc2-modal-backdrop {
+  z-index: 85; /* above the pause menu that opens it */
+}
 .sc2-modal {
   box-sizing: border-box;
   position: relative;

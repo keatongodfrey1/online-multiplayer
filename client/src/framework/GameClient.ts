@@ -159,6 +159,9 @@ export function friendlyJoinError(error: unknown): string {
       break;
   }
   const msg = (e?.message || "").toLowerCase();
+  if (msg.includes("failed to fetch") || msg.includes("load failed") || msg.includes("networkerror")) {
+    return "Can't reach the game. Check your internet and try again.";
+  }
   if (msg.includes("not found") || msg.includes("locked") || msg.includes("no longer exists")) {
     return "Game not found. Check the code - or the game may have ended.";
   }

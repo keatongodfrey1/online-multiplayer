@@ -9,7 +9,7 @@ import type { BaseState } from "@backbone/shared";
 import { NameProblem, openArcade } from "./arcade/arcadeScreen.js";
 import { GameClient, friendlyJoinError, isNameProblem } from "./framework/GameClient.js";
 import type { GameDefinition } from "./framework/GameView.js";
-import { clearSession, loadNickname, loadSession, saveNickname } from "./framework/session.js";
+import { clearSession, loadNickname, loadSession, saveNickname, saveSession } from "./framework/session.js";
 import { installWakeUpHandler } from "./framework/wakeUp.js";
 import { getGame } from "./games/registry.js";
 import { RoomScreen } from "./lobby/RoomScreen.js";
@@ -143,7 +143,13 @@ async function boot(): Promise<void> {
   // so the param must never re-trigger a join. Resume wins over the invite code.
   const inviteCode = takeInviteCode();
   const before = loadSession();
-  const resumed = await client.tryResume();
+  let resumed = await client.tryResume();
+  if (!resumed && before && !inviteCode && isReload()) {
+    // The held seat has gone, but some games let you take it back by name.
+    saveSession(before);
+    resumed = await client.rejoin().catch(() => null);
+    if (!resumed) clearSession();
+  }
   if (resumed) {
     enterRoom(resumed.room, resumed.gameType);
   } else if (before && !inviteCode && isReload()) {
