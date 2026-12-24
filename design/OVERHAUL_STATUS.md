@@ -42,9 +42,10 @@ Approved by the owner: "fix all 22 bugs and make the four improvements". How eac
 - A race now goes on when someone leaves, even with 2 players: a computer flies their ship and they can come back with the code.
 - A card someone is reading waits up to 8 seconds (6 on Fast, 4 on Turbo), and everyone waits together.
 - Continue on the winner's screen moves on only the player who taps it.
+- When you pick a player, your own ship is last in the list.
 - Lost connections: every game now keeps trying for as long as the seat is held, then offers Rejoin.
 
-Ideas from the review that are **not approved**: three zones on the board (needs new art), faster races with 5 or 6 players, a stronger Afterburner or Tube Rider, card and ability wording, rematch changes, invite links, moving "Me" to the end of the list when picking a player. Several of these change how the game plays.
+Ideas from the review that are **not approved**: three zones on the board (needs new art), faster races with 5 or 6 players, a stronger Afterburner or Tube Rider, card and ability wording, rematch changes, invite links. Several of these change how the game plays.
 
 ## Water Fight: open items
 
