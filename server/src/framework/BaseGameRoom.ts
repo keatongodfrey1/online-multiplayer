@@ -295,7 +295,22 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     }
   }
 
-  async onDrop(client: Client, code?: number) {
+  /**
+   * Colyseus asks this when somebody comes back with a token. If the old
+   * connection still looks alive (a second tab, or a phone that changed
+   * networks) it closes that one, so say why first.
+   */
+  override checkReconnectionToken(token: string) {
+    this.clients.find((c) => c.reconnectionToken === token)?.send(ServerMsg.MOVED, {});
+    return super.checkReconnectionToken(token);
+  }
+
+  /**
+   * Don't wait here for the player to come back. When Colyseus closes a
+   * connection itself, it does so only once this returns, and by then the old
+   * client object would point at the player's NEW connection and close that.
+   */
+  onDrop(client: Client, code?: number) {
     const player = this.state.players.get(client.sessionId);
     if (!player) return;
 
@@ -308,17 +323,19 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
         : this.lobbyGraceSeconds;
     const reconnection = this.allowReconnection(client, grace);
     this.pendingReconnections.set(client.sessionId, reconnection);
-    try {
-      await reconnection;
-      // Success path is handled by onReconnect().
-    } catch {
+    const settled = () => {
+      if (this.pendingReconnections.get(client.sessionId) === reconnection) {
+        this.pendingReconnections.delete(client.sessionId);
+      }
+    };
+    reconnection.then(settled, () => {
       // Grace period expired, the player was kicked, or the room is
       // disposing. onLeave performs the permanent removal too;
       // removePlayerForGood is idempotent either way.
+      settled();
       this.removePlayerForGood(client.sessionId);
-    } finally {
-      this.pendingReconnections.delete(client.sessionId);
-    }
+    });
+    // Success is handled by onReconnect().
   }
 
   onReconnect(client: Client) {

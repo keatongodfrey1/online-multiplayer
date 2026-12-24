@@ -115,7 +115,7 @@ function enterRoom(room: Room<any, BaseState>, gameType: string): void {
   const screen = new RoomScreen(room, game, {
     onExit(notice) {
       currentRoom = undefined;
-      clearSession();
+      clearSession(room.reconnectionToken);
       if (game.openTitleScreen) showTitle(game, "menu", notice);
       else showHome({ notice, from: gameType });
     },
