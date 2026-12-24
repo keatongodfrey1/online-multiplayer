@@ -6,6 +6,7 @@ import {
   ARENA_HEIGHT,
   ARENA_PELLET_COUNT,
   ARENA_PLAYER_RADIUS,
+  ARENA_PLAYER_SPEED,
   ARENA_WIDTH,
   ArenaMsg,
   type ArenaPlayer,
@@ -83,15 +84,30 @@ describe("dot arena", () => {
     const { room, a } = await startedGame();
     const me = playerOf(room, a.sessionId);
 
+    // Start at the left wall so there is a full field of open space to the
+    // right: the right wall must not cut short (and so hide) a too-fast move.
+    me.x = ARENA_PLAYER_RADIUS;
+
+    // Measure speed per simulation tick, not per wall-clock time: the number
+    // of ticks that land in a sleep() varies with timer jitter and CPU load.
+    const sim = room as unknown as { tick(dt: number): void };
+    const runTick = sim.tick.bind(room);
+    let topSpeed = 0;
+    sim.tick = (dt) => {
+      const before = me.x;
+      runTick(dt);
+      topSpeed = Math.max(topSpeed, (me.x - before) / dt);
+    };
+
     // Forged oversized input must not exceed normal speed (it gets
     // clamped + normalized to length 1).
     a.send(ArenaMsg.INPUT, { dx: 1000, dy: 0 });
-    const x0 = me.x;
+    await until(() => topSpeed > 0); // input arrived and moved the player
     await sleep(250);
-    const speed = (me.x - x0) / 0.25;
+    // 0.01 only absorbs float32 rounding of the synced x coordinate.
     assert.ok(
-      speed <= 230 || me.x >= ARENA_WIDTH - ARENA_PLAYER_RADIUS - 1,
-      `speed ${speed.toFixed(0)} u/s must not exceed the limit`
+      topSpeed <= ARENA_PLAYER_SPEED + 0.01,
+      `speed ${topSpeed.toFixed(2)} u/s must not exceed ${ARENA_PLAYER_SPEED}`
     );
 
     // Keep holding right: must stop at the wall.
