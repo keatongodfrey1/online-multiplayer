@@ -212,7 +212,7 @@ export class SpaceChase2View implements GameView {
             <svg class="sc2-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Race track"><g class="sc2-world"></g><g class="sc2-ground"></g><g class="sc2-ships"></g><g class="sc2-fx"></g></svg>
             <div class="sc2-rail" aria-hidden="true"></div>
             <div class="sc2-dicetray" hidden></div>
-            <button class="sc2-framebtn sc2-back" data-act="follow" hidden>Back to the race</button>
+            <button class="sc2-framebtn sc2-lookback" data-act="follow" hidden>Back to the race</button>
             <div class="sc2-rolloff" hidden></div>
           </div>
         </div>
@@ -562,7 +562,7 @@ export class SpaceChase2View implements GameView {
     const target = Math.min(t.height - viewH, Math.max(0, look && "y" in look ? look.y : fy - viewH * 0.55));
     if (look && "y" in look) look.y = target; // stop at the ends of the board
     this.camY = this.camY < 0 || this.drag ? target : this.camY + (target - this.camY) * (look && "y" in look ? 0.35 : 0.08);
-    this.stageEl.querySelector<HTMLElement>(".sc2-back")!.hidden = !look;
+    this.stageEl.querySelector<HTMLElement>(".sc2-lookback")!.hidden = !look;
     this.svg.setAttribute("viewBox", `0 ${this.camY.toFixed(1)} ${WORLD_W} ${viewH.toFixed(1)}`);
     // Parallax: the nebula and debris layers drift against the camera for depth.
     this.svg.querySelector(".sc2-bg-mid")?.setAttribute("transform", `translate(0 ${(this.camY * PARALLAX.mid).toFixed(1)})`);
@@ -1358,7 +1358,7 @@ export class SpaceChase2View implements GameView {
     const reordering = this.state.prompt.kind === "reorder";
     if (this.reordering && !reordering) this.peek = null;
     this.reordering = reordering;
-    this.stageEl.querySelector<HTMLElement>(".sc2-topbtns")!.hidden = !!this.state.result?.pending;
+    this.stageEl.querySelector<HTMLElement>(".sc2-topbtns")!.hidden = this.raceOver();
     const part = (sel: string) => this.sideEl.querySelector<HTMLElement>(sel)!;
     const prompt = part(".sc2-prompt");
     prompt.classList.toggle("mine", myMove);
@@ -1455,10 +1455,15 @@ export class SpaceChase2View implements GameView {
     });
   }
 
+  /** Over, and the winning move has played: never give the finish away early. */
+  private raceOver(): boolean {
+    return !!this.state.result?.pending && !this.busy();
+  }
+
   private renderPrompt(myMove: boolean): string {
     const s = this.state;
     const mine = this.myShip();
-    if (s.result?.pending) return `<p>The race is over!</p>`;
+    if (this.raceOver()) return `<p>The race is over!</p>`;
     if (this.busy() && !myMove) return `<p class="muted">Watch the board…</p>`;
     if (s.gamePhase === "rolloff") {
       const waiting = [...s.rolloffPending];

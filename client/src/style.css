@@ -3035,6 +3035,13 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   flex: none;
   min-width: 160px;
   margin-top: auto;
+  z-index: 2;
+  /* A solid strip, so nothing shows through or sits against the button. */
+  box-shadow: 0 0 0 8px #0c0d18;
+  background-color: #0c0d18;
+}
+.sc2-details.open > .sc2-table {
+  margin-bottom: 14px;
 }
 /* Sideways and tall enough: the crew stays open beside the board. */
 @media (orientation: landscape) {
@@ -3104,7 +3111,7 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
 .sc2-svg.dragging {
   cursor: grabbing;
 }
-.sc2-back {
+.sc2-lookback {
   position: absolute;
   z-index: 4;
   bottom: 10px;
@@ -4145,6 +4152,18 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   border-image: url("/games/spacechase2/ui/ui_panel.png") 64 / 14px stretch;
   background: rgba(16, 16, 26, 0.85);
   background-clip: padding-box;
+}
+@media (orientation: portrait) and (max-width: 520px) {
+  /* 5 or 6 ships on a phone: three to a row, or the last row falls off the board. */
+  .sc2-rolloff:has(.sc2-baycell:nth-child(5)) {
+    padding-inline: 11%;
+  }
+  .sc2-bays:has(.sc2-baycell:nth-child(5)) {
+    gap: 5px;
+  }
+  .sc2-bays:has(.sc2-baycell:nth-child(5)) .sc2-baycell {
+    width: 95px;
+  }
 }
 .sc2-baycell.first {
   filter: drop-shadow(0 0 8px var(--warn));
