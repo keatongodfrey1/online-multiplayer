@@ -32,7 +32,8 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 | Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs, none of which crash or freeze a race. **Waiting for the owner to choose what gets fixed.** |
 | Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64. Five art runs are left. |
 | The Perfect Palace (`perfectpalace`) | Gameplay review in progress. Likely the next overhaul. |
-| Catan, Splendor, Paper.io, Tic Tac Toe, Arena | Not started. They open Game Night's old lobby after START. |
+| Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. The owner chose a new version, **Fade**. Shared bugs first, then its rules. Look not chosen yet. |
+| Catan, Splendor, Paper.io, Arena | Not started. They open Game Night's old lobby after START. |
 | Old Space Chase (`spacechase`) | Kept on purpose, with no arcade cabinet. Don't delete it until the owner asks. |
 
 ## Space Chase: suggested next round
@@ -46,6 +47,15 @@ Not approved yet. None of it needs new art.
 - Give the dice a bigger moment, with the total shown.
 
 Later ideas: three zones on the board (needs new art), faster races with 5 or 6 players, a stronger Afterburner. The last two change how the game plays.
+
+## Tic-Tac-Toe becomes Fade: decided so far
+
+- **Rules:** three marks each, and a fourth makes your oldest vanish. Three in a row wins the round, first to three rounds.
+- **From round 2** each round opens with two X and two O already on the board, picked only from layouts the solver proved fair.
+- **Quitting** gives the other player the win. Losing signal pauses your clock, up to two minutes in total per match.
+- **Computer opponents:** easy, medium and hard, starting on easy.
+- **Order:** the shared bugs from the review, then the rules and computer players, then the look.
+- **Still open:** the look. Mockups of Reactor, Monster Lockers and Temple of Embers are with the owner.
 
 ## Water Fight: open items
 

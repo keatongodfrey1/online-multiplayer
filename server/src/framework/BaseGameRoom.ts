@@ -32,6 +32,7 @@ import {
   Phase,
   ServerMsg,
 } from "@backbone/shared";
+import { cleanNickname, nicknameKey } from "./nickname.js";
 import { generateUniqueRoomCode, releaseRoomCode } from "./roomCodes.js";
 import "./encoderConfig.js"; // side effect: raise the schema encode buffer (see file)
 
@@ -88,6 +89,17 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   reconnectionGraceSeconds = 180;
   /** Seconds a disconnected player's seat is held in the lobby. */
   lobbyGraceSeconds = 30;
+  /**
+   * Total seconds each player may be disconnected per game, across all their
+   * drops. Leave undefined for no total (each drop then gets the full grace
+   * period): long games on tablets that fall asleep want that. Set it for short
+   * games, where dropping on purpose would otherwise stall the turn clock.
+   */
+  protected awayBudgetSeconds?: number;
+  /** A drop is always held at least this long, so a page refresh never costs the seat. */
+  protected minGraceSeconds = 10;
+  /** When a leaver ends the game and one player is left, does that player win? */
+  protected lastPlayerWins = false;
 
   // ---- per-game hooks ----------------------------------------------------
   /** Create this game's player object (a BasePlayer subclass instance). */
@@ -185,6 +197,12 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
   /** Pending reconnection handles, so a kick can cancel one. */
   private pendingReconnections = new Map<string, { reject: Function }>();
+  /** When each held seat is given up; restarted if a game starts meanwhile. */
+  private graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Milliseconds each player has been away this game (see awayBudgetSeconds). */
+  private awayMs = new Map<string, number>();
+  /** When the current game started. */
+  private startedAt = 0;
 
   /** Server->client keepalive timer (see ConnectionMsg); stopped on dispose. */
   private keepAlive?: ReturnType<typeof setInterval>;
@@ -270,7 +288,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       throw new ServerError(JoinError.ROOM_FULL, "This game is full.");
     }
     for (const existing of this.state.players.values()) {
-      if (existing.nickname.toLowerCase() === nickname.toLowerCase()) {
+      if (nicknameKey(existing.nickname) === nicknameKey(nickname)) {
         throw new ServerError(
           JoinError.DUPLICATE_NICKNAME,
           `Someone here is already called "${existing.nickname}". Pick another name.`
@@ -302,12 +320,12 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     player.connected = false;
     this.onPlayerDropped(player);
 
-    const grace =
-      this.state.phase === Phase.PLAYING
-        ? this.reconnectionGraceSeconds
-        : this.lobbyGraceSeconds;
-    const reconnection = this.allowReconnection(client, grace);
+    // "manual": we time the grace period ourselves, so that a game starting
+    // while someone is away can give them the in-game grace instead.
+    const reconnection = this.allowReconnection(client, "manual");
     this.pendingReconnections.set(client.sessionId, reconnection);
+    this.armGraceTimer(client.sessionId);
+    const droppedAt = Date.now();
     try {
       await reconnection;
       // Success path is handled by onReconnect().
@@ -317,8 +335,29 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       // removePlayerForGood is idempotent either way.
       this.removePlayerForGood(client.sessionId);
     } finally {
+      clearTimeout(this.graceTimers.get(client.sessionId));
+      this.graceTimers.delete(client.sessionId);
       this.pendingReconnections.delete(client.sessionId);
+      const away = Date.now() - Math.max(droppedAt, this.startedAt);
+      this.awayMs.set(client.sessionId, (this.awayMs.get(client.sessionId) ?? 0) + away);
     }
+  }
+
+  /** (Re)start the countdown on a disconnected player's held seat. */
+  private armGraceTimer(sessionId: string): void {
+    clearTimeout(this.graceTimers.get(sessionId));
+    let seconds = this.lobbyGraceSeconds;
+    if (this.state.phase === Phase.PLAYING) {
+      seconds = this.reconnectionGraceSeconds;
+      if (this.awayBudgetSeconds !== undefined) {
+        const left = this.awayBudgetSeconds - (this.awayMs.get(sessionId) ?? 0) / 1000;
+        seconds = Math.min(seconds, Math.max(this.minGraceSeconds, left));
+      }
+    }
+    this.graceTimers.set(
+      sessionId,
+      setTimeout(() => this.pendingReconnections.get(sessionId)?.reject(new Error("grace over")), seconds * 1000)
+    );
   }
 
   onReconnect(client: Client) {
@@ -335,6 +374,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
   async onDispose() {
     if (this.keepAlive) clearInterval(this.keepAlive);
+    for (const timer of this.graceTimers.values()) clearTimeout(timer);
     await releaseRoomCode(this.presence, this.roomId);
   }
 
@@ -344,7 +384,9 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   protected endGame(reason: string): void {
     if (this.state.phase !== Phase.PLAYING) return;
     this.state.phase = Phase.ENDED;
-    this.state.endReason = reason;
+    const [last] = [...this.state.players.values()];
+    const lastStanding = this.lastPlayerWins && this.state.players.size === 1 && last;
+    this.state.endReason = reason === EndReason.ABANDONED && lastStanding ? this.winBySeat(last.seat) : reason;
     this.onGameEnded();
   }
 
@@ -364,6 +406,11 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       player.wantsRematch = false;
     }
     this.state.phase = Phase.PLAYING;
+    this.startedAt = Date.now();
+    this.awayMs.clear();
+    // Someone may have dropped in the lobby or on the results: their seat now
+    // gets the in-game grace period, not what was left of the short one.
+    for (const sessionId of this.graceTimers.keys()) this.armGraceTimer(sessionId);
     if (!this.allowLateJoin) {
       void this.lock();
     }
@@ -559,7 +606,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   }
 
   private validateNickname(raw: unknown): string {
-    const nickname = typeof raw === "string" ? raw.trim() : "";
+    const nickname = typeof raw === "string" ? cleanNickname(raw) : "";
     if (
       nickname.length < NICKNAME_MIN_LENGTH ||
       nickname.length > NICKNAME_MAX_LENGTH
