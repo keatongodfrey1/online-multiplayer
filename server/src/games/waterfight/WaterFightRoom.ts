@@ -31,7 +31,7 @@ import {
 import { BaseGameRoom } from "../../framework/BaseGameRoom.js";
 import { grantPrivateView, revokePrivateView } from "../../framework/privateState.js";
 import { parseMove, parseResolution } from "./sanitize.js";
-import { type ParsedSave, parseSave, serializeSave } from "./save.js";
+import { type ParsedSave, parseSave, type SaveSeat, serializeSave } from "./save.js";
 
 type GameState = WF.GameState;
 type Policy = WF.Policy;
@@ -44,6 +44,8 @@ const LOG_CAP = 80;
  *  reduce; enough for a reconnect catch-up without bloating the full-state encode). */
 const EVENTS_CAP = 30;
 const NORMAL_PACE_MS = 700;
+/** How long the table waits for someone whose connection dropped before passing for them. */
+const AWAY_WAIT_MS = 15_000;
 
 export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
   state = new WaterFightState();
@@ -61,8 +63,9 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
   /** Framework seat index by engine seat (for "win:<seat>"). */
   public frameworkSeatByEngineSeat: number[] = [];
 
-  private ghost: Policy = new WF.RandomPolicy(1);
-  public botBrains = new Map<string, Policy>();
+  /** The computer player for each engine seat: every bot, and whoever has left for good. */
+  private brains = new Map<number, Policy>();
+  private seed = 0;
   /** The table's pace: how long a computer player thinks. The time the screens need to show
    *  the last move is added on top and scales with it (so tests stay fast). */
   public botDelayMs = NORMAL_PACE_MS;
@@ -74,6 +77,13 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
    *  the standings screen. Long enough for the last hit to play out first (public so tests
    *  can shorten it, like botDelayMs). */
   public revealHoldMs = 15_000;
+  /** Public so tests can shorten it, like botDelayMs. */
+  public awayWaitMs = AWAY_WAIT_MS;
+  /** When each dropped player was lost, and when the ones who came back did. */
+  private lostAt = new Map<string, number>();
+  private backAt = new Map<string, number>();
+  /** When the current question was on everybody's screen. Its clock runs from here, whoever comes or goes. */
+  private askedAt = 0;
   private autoTimer?: Delayed;
   /** Auto-advance timer for the result-reveal beat (a player tap can advance early). */
   private resultTimer?: Delayed;
@@ -137,13 +147,9 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       this.frameworkSeatByEngineSeat = players.map((p) => p.seat);
     }
 
-    this.ghost = new WF.RandomPolicy((seed ^ 0x9e3779b9) >>> 0);
-    this.botBrains.clear();
-    this.seatOrder.forEach((sid, i) => {
-      if (sid && this.state.players.get(sid)?.isBot) {
-        this.botBrains.set(sid, new WF.SmartPolicy((seed ^ ((i + 1) * 0x5bd1e995)) >>> 0));
-      }
-    });
+    this.seed = seed;
+    this.brains.clear();
+    this.backAt.clear();
 
     this.state.seats.clear();
     this.grantedHands.clear();
@@ -197,10 +203,19 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       engine: this.engine,
       seats: this.seatOrder.map((sid, i) => {
         const p = sid ? this.state.players.get(sid) : undefined;
-        return { nickname: this.state.seats[i]?.nickname ?? `Seat ${i + 1}`, isBot: p?.isBot === true, gone: !p };
+        const easy = (p as WaterFightPlayer | undefined)?.easy === true;
+        return { nickname: this.state.seats[i]?.nickname ?? `Seat ${i + 1}`, isBot: p?.isBot === true, gone: !p, ...(easy ? { easy } : {}) };
       }),
       options: { mode: this.state.mode as WFMode, fighters: this.state.fighters },
     });
+  }
+
+  /** The host may ask for an Easy computer player. */
+  protected override onBotAdded(bot: WaterFightPlayer, options: unknown): void {
+    bot.easy = (options as { easy?: unknown } | null)?.easy === true;
+  }
+  protected override onLoadedBotSeated(bot: WaterFightPlayer, saved: SaveSeat): void {
+    bot.easy = saved.easy === true;
   }
 
   // ---- message handlers ---------------------------------------------------
@@ -290,11 +305,18 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     while (this.state.events.length > EVENTS_CAP) this.state.events.shift();
   }
 
+  /** The table changed without a move (someone left, or took a seat): show it, and leave the clock alone. */
+  private refresh(): void {
+    this.syncFromEngine();
+    this.scheduleAuto();
+  }
+
   private afterApply(): void {
     // Capture this reduce's public events ONCE, then clear so a later non-reduce
-    // afterApply (reclaim/leave) can't re-append. Covers human, bot, gentle, AND the
+    // sync (reclaim/leave) can't re-append. Covers human, bot, gentle, AND the
     // createGame "goes first" event — the engine clears s.events at each reduce start.
     this.showingMs = this.showTime(this.engine.events);
+    this.askedAt = Date.now() + this.showingMs;
     this.appendEvents(this.engine.events);
     this.engine.events = [];
     this.forwardReveals();
@@ -381,68 +403,67 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     else this.endGame(EndReason.DRAW);
   }
 
-  // ---- auto-advance (bots / vacated / disconnected / idle) ----------------
+  // ---- auto-advance (bots / vacated / away / idle) ------------------------
 
-  /** The seat to act for next. Everyone rolls at once at the start, so the computer players
-   *  and empty seats go ahead there instead of waiting behind a person. */
-  private awaitedSeat(): number {
-    const { kind, seats } = this.engine.awaiting;
-    return (kind === "ROLL" ? seats.find((s) => this.isAutoSeat(s)) : undefined) ?? seats[0] ?? -1;
+  /** Played by the computer: a bot, or a seat whose player left for good. */
+  private isComputer(seat: number): boolean {
+    const p = this.state.players.get(this.seatOrder[seat] || "-");
+    return !p || p.isBot === true;
   }
 
-  private isAutoSeat(seat: number): boolean {
-    const sid = this.seatOrder[seat];
-    if (!sid) return true; // vacated
-    const p = this.state.players.get(sid);
-    if (!p) return true;
-    return p.isBot === true || p.connected === false;
+  private brainOf(seat: number): Policy {
+    let brain = this.brains.get(seat);
+    if (!brain) {
+      const p = this.state.players.get(this.seatOrder[seat] || "-") as WaterFightPlayer | undefined;
+      brain = new WF.SmartPolicy((this.seed ^ ((seat + 1) * 0x5bd1e995)) >>> 0, p?.easy === true);
+      this.brains.set(seat, brain);
+    }
+    return brain;
   }
 
   private timeoutSecondsFor(kind: AwaitKind): number {
     return kind === "MOVE" || kind === "DISCARD" ? this.state.turnSeconds : this.state.reactionSeconds;
   }
 
+  /** When the game stops waiting for this seat and acts for it (Infinity = never). */
+  private actsAt(seat: number): number {
+    const soon = this.askedAt + this.botDelayMs;
+    if (this.isComputer(seat)) return Math.max(soon, Date.now() + this.botDelayMs);
+    const sid = this.seatOrder[seat]!;
+    const lost = this.lostAt.get(sid);
+    if (lost !== undefined) return Math.max(soon, lost + this.awayWaitMs);
+    const ms = this.timeoutSecondsFor(this.engine.awaiting.kind) * 1000;
+    if (ms <= 0) return Infinity; // timers off (tests): wait for the human
+    // Someone who has just come back gets a moment to look around, even on an old clock.
+    return Math.max(this.askedAt + ms, (this.backAt.get(sid) ?? 0) + this.awayWaitMs);
+  }
+
   private scheduleAuto(): void {
     this.autoTimer?.clear();
     this.autoTimer = undefined;
     if (this.state.phase !== Phase.PLAYING || !this.engine || this.engine.over) return;
-    const seat = this.awaitedSeat();
-    if (seat < 0) return;
-    const auto = this.isAutoSeat(seat);
-    if (auto) {
-      this.state.actionDeadline = 0;
-      this.autoTimer = this.clock.setTimeout(() => this.autoPlay(seat), this.showingMs + this.botDelayMs);
-      return;
-    }
-    const ms = this.timeoutSecondsFor(this.engine.awaiting.kind) * 1000;
-    if (ms <= 0) {
-      this.state.actionDeadline = 0; // timers off (tests): wait for the human
-      return;
-    }
-    this.state.actionDeadline = Date.now() + this.showingMs + ms;
-    this.autoTimer = this.clock.setTimeout(() => this.autoPlay(seat), this.showingMs + ms);
+    // One seat, except for the opening roll, when everyone still to roll may go: first due, first served.
+    let [seat, at] = [-1, Infinity];
+    for (const s of this.engine.awaiting.seats) if (this.actsAt(s) < at) [seat, at] = [s, this.actsAt(s)];
+    this.state.actionDeadline = seat < 0 || this.isComputer(seat) ? 0 : at;
+    if (seat >= 0) this.autoTimer = this.clock.setTimeout(() => this.autoPlay(seat), Math.max(0, at - Date.now()));
   }
 
-  /** Drive one decision for an awaited seat: bots play their brain, everyone else
-   *  auto-passes (the gentle default for vacated/disconnected/timed-out seats). */
+  /** Act for an awaited seat: the computer plays its own way, and anyone away or out of time
+   *  passes (so they come back to the cards they left). */
   private autoPlay(seat: number): void {
     this.autoTimer = undefined;
     if (this.state.phase !== Phase.PLAYING || !this.engine || this.engine.over) return;
-    if (this.awaitedSeat() !== seat) return; // the table already moved on
-    const sid = this.seatOrder[seat];
-    const isBot = !!sid && this.state.players.get(sid)?.isBot === true;
+    const a = this.engine.awaiting;
+    if (!a.seats.includes(seat)) return; // the table already moved on
     try {
-      if (this.engine.awaiting.kind === "ROLL") {
+      if (a.kind === "ROLL") {
         // Out of time: roll for everyone still holding the dice, not one per timer.
-        const late = this.isAutoSeat(seat) ? [seat] : [...this.engine.awaiting.seats];
+        const late = this.isComputer(seat) || this.lostAt.has(this.seatOrder[seat]!) ? [seat] : [...a.seats];
         for (const s of late) this.engine = this.rollFor(s);
-      } else if (isBot) {
-        const policy = this.botBrains.get(sid) ?? this.ghost;
-        const a = this.engine.awaiting;
-        this.engine =
-          a.kind === "MOVE"
-            ? WF.applyMove(this.engine, policy.move(this.engine)).state
-            : WF.applyResolution(this.engine, policy.resolve(this.engine)).state;
+      } else if (this.isComputer(seat)) {
+        const brain = this.brainOf(seat);
+        this.engine = (a.kind === "MOVE" ? WF.applyMove(this.engine, brain.move(this.engine)) : WF.applyResolution(this.engine, brain.resolve(this.engine))).state;
       } else {
         this.applyGentle(seat);
       }
@@ -598,6 +619,7 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       this.state.attackBlockNumber = atk.blockNumber;
       this.state.attackDamage = atk.damage;
       this.state.attackSoaker = atk.soaker;
+      this.state.attackBlocked = atk.missBlocks;
     } else {
       if (e.pendingFlip) {
         this.state.attackerSeat = e.pendingFlip.attacker;
@@ -607,6 +629,7 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       this.state.attackBlockNumber = 0;
       this.state.attackDamage = 0;
       this.state.attackSoaker = false;
+      this.state.attackBlocked = 0;
     }
     this.state.pendingKind = e.pending ? e.pending.kind : "";
     // The SPECIFIC incoming card kind, so the React banner can name it (the kind is
@@ -659,11 +682,14 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
 
   // ---- lifecycle hooks ----------------------------------------------------
 
-  protected override onPlayerDropped(): void {
-    this.scheduleAuto(); // a disconnected awaited seat becomes auto
+  protected override onPlayerDropped(player: WaterFightPlayer): void {
+    this.lostAt.set(player.sessionId, Date.now());
+    this.scheduleAuto(); // if it's their move, the table waits a little and then passes for them
   }
 
   protected override onPlayerReconnected(player: WaterFightPlayer): void {
+    this.lostAt.delete(player.sessionId);
+    this.backAt.set(player.sessionId, Date.now());
     if (this.state.phase === Phase.PLAYING) {
       const seat = this.engineSeatOf(player.sessionId);
       if (seat >= 0) this.regrantHand(player.sessionId, this.state.seats[seat]!.hand);
@@ -680,11 +706,13 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
 
   protected override onPlayerLeftForGood(player: WaterFightPlayer): void {
     this.grantedHands.delete(player.sessionId);
-    this.botBrains.delete(player.sessionId);
+    this.lostAt.delete(player.sessionId);
+    this.backAt.delete(player.sessionId);
     if (this.state.phase !== Phase.PLAYING || !this.engine || this.engine.over) return;
     const seat = this.engineSeatOf(player.sessionId);
     if (seat >= 0) {
-      this.seatOrder[seat] = ""; // vacated → ghost autopilot
+      this.seatOrder[seat] = ""; // vacated: a computer player takes it from here
+      this.brains.delete(seat);
       const s = this.state.seats[seat];
       if (s) {
         s.gone = true;
@@ -692,7 +720,13 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       }
     }
     if (this.state.players.size < this.minPlayers) return; // framework ends it "abandoned"
-    this.afterApply();
+    this.refresh();
+  }
+
+  /** Someone leaving during the ending doesn't change who won: let it play out. */
+  protected override endGame(reason: string): void {
+    if (reason === EndReason.ABANDONED && this.engine?.over && this.state.result.pending) return;
+    super.endGame(reason);
   }
 
   protected override findReclaimableSeat(): number {
@@ -708,8 +742,10 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     s.nickname = player.nickname;
     s.gone = false;
     this.applyEngineNames(); // the reclaimer's real name now shows in the log
+    this.brains.delete(seat);
+    this.backAt.set(player.sessionId, Date.now());
     this.regrantHand(player.sessionId, s.hand);
-    this.afterApply();
+    this.refresh();
   }
 
   protected override onGameEnded(): void {

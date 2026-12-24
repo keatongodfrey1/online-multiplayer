@@ -8,7 +8,7 @@
 import type { GameEvent } from "./engine/types.js";
 
 export type BeatKind =
-  | "flip" | "miss" | "throw" | "big" | "flood" | "power" | "dodge" | "block" | "react"
+  | "flip" | "miss" | "throw" | "big" | "flood" | "soaker" | "power" | "dodge" | "block" | "react"
   | "hit" | "soak" | "save" | "heal" | "support" | "event" | "fighter" | "shop" | "draw"
   | "turn" | "roll" | "comeback" | "sudden";
 
@@ -40,7 +40,7 @@ export interface ShowContext {
 }
 
 const MS: Record<BeatKind, number> = {
-  flip: 1100, miss: 950, throw: 650, big: 1350, flood: 1600, power: 950, dodge: 800, block: 1150, react: 1400,
+  flip: 1100, miss: 950, throw: 650, big: 1350, flood: 1600, soaker: 1500, power: 950, dodge: 800, block: 1150, react: 1400,
   hit: 1150, soak: 3100, save: 1800, heal: 850, support: 1700, event: 2300, fighter: 1800, shop: 1250, draw: 450,
   turn: 600, roll: 500, comeback: 2300, sudden: 2700,
 };
@@ -50,7 +50,7 @@ const BIG_HIT_MS = 2500;
 const KIND: Record<string, BeatKind> = {
   damage: "hit", soak: "soak", save: "save", heal: "heal", support: "support", event: "event", fighter: "fighter",
   shop: "shop", draw: "draw", turn: "turn", roll: "roll", comeback: "comeback", suddendeath: "sudden",
-  power: "power", dodge: "dodge", defend: "block", react: "react",
+  soaker: "soaker", power: "power", dodge: "dodge", defend: "block", react: "react",
 };
 const BIG_ATTACKS = new Set(["mega", "giant", "golden", "flashflood"]);
 

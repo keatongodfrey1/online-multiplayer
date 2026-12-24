@@ -3,9 +3,9 @@
 // catches an attack-state-machine soft-lock (the failure mode the eng review
 // flagged as critical).
 
-import { SHOP_ID_BASE, SHOP_TOTAL } from "./data.js";
+import { SHOP_ID_BASE, SHOP_TOTAL, SPREAD_KINDS, SPREAD_TOTAL } from "./data.js";
 import { livingSeats } from "./engine.js";
-import type { GameState } from "./types.js";
+import type { CardKind, GameState } from "./types.js";
 
 export function assertInvariants(s: GameState): void {
   // --- main card conservation: count only main-deck cards (ids 1..mainIdMax)
@@ -44,7 +44,9 @@ export function assertInvariants(s: GameState): void {
   // --- shop conservation: shop-id cards across stacks + hands + usedPile ---
   const shopIds = new Set<number>();
   let shopCount = 0;
-  const countShop = (c: { id: number }): void => {
+  let spread = 0;
+  const countShop = (c: { id: number; kind: CardKind }): void => {
+    if (SPREAD_KINDS.has(c.kind)) spread++;
     if (c.id >= SHOP_ID_BASE && c.id < SHOP_ID_BASE + SHOP_TOTAL) {
       shopCount++;
       shopIds.add(c.id);
@@ -53,8 +55,10 @@ export function assertInvariants(s: GameState): void {
   for (const st of ["defense", "mischief", "attack"] as const) for (const c of s.stacks[st]) countShop(c);
   for (const p of s.players) for (const c of p.hand) countShop(c);
   for (const c of s.usedPile) countShop(c);
-  if (shopCount !== SHOP_TOTAL) throw new Error(`shop card conservation: ${shopCount} != ${SHOP_TOTAL}`);
-  if (shopIds.size !== SHOP_TOTAL) throw new Error(`duplicate or missing shop ids: ${shopIds.size} != ${SHOP_TOTAL}`);
+  // 2-player games leave the spread cards out (a game saved before that rule still has them).
+  const shopTotal = SHOP_TOTAL - (s.players.length === 2 && spread === 0 ? SPREAD_TOTAL : 0);
+  if (shopCount !== shopTotal) throw new Error(`shop card conservation: ${shopCount} != ${shopTotal}`);
+  if (shopIds.size !== shopTotal) throw new Error(`duplicate or missing shop ids: ${shopIds.size} != ${shopTotal}`);
 
   // --- per-player ---
   for (const p of s.players) {
