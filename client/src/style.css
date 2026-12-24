@@ -3167,6 +3167,55 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   justify-content: flex-start;
   text-align: left;
 }
+.sc2-prompt .sc2-btns .muted {
+  white-space: nowrap;
+}
+.sc2-prompt .sc2-verb-once {
+  display: none;
+}
+@media (orientation: portrait) and (max-width: 520px) {
+  .sc2-prompt .sc2-verb-once:has(+ .sc2-targets > button:nth-of-type(3)) {
+    display: block;
+    margin: 0 0 4px;
+  }
+  .sc2-targets:has(> button:nth-of-type(3)) .sc2-verb {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* Three or more ships to pick from: two to a row, or the list pushes the board off a phone. */
+  .sc2-prompt .sc2-btns:not(:has(.sc2-artbtn)):has(> button:nth-of-type(3)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .sc2-prompt .sc2-btns:not(:has(.sc2-artbtn)):has(> button:nth-of-type(3)) > button {
+    min-width: 0;
+    min-height: 46px;
+    padding: 0 2px;
+    justify-content: flex-start;
+    text-align: left;
+    font-size: 0.9rem;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+  }
+  .sc2-prompt .sc2-btns:not(:has(.sc2-artbtn)):has(> button:nth-of-type(3)) > button :is(img, svg) {
+    width: 24px;
+    height: 24px;
+    flex: none;
+  }
+  /* Whatever is asked, the board and Pause stay on the screen. */
+  .sc2-prompt .sc2-free {
+    margin-bottom: 4px;
+  }
+  .sc2-side {
+    max-height: calc(100vh - 150px);
+    max-height: calc(100dvh - 150px);
+    overflow: hidden auto;
+  }
+}
 .sc2-leftship .sc2-thumb {
   width: 22px;
   height: 22px;

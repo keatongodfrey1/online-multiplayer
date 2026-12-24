@@ -499,6 +499,7 @@ export class SpaceChase2View implements GameView {
     // Ships sharing a space (after a swap, or at the finish) stack their tags.
     const same = space > 0 ? [...this.shown].filter(([, n]) => n === space).map(([i]) => i).sort() : [id];
     const y = at.y + Math.max(0, same.indexOf(id)) * (TAG_H + 4);
+    if (Math.abs(at.x - sp.tagAt.x) + Math.abs(y - sp.tagAt.y) < 0.05 && sp.tag?.hasAttribute("transform")) return; // settled
     sp.tagAt.x += (at.x - sp.tagAt.x) * k;
     sp.tagAt.y += (y - sp.tagAt.y) * k;
     sp.tag?.setAttribute("transform", `translate(${sp.tagAt.x.toFixed(1)} ${sp.tagAt.y.toFixed(1)})`);
@@ -1585,8 +1586,9 @@ export class SpaceChase2View implements GameView {
       ab === "warp_swap" ? others.filter((s) => s.position > mine.position && s.position - mine.position <= SC2_WARP_SWAP_RANGE) : others;
     if (targets.length === 0) return `${head}<p class="muted">No ship in range right now.</p>`;
     const verb = ab === "warp_swap" ? "Swap with" : "Pull back";
-    return `${head}<div class="sc2-btns">${targets
-      .map((t) => `<button data-act="ability" data-ability="${ab}" data-target="${escapeAttr(t.id)}">${abilityIcon(ab)}${verb} ${escapeHtml(t.nickname)} <span class="muted">(${t.position})</span></button>`)
+    // With a long list on a phone the verb is said once, above two columns of names.
+    return `${head}<p class="sc2-verb-once" aria-hidden="true">${verb}:</p><div class="sc2-btns sc2-targets">${targets
+      .map((t) => `<button data-act="ability" data-ability="${ab}" data-target="${escapeAttr(t.id)}">${abilityIcon(ab)}<span><span class="sc2-verb">${verb} </span>${escapeHtml(t.nickname)} <span class="muted">(${t.position})</span></span></button>`)
       .join("")}</div>`;
   }
 
