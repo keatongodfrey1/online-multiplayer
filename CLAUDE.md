@@ -6,6 +6,9 @@ be plain, and you must verify before declaring success.
 
 ## Read first
 
+- design/OVERHAUL_STATUS.md - where each game's overhaul stands, what the owner
+  has decided, and what is still open. Read it before changing how a game looks
+  or plays. Image-generator prompts are in design/art-prompts/.
 - GAME_BUILD_PLAYBOOK.md - START HERE for any game work. The UI/UX house
   rules + protocol/architecture rework-savers learned the hard way, each
   with a copy-from reference. Includes a paste-at-kickoff brief.

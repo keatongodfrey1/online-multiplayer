@@ -1,0 +1,62 @@
+# Game overhauls: where everything stands
+
+Updated Dec 24, 2026. Read this first in a new chat that touches how a game looks or plays. Update it when something here changes.
+
+## The goal
+
+Every game in the arcade is being rebuilt to look and play like a real video game, one at a time.
+
+## Standing decisions from the owner
+
+- "All aspects of the game need to look like a real video game, not a vibe coded game." Text, buttons, panels and icons count as much as the art. More generated art is fine.
+- Game Night's shared pages must not be the basis of any new or refreshed game. Each game gets its own full-screen screens, one step per screen, with choices swiped like a carousel. No long pages.
+- Don't lean on old code. If there is a better way to do something, do it that way.
+- Each game can have its own art style. Settle the style with the owner before writing screens or long art lists.
+- Show options when something is a matter of taste.
+- Players see things happen: they click to roll, and rolls, draws and hits are shown. Full-screen scenes are for big moments only.
+- Rules text belongs to the owner. Don't reword it without asking.
+- Rule changes and fixes from a review need the owner's yes first. Only the owner merges.
+
+## The order that works
+
+1. Review the rules and gameplay. The owner approves changes by number.
+2. Choose an art direction from small style tests.
+3. Build and merge the rules.
+4. Make a moving sample of the look.
+5. Generate the art. Build the screens at the same time with stand-ins.
+
+## Where each game is
+
+| Game | State |
+|---|---|
+| Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs, none of which crash or freeze a race. **Waiting for the owner to choose what gets fixed.** |
+| Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64. Five art runs are left. |
+| The Perfect Palace (`perfectpalace`) | Gameplay review in progress. Likely the next overhaul. |
+| Catan, Splendor, Paper.io, Tic Tac Toe, Arena | Not started. They open Game Night's old lobby after START. |
+| Old Space Chase (`spacechase`) | Kept on purpose, with no arcade cabinet. Don't delete it until the owner asks. |
+
+## Space Chase: suggested next round
+
+Not approved yet. None of it needs new art.
+
+- Fix the 22 bugs. The biggest: the top bar and history reveal a roll before the dice land; the history is hidden with 6 players and on phones; one player leaving ends a 2-player race; the winner can miss the victory screen; a minute offline drops players at the menu with no message; a save can't be opened after one player draws a third 6-7 card.
+- Rebuild the history: ship pictures, dice, from and to spaces, and "Since your last turn" at the top.
+- Put signs on the board showing where each tube and black hole leads.
+- Let players drag the board to look around, or tap a pilot to jump to their ship.
+- Give the dice a bigger moment, with the total shown.
+
+Later ideas: three zones on the board (needs new art), faster races with 5 or 6 players, a stronger Afterburner. The last two change how the game plays.
+
+## Water Fight: open items
+
+- **Dodge card:** the owner chose `dodge_a3_slide_under`, "customized to each specific player rather than this generic player". Each card shows the player's own fighter dodging, built from art we have. A3 is the backup when there is no fighter. First mockup: `art-prompts/images/personal_dodge_mockup.webp`. Being built on pull request 64.
+- **Attack cards:** Splash Zone, Giant, Soaker and Flash Flood still need pictures.
+- **Still to generate:** 19 event scenes, six action words, card back, two splash cards, shop background. Prompts are ready in `art-prompts/water-fight-cards-events.md`. The image generator hit its usage limit on Dec 24.
+- **Owner still to choose:** the font for small text, from three options.
+- **Not checked:** a real phone or iPad mini.
+
+## The Perfect Palace: decided so far
+
+- It was designed by a father and daughter. Protect its ideas and characters.
+- Buying is too slow: "you have to purchase tons of items so we need to figure out how to make that faster". Direction the owner likes: pick the thing you want to build, and the game buys and builds everything under it in one tap, hiring missing staff right there. What you can afford comes first.
+- Only a maybe: smaller numbers all around. That is a rule change to test first.
