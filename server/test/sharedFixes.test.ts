@@ -93,7 +93,7 @@ describe("shared fixes", () => {
     const token = ben.reconnectionToken;
     let closed = false;
     ben.onLeave(() => (closed = true));
-    for (let i = 0; i < 400; i++) ben.send(ArenaMsg.INPUT, { dx: 1, dy: 0 });
+    for (let i = 0; i < 900; i++) ben.send(ArenaMsg.INPUT, { dx: 1, dy: 0 });
     await until(() => closed); // used to sit on a frozen screen for 3 minutes
     assert.strictEqual(room.state.players.get(ben.sessionId).connected, false);
 

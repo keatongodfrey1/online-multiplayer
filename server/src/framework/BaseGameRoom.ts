@@ -214,10 +214,8 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     this.maxClients = this.maxPlayers + 1;
     // Joining is by code only; keep the room out of generic matchmaking.
     await this.setPrivate();
-    // A client flooding messages gets disconnected. Views send at most ~20/s,
-    // but after a wifi hiccup a whole backlog lands at once, so leave room for
-    // about 15 seconds of it.
-    this.maxMessagesPerSecond = 300;
+    // A client flooding messages gets disconnected by the transport.
+    this.maxMessagesPerSecond = 60;
 
     this.onMessage(LobbyMsg.START, (client) => this.handleStart(client));
     this.onMessage(LobbyMsg.KICK, (client, payload: { sessionId?: string }) =>
@@ -315,22 +313,31 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     }
   }
 
-  async onDrop(client: Client, code?: number) {
+  /**
+   * Colyseus asks this when somebody comes back with a token. If the old
+   * connection still looks alive (a second tab, or a phone that changed
+   * networks) it closes that one, so say why first.
+   */
+  override checkReconnectionToken(token: string) {
+    this.clients.find((c) => c.reconnectionToken === token)?.send(ServerMsg.MOVED, {});
+    return super.checkReconnectionToken(token);
+  }
+
+  /**
+   * Don't wait here for the player to come back. When Colyseus closes a
+   * connection itself, it does so only once this returns, and by then the old
+   * client object would point at the player's NEW connection and close that.
+   */
+  onDrop(client: Client, code?: number) {
     const player = this.state.players.get(client.sessionId);
     if (!player) return;
 
     player.connected = false;
     this.onPlayerDropped(player);
 
-    // When Colyseus itself drops a client (too many messages), it closes the
-    // socket only after this method returns - after the whole grace period. The
-    // player would sit on a frozen screen, and the late close would then hit
-    // the connection they had come back on. So close it now, with the code that
-    // makes the client reconnect, and disarm the late one.
-    if (code === CloseCode.WITH_ERROR) {
-      client.leave(CloseCode.MAY_TRY_RECONNECT);
-      client.leave = () => {};
-    }
+    // Colyseus is cutting this client off itself (too many messages). Close with
+    // the code that makes the client reconnect, not the one that sends it home.
+    if (code === CloseCode.WITH_ERROR) client.leave(CloseCode.MAY_TRY_RECONNECT);
 
     const grace =
       this.state.phase === Phase.PLAYING
@@ -338,17 +345,19 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
         : this.lobbyGraceSeconds;
     const reconnection = this.allowReconnection(client, grace);
     this.pendingReconnections.set(client.sessionId, reconnection);
-    try {
-      await reconnection;
-      // Success path is handled by onReconnect().
-    } catch {
+    const settled = () => {
+      if (this.pendingReconnections.get(client.sessionId) === reconnection) {
+        this.pendingReconnections.delete(client.sessionId);
+      }
+    };
+    reconnection.then(settled, () => {
       // Grace period expired, the player was kicked, or the room is
       // disposing. onLeave performs the permanent removal too;
       // removePlayerForGood is idempotent either way.
+      settled();
       this.removePlayerForGood(client.sessionId);
-    } finally {
-      this.pendingReconnections.delete(client.sessionId);
-    }
+    });
+    // Success is handled by onReconnect().
   }
 
   onReconnect(client: Client) {

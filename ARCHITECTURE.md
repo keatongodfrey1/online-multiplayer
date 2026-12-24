@@ -31,6 +31,13 @@ data older than that will suggest wrong code. In particular:
 | `state = new MyState()` property | `this.setState(new MyState())` |
 | `defineServer({ rooms: { name: defineRoom(Room) } })` | `gameServer.define("name", Room)` |
 
+Three traps already paid for (tests: `server/test/reconnection.test.ts`, `arena.test.ts`):
+- Never `await` the reconnection inside `onDrop`. Colyseus closes the old
+  connection only after `onDrop` returns, and by then that closes the new one.
+- `setSimulationInterval(undefined)` also stops the room clock, and with it the
+  messages-per-second count. `TickLoop.stop()` leaves an idle interval instead.
+- In the SDK's `onReconnect`, `room.reconnectionToken` is still the old token.
+
 Versions: `colyseus ^0.17.10`, `@colyseus/sdk ^0.17.42`,
 `@colyseus/schema ^4.0.26`, `@colyseus/tools ^0.17.19`,
 `@colyseus/testing ^0.17.11`, Node 22, Vite 8, TypeScript 5.x,
@@ -337,9 +344,9 @@ conditional on what the game has:
 
 - Rooms are `setPrivate()` - only joinable by code.
 - Concurrent room cap (`MAX_CONCURRENT_ROOMS` in roomCodes.ts).
-- `maxMessagesPerSecond = 300` per client. Not lower: after a wifi hiccup a
-  whole backlog of 20/s steering lands at once. A client that trips it is
-  closed straight away with a "may reconnect" code (see `onDrop`).
+- `maxMessagesPerSecond = 60` per client; `TickLoop.bindInput` raises it for
+  games with streamed input, since a wifi stall delivers a whole backlog at
+  once. A client that trips it is told to reconnect (see `onDrop`).
 - The counter runs on `room.clock`. Stop a simulation only through
   `TickLoop.stop()`: a bare `setSimulationInterval(undefined)` freezes the
   clock, and keepalives then add up until everyone is dropped.

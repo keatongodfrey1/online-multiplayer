@@ -59,6 +59,8 @@ export const ServerMsg = {
    * { reason: "rematch" }) left behind by a rematch they never voted for.
    */
   KICKED: "lobby/kicked",
+  /** Sent to the old connection when the same player opens the game in another tab. */
+  MOVED: "lobby/moved",
   /** Reply to LobbyMsg.SAVE: the save blob, for the host to store locally. */
   SAVE_DATA: "lobby/saveData",
 } as const;
