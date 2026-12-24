@@ -23,6 +23,9 @@ export class TicTacToeRoom extends BaseGameRoom<TicTacToeState> {
   state = new TicTacToeState();
   readonly minPlayers = 2;
   readonly maxPlayers = 2;
+  // Quitting (or staying away too long) hands the win to the other player.
+  protected override lastPlayerWins = true;
+  protected override awayBudgetSeconds = 120;
 
   private turns = new TurnManager(this, {
     turnSeconds: TTT_TURN_SECONDS,
@@ -30,8 +33,20 @@ export class TicTacToeRoom extends BaseGameRoom<TicTacToeState> {
       this.state.currentTurn = sessionId;
     },
     // Taking too long simply skips the turn.
-    onTimeout: () => this.turns.next(),
+    onTimeout: () => this.nextTurn(),
   });
+
+  private nextTurn(): void {
+    this.turns.next();
+    this.syncClock();
+  }
+
+  /** The clock runs only while the player whose turn it is is connected. */
+  private syncClock(): void {
+    const player = this.state.players.get(this.turns.current() ?? "");
+    if (player?.connected === false) this.turns.pause();
+    else this.turns.resume();
+  }
 
   protected createPlayer(): TicTacToePlayer {
     return new TicTacToePlayer();
@@ -50,6 +65,7 @@ export class TicTacToeRoom extends BaseGameRoom<TicTacToeState> {
       .sort((a, b) => a.seat - b.seat)
       .map((p) => p.sessionId);
     this.turns.start(order);
+    this.syncClock();
   }
 
   private handleMove(client: Client, payload: TicTacToeMovePayload): void {
@@ -72,16 +88,15 @@ export class TicTacToeRoom extends BaseGameRoom<TicTacToeState> {
       this.endGame(EndReason.DRAW);
       return;
     }
-    this.turns.next();
+    this.nextTurn();
   }
 
-  // Pause the turn clock while the current player is disconnected.
-  protected override onPlayerDropped(player: BasePlayer): void {
-    if (this.turns.current() === player.sessionId) this.turns.pause();
+  protected override onPlayerDropped(): void {
+    this.syncClock();
   }
 
-  protected override onPlayerReconnected(player: BasePlayer): void {
-    if (this.turns.current() === player.sessionId) this.turns.resume();
+  protected override onPlayerReconnected(): void {
+    this.syncClock();
   }
 
   protected override onPlayerLeftForGood(player: BasePlayer): void {

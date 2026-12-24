@@ -152,6 +152,8 @@ export function isNameProblem(error: unknown): boolean {
 
 export function friendlyJoinError(error: unknown): string {
   const e = error as { code?: number; message?: string };
+  // Colyseus says this before the room can give its own, friendlier reason.
+  if (/ is locked$/i.test(e?.message ?? "")) return "That game is full or has already started.";
   switch (e?.code) {
     case JoinError.INVALID_NICKNAME:
     case JoinError.DUPLICATE_NICKNAME:

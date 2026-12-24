@@ -149,6 +149,18 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
 - **Turn alerts** (client, `framework/turnAlert.ts`) and **slept-tablet
   recovery** (`framework/wakeUp.ts`): see ADDING_A_GAME.md - turn alerts are
   a default for any turn-based game, not an extra.
+- **Away when a game starts** (always on): their seat gets the in-game grace, not
+  the rest of the lobby's 30 s.
+- **Leaving and stalling** (opt in, for short 2-player games):
+  `lastPlayerWins = true` gives the win to whoever stays instead of ending
+  "abandoned"; `awayBudgetSeconds` caps the total time a player can be
+  disconnected per game, so dropping on purpose can't stall a turn clock. Don't
+  set it on long games: tablets fall asleep. A turn can also pass TO someone who
+  is away, so re-check the clock after every turn change (see
+  `TicTacToeRoom.syncClock`).
+- **Showing how it was won** (client, games without `ownScreens`):
+  `endingHoldMs` in the registry keeps the game's view up that long before the
+  results; the view must draw the ended phase.
 - **Crash-safety** (always on): `BaseGameRoom.onUncaughtException` is defined,
   so Colyseus wraps every message handler, the simulation tick, and clock
   timers - an uncaught throw is logged and swallowed instead of tearing the

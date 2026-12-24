@@ -38,6 +38,7 @@ export const games: GameDefinition[] = [
     gameType: TICTACTOE,
     displayName: "Tic-Tac-Toe",
     description: "2 players",
+    endingHoldMs: 2200,
     createView: () => new TicTacToeView(),
   },
   {

@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import {
   ConnectionMsg,
+  JoinError,
   KEEPALIVE_INTERVAL_MS,
   LobbyMsg,
   Phase,
@@ -104,6 +105,19 @@ describe("BaseGameRoom framework", () => {
       colyseus.sdk.joinById(room.roomId, { nickname: "x".repeat(40) }),
       /Nicknames must be/
     );
+  });
+
+  it("rejects names nobody can see, and hidden characters that fake a duplicate", async () => {
+    const { room } = await createWithHost("Ann"); // someone inside keeps the room open
+    for (const nickname of ["\u200B", "\u3164\u3164", " \u2800 "]) {
+      await assert.rejects(colyseus.connectTo(room, { nickname }), { code: JoinError.INVALID_NICKNAME });
+    }
+    for (const nickname of ["Ann\u200B", "A\u200Dnn", "\uFF21nn"]) {
+      await assert.rejects(colyseus.connectTo(room, { nickname }), { code: JoinError.DUPLICATE_NICKNAME });
+    }
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    const emoji = await colyseus.connectTo(room, { nickname: family });
+    assert.strictEqual(room.state.players.get(emoji.sessionId)?.nickname, family, "joined emoji survive");
   });
 
   it("rejects joining a full room", async () => {
