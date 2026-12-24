@@ -653,7 +653,8 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
       const p = sid ? this.state.players.get(sid) : undefined;
       return !!p && !p.isBot && p.connected;
     });
-    if (here.every((sid) => this.continued.has(sid))) this.finishGame();
+    // Nobody connected (a refresh in a race against computers): leave it to the timer.
+    if (here.length && here.every((sid) => this.continued.has(sid))) this.finishGame();
   }
 
   private handleContinue(client: Client): void {
@@ -810,9 +811,12 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     this.scheduleAuto(null);
   }
 
-  protected override findReclaimableSeat(): number {
+  protected override findReclaimableSeat(newcomer?: SC2Player): number {
     if (!this.engine || this.engine.phase === "over") return -1;
-    return this.seatOrder.findIndex((sid, i) => sid === "" && !this.engine.players[i]?.isBot);
+    const open = this.seatOrder.flatMap((sid, i) => (sid === "" && !this.engine.players[i]?.isBot ? [i] : []));
+    const name = newcomer?.nickname.toLowerCase();
+    // Their own ship if it's one of the empty ones, else the first.
+    return open.find((i) => this.state.ships[i]?.nickname.toLowerCase() === name) ?? open[0] ?? -1;
   }
 
   protected override reclaimSeat(i: number, player: SC2Player): void {

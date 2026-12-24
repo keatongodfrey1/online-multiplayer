@@ -134,7 +134,8 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
 - **Mid-game seat reclaim** (`supportsReclaim = true` + `allowLateJoin`): a
   newcomer with the room code takes over a seat that has fallen to autopilot.
   The framework owns the join policy and the clean "no open seat" rejection;
-  the game implements `findReclaimableSeat`/`reclaimSeat`.
+  the game implements `findReclaimableSeat(newcomer)`/`reclaimSeat`. Give a
+  returning player their own seat by name first, as Space Chase does.
 - **Turn alerts** (client, `framework/turnAlert.ts`) and **slept-tablet
   recovery** (`framework/wakeUp.ts`): see ADDING_A_GAME.md - turn alerts are
   a default for any turn-based game, not an extra.

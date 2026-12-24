@@ -107,7 +107,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
    */
   protected onPlayerJoinedMidGame(player: BasePlayer): void {
     if (!this.supportsReclaim) return;
-    const seatIndex = this.findReclaimableSeat();
+    const seatIndex = this.findReclaimableSeat(player);
     if (seatIndex < 0) {
       // onJoin already inserted the player; undo it and reject so the SDK
       // surfaces a friendly home-screen message instead of a half-join.
@@ -183,8 +183,8 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   protected onBotRemoved(sessionId: string): void {}
 
   // ---- seat-reclaim hooks (reached only when supportsReclaim) ------------
-  /** Engine-seat index of a seat a newcomer may take over, or -1 if none. */
-  protected findReclaimableSeat(): number {
+  /** Engine-seat index of a seat this newcomer may take over (their own by name, ideally), or -1 if none. */
+  protected findReclaimableSeat(newcomer?: BasePlayer): number {
     return -1;
   }
   /** Bind the newcomer to the seat (rebind mappings, re-grant private view). */

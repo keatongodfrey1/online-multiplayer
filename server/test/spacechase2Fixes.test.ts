@@ -7,10 +7,11 @@ import { LobbyMsg, Phase, SC2_CARD_INFO, SC2Msg, ServerMsg, SPACE_CHASE_2, Space
 import { describeEvent } from "../src/games/spacechase2/eventText.js";
 import { parseSave, serializeSave } from "../src/games/spacechase2/save.js";
 import { SpaceChase2Room } from "../src/games/spacechase2/SpaceChase2Room.js";
+import { makeTransport, MAX_MESSAGE_BYTES } from "../src/transport.js";
 import { sleep, until } from "./StubRoom.js";
 
 const CARD = (k: keyof typeof SC2_CARD_INFO) => SC2_CARD_INFO[k].id;
-const makeConfig = () => defineServer({ rooms: { [SPACE_CHASE_2]: defineRoom(SpaceChase2Room) } });
+const makeConfig = () => defineServer({ transport: makeTransport(), rooms: { [SPACE_CHASE_2]: defineRoom(SpaceChase2Room) } });
 type SdkRoom = Awaited<ReturnType<ColyseusTestServer["connectTo"]>>;
 
 /** A race in progress with p0 to act, everyone on Start. */
@@ -184,6 +185,49 @@ describe("spacechase2 review fixes - room", () => {
     host.onMessage("spacechase2/load-failed", () => (told = true));
     host.send(LobbyMsg.LOAD, { version: 1 });
     await until(() => told);
+  });
+
+  it("a full-length save, with the longest history, still loads over the wire", async () => {
+    const { room, clients } = await started(2);
+    for (let i = 0; i < 300; i++) (room as any).pushEvent({ type: "MOVE", player: "p1", target: "", card: CARD("the_moon"), from: 45, to: 50, amount: 0, dice: [], detail: "card", text: "" });
+    let blob: any = null;
+    clients[0]!.onMessage(ServerMsg.SAVE_DATA, (m) => (blob = m));
+    clients[0]!.send(LobbyMsg.SAVE, {});
+    await until(() => blob !== null);
+    assert.equal(blob.history.length, 240);
+    const size = JSON.stringify(blob).length;
+    assert.ok(size > 4096 && size < MAX_MESSAGE_BYTES / 2, `plenty of room to spare (${size})`);
+    const room2 = (await colyseus.createRoom(SPACE_CHASE_2, {})) as unknown as SpaceChase2Room;
+    const host = await colyseus.connectTo(room2 as any, { nickname: "Player0" });
+    host.send(LobbyMsg.LOAD, blob);
+    await until(() => room2.state.loadedSave !== "");
+    assert.equal(room2.state.players.size, 1, "still connected");
+  });
+
+  it("coming back by name gets you your own ship, not the first empty one", async () => {
+    const { room, clients } = await started(3);
+    await clients[1]!.leave(true);
+    await clients[2]!.leave(true);
+    await until(() => room.state.players.size === 1);
+    const back = await colyseus.connectTo(room as any, { nickname: "player2" });
+    await until(() => room.state.ships[2]!.sessionId === back.sessionId);
+    assert.equal(room.state.ships[1]!.sessionId, "");
+    const other = await colyseus.connectTo(room as any, { nickname: "Someone" });
+    await until(() => room.state.ships[1]!.sessionId === other.sessionId);
+  });
+
+  it("4: a refresh on the winner's screen doesn't end it when nobody else is there", async () => {
+    const { room, clients } = await started(2, (r) => (r.revealHoldMs = 1500));
+    await clients[1]!.leave(true);
+    await until(() => room.state.players.size === 1);
+    room.engine.players[0]!.position = 96;
+    topCard(room.engine, CARD("the_moon"));
+    clients[0]!.send(SC2Msg.ACTION, { type: "DRAW" });
+    await until(() => room.state.result.pending);
+    await clients[0]!.leave(false);
+    await until(() => ![...room.state.players.values()][0]!.connected);
+    await sleep(150);
+    assert.equal(room.state.result.pending, true);
   });
 
   it("4: the winner's screen gets its full time after the winning move has been shown", async () => {

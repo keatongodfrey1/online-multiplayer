@@ -184,6 +184,7 @@ export class SpaceChase2View implements GameView {
   private wasMyMove = false;
   private peek: SC2PeekPayload | null = null;
   private peekOrder: number[] = [];
+  private reordering = false;
   private picked = new Set<string>();
   private banner = "";
   private bannerLive = false;
@@ -583,6 +584,7 @@ export class SpaceChase2View implements GameView {
   private onDragMove = (ev: PointerEvent): void => {
     const d = this.drag;
     if (!d || ev.pointerId !== d.id) return;
+    if (!ev.buttons) return this.onDragEnd(ev); // let go over something else (a card opened on top)
     const dy = ev.clientY - d.y;
     if (!d.moved && Math.abs(dy) < 6) return;
     if (!d.moved) {
@@ -1352,7 +1354,10 @@ export class SpaceChase2View implements GameView {
     if (myMove && !this.wasMyMove) this.announce();
     this.wasMyMove = myMove;
     if (this.state.prompt.kind !== "choose_players") this.picked.clear();
-    if (this.state.prompt.kind !== "reorder") this.peek = null;
+    // The cards arrive just before the prompt that asks about them, so only forget them once it has been answered.
+    const reordering = this.state.prompt.kind === "reorder";
+    if (this.reordering && !reordering) this.peek = null;
+    this.reordering = reordering;
     this.stageEl.querySelector<HTMLElement>(".sc2-topbtns")!.hidden = !!this.state.result?.pending;
     const part = (sel: string) => this.sideEl.querySelector<HTMLElement>(sel)!;
     const prompt = part(".sc2-prompt");

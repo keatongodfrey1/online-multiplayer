@@ -30,6 +30,8 @@ Fix round (Dec 24, 2026):
 - **Never ahead of the board.** The panels draw from `seen` and `playedSeq` in the view (the race as of the last event played), not from live state. A new badge or counter must be read from `seen` and updated in `see()`, or it will give away a roll before the dice land.
 - **History** (`history.ts`) is built from `state.history` (`SC2HistoryEntry`: public facts, no text), filed by round and turn. It travels in the save as an optional, checked field; a bad one is dropped and the race still loads. A new event type that belongs there goes in `SC2_HISTORY_TYPES`.
 - **Reading a card**: `CARD_DRAWN.amount` is how long a person may read (`SC2_CARD_WAIT_MS`), 0 for a computer. OK sends `SC2Msg.CARD_OK`; the room then pulls `busyUntil` and every deadline in, and `cardOkSeq` lets the other screens move on. A card always shows for at least `sc2CardMinMs`.
+- The Satellite's cards (`SC2Msg.PEEK`) arrive *before* the prompt that asks about them, so the view must not clear them while it waits.
+- A save with a full history is far over Colyseus's 4 KB message limit; `server/src/transport.ts` raises it.
 - **Pause** stops `clock.ts`, which every animation on the board runs on. Use `this.clock`, never `setTimeout` or `performance.now()`, for anything that plays on the board.
 - **Winner's screen**: the time starts once the last move has been shown. Continue counts per player; the race ends when every connected person has tapped it or the time runs out.
 - **Leaving**: the race goes on while one person is still in it (`endsWhenPlayerLeaves`).
