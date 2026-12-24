@@ -51,7 +51,9 @@ export function logo(s: Stage, small: () => boolean): void {
     const url = lettering("logo_stacked");
     const img = url ? picture(url) : undefined;
     if (img) {
-      const w = tall ? Math.min(size * 4.1, W * 0.86) : ((m ? 0.31 : 0.42) * H * img.width) / img.height;
+      // Past the title there can be a Back button in the corner, so the logo hangs a little lower and smaller.
+      const w = tall ? Math.min(size * 4.1, W * (m ? 0.74 : 0.86)) : ((m ? 0.31 : 0.42) * H * img.width) / img.height;
+      if (tall && m) g.translate(0, Math.max(0, (68 / innerHeight) * H + (w * img.height) / img.width / 2 - y));
       g.drawImage(img, -w / 2, (-w * img.height) / img.width / 2, w, (w * img.height) / img.width);
       return;
     }

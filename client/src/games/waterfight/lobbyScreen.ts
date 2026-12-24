@@ -160,13 +160,22 @@ export class LobbyScreen implements GameView {
     return [W * (0.5 + (rank + shift) * Math.min(0.2, 0.86 / n)), H * (0.77 - Math.abs(rank + shift) * 0.018), n > 3 ? 500 : 540];
   }
 
-  /** Name tags stay under their fighters while the arena moves. */
+  /** Name tags stay on their fighters while the arena moves: on the screen, and never over each other. */
   private follow(): void {
     if (this.page !== "room") return;
-    for (const tag of this.ui.querySelectorAll<HTMLElement>(".wf-spot")) {
+    const tags = [...this.ui.querySelectorAll<HTMLElement>(".wf-spot")].flatMap((tag) => {
       const a = this.s.actor(tag.dataset.id!);
-      if (!a) continue;
-      const [x, y] = this.s.toScreen(a.x, a.y - a.h * 0.04);
+      if (!a) return [];
+      const box = tag.firstElementChild as HTMLElement;
+      return [{ tag, at: this.s.toScreen(a.x, a.y - a.h * 0.04), w: box.offsetWidth, h: box.offsetHeight }];
+    });
+    const placed: { x: number; y: number; w: number; h: number }[] = [];
+    for (const { tag, at, w, h } of tags) {
+      const x = Math.max(w / 2 + 6, Math.min(innerWidth - w / 2 - 6, at[0]));
+      let y = at[1];
+      for (const p of [...placed].sort((a, b) => b.y - a.y))
+        if (Math.abs(p.x - x) < (p.w + w) / 2 + 4 && y > p.y - p.h - 4 && y - h < p.y + 4) y = p.y - p.h - 4;
+      placed.push({ x, y, w, h });
       tag.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translateY(-100%)`;
     }
   }

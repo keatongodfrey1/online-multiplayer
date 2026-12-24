@@ -1,7 +1,6 @@
 /** Small pieces every Water Fight screen shares. */
 import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import { icon } from "./cardArt.js";
-import "./waterfight.css";
 
 export { escapeAttr, escapeHtml };
 

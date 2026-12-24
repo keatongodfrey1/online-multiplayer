@@ -6,6 +6,7 @@
 import { FIGHTERS } from "@backbone/shared/games/waterfight/constants";
 import { cardFace, icon } from "./cardArt.js";
 import { play } from "./sfx.js";
+import { shopHtml } from "./shop.js";
 import { inTheAir, myMoment, piles, rivals, type Seat, seatOf, type Table } from "./table.js";
 import {
   type AttackBase, attackBases, attackChoices, type AttackExtra, attackExtras, coinsOf, coinValue, stalls, suggestSale, supportsIn, TARGETED_SUPPORTS,
@@ -14,7 +15,6 @@ import { btn, escapeHtml, iconBtn, paint } from "./ui.js";
 import { cardDesc, cardName, explain, fighterInfo } from "./words.js";
 
 const EXTRAS: ReadonlySet<string> = new Set(["soaker", "launcher", "triplesplash", "splashzone"]);
-const STALLS = { defense: "Defense Depot", mischief: "Mischief Market", attack: "Attack Arsenal" } as const;
 const MOVE = "move:";
 /** What aiming at somebody would do right now. */
 type Aim = Map<number, () => void>;
@@ -387,29 +387,14 @@ export class Prompt {
     const m = this.me();
     const coins = coinsOf(t.hand);
     const open = this.canShop() && coins >= t.cost && !this.vip;
-    const cost = this.buying.size * t.cost;
-    const paying = coinsOf(t.hand.filter((c) => this.selling.has(c.id)));
-    const shelf = stalls(t.shop).map(({ id, cards }) => `<section class="${id}"><h3 class="wf-ink">${STALLS[id]}</h3><div>${cards.map((c) =>
-      `<button type="button" class="wf-card ${this.buying.has(c.id) || this.look === c.id ? "sel" : ""} ${this.buying.has(c.id) ? "bought" : ""}" data-go="shelf" data-v="${c.id}" aria-pressed="${this.buying.has(c.id)}" aria-label="${escapeHtml(cardName(c.kind))}">${cardFace(c.kind)}${this.buying.has(c.id) ? `<i class="tick">${icon("check")}</i>` : ""}</button>`).join("") || `<p>Sold out</p>`}</div></section>`).join("");
-    const seen = t.shop.find((c) => c.id === this.look);
     const status = this.vip ? "Tap any card to take it for free."
       : this.myTurn && m?.noShop ? "Lemonade Spill: no shopping this turn."
       : this.myTurn && t.shopped ? "You've shopped this turn."
       : this.myTurn && !open ? `Cards cost ${t.cost} coins. You have ${coins} coins in your hand.`
       : open ? "Tap a card to buy it." : "You can shop on your turn.";
-    const sell = open && this.buying.size
-      ? `<div class="sell"><span>You pay with</span>${piles(t.hand).filter((p) => coinValue(p.kind) > 0).map(({ kind, ids }) => {
-          const n = ids.filter((id) => this.selling.has(id)).length;
-          return `<button type="button" class="wf-card ${n ? "sel" : "dim"}" data-go="sell" data-v="${kind}" aria-pressed="${n > 0}" aria-label="${escapeHtml(cardName(kind))}, ${coinValue(kind)} coins each, paying with ${n} of ${ids.length}">${cardFace(kind, this.me()?.fighter)}<i class="many">${n}/${ids.length}</i></button>`;
-        }).join("")}</div>` : "";
-    const extra = paying - cost;
-    const act = this.vip
-      ? btn(seen ? `Take ${escapeHtml(cardName(seen.kind))}` : "Pick a card", "take", { cls: "big yellow", off: !seen })
-      : open && this.buying.size
-        ? btn(extra < 0 ? `${-extra} coins short` : `Buy ${this.buying.size} for ${paying}`, "buy", { cls: "big", off: extra < 0 }) : "";
-    paint(this.shop, `<header><h2 class="wf-ink">Shop</h2><p class="wf-strip"><span class="coin">${icon("coin")}<b>${t.cost}</b> each</span><span class="coin">You have <b>${coins}</b></span></p>${iconBtn("cross", "closeshop", "Close the shop")}</header>
-      <div class="shelf">${shelf}</div>
-      <footer><div class="wf-strip info">${seen ? `<b>${escapeHtml(cardName(seen.kind))}</b> ${escapeHtml(cardDesc(seen.kind))}` : status}${extra > 0 && this.buying.size ? `<em>${extra} wasted, no change given</em>` : ""}</div>${sell}${act}</footer>`);
+    paint(this.shop, shopHtml({
+      shelf: t.shop, hand: t.hand, cost: t.cost, fighter: m?.fighter ?? "", open, vip: this.vip, look: this.look, buying: this.buying, selling: this.selling, status,
+    }));
   }
   private closeShop(): void {
     this.shopOpen = false;

@@ -295,18 +295,32 @@ button.who::after { content: ""; position: absolute; inset: -8px 0; }
 .wf-end h2 { font-size: calc(var(--u) * 6); color: var(--yellow); rotate: -3deg; } .wf-end p { font-size: 1.25em; }
 
 /* ---- the shop ---- */
-.wf-shop { position: absolute; inset: 0; z-index: 25; pointer-events: auto; display: flex; flex-direction: column; gap: 8px; padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); background: radial-gradient(circle at 1px 1px, rgb(255 255 255 / 0.12) 1.6px, transparent 2px) 0 0 / 12px 12px, linear-gradient(160deg, #0b4d86 0 40%, #6a1fc4 40% 70%, #a3218f 70%); --sw: min(27vw, 14.5vh, 150px); }
-.wf-shop header { display: flex; align-items: center; gap: 14px; } .wf-shop h2 { font-size: calc(var(--u) * 4.4); rotate: -4deg; } .wf-shop header p { flex: 0 1 auto; margin-right: auto; display: flex; flex-wrap: wrap; gap: 0 1.2em; font-size: 1.05em; } .wf-shop header .wf-iconbtn { flex: none; font-size: 34px; }
+.wf-shop { position: absolute; inset: 0; z-index: 25; pointer-events: auto; display: flex; flex-direction: column; gap: 8px; padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); background: radial-gradient(circle at 1px 1px, rgb(255 255 255 / 0.12) 1.6px, transparent 2px) 0 0 / 12px 12px, linear-gradient(160deg, #0b4d86 0 40%, #6a1fc4 40% 70%, #a3218f 70%); }
+.wf-shop header { display: flex; align-items: center; gap: 14px; } .wf-shop h2 { font-size: calc(var(--u) * 4.4); rotate: -4deg; margin-left: 4px; } .wf-shop header p { flex: 0 1 auto; margin-right: auto; display: flex; flex-wrap: wrap; gap: 0 1.2em; font-size: 1.05em; } .wf-shop header .wf-iconbtn { flex: none; font-size: 34px; }
 .wf-shop .coin { white-space: nowrap; } .wf-shop .coin b { color: var(--yellow); font: 400 1.25em / 1 var(--wf-brush); }
-.wf-shop .shelf { flex: 1; display: grid; align-content: space-evenly; gap: 6px; }
-.wf-shop h3 { font-size: calc(var(--u) * 2.2); margin-bottom: 8px; } .wf-shop section > div { display: flex; justify-content: center; gap: 12px; min-height: calc(var(--sw) * 1.4); align-items: center; } .wf-shop section { text-align: center; }
-.wf-shop .shelf .wf-card { width: var(--sw); } .wf-shop .wf-card.sel { scale: 1.05; transform-origin: 50% 0; } .wf-card .tick { position: absolute; right: -8px; top: -10px; font-size: 38px; line-height: 0; }
+/* The top and the paying part always keep their room; the cards on the shelf are as big as what is left allows. */
+.wf-shop :is(header, footer) { flex: none; }
+.wf-shop .shelf { flex: 1 1 0; min-height: 0; container-type: size; display: grid; align-content: space-evenly; gap: 6px; }
+.wf-shop h3 { font-size: calc(var(--u) * 2.2); margin-bottom: 8px; } .wf-shop section > div { display: flex; justify-content: center; gap: clamp(16px, 3.4cqw, 28px); align-items: center; } .wf-shop section { text-align: center; }
+.wf-shop .shelf .wf-card { width: max(44px, min(27cqw, 150px, (33.3cqh - var(--u) * 2.2 - 34px) / 1.4)); } .wf-shop .wf-card.sel { scale: 1.05; transform-origin: 50% 0; } .wf-card .tick { position: absolute; right: -8px; top: -10px; font-size: 38px; line-height: 0; }
 .wf-shop footer { display: grid; justify-items: center; gap: 8px; } .wf-shop .info { text-align: center; min-height: 3.5em; display: grid; align-content: center; width: min(640px, 100%); } .wf-shop .info b { color: var(--yellow); font-size: 1.15em; } .wf-shop .info em { display: block; color: #ffb3c4; }
-.wf-shop .sell { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; } .wf-shop .sell .wf-card { width: clamp(48px, 9vmin, 92px); } .wf-shop .sell .wf-face b { display: none; }
+.wf-shop .sell { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14px; } .wf-shop .sell .wf-card { width: clamp(48px, 9vmin, 92px); }
+/* Paying only needs the picture. */
+.wf-shop .sell .wf-face { aspect-ratio: 1; } .wf-shop .sell .wf-face b { display: none; } .wf-shop .sell .wf-face img.wf-ico { height: 94%; }
+.wf-shop footer .wf-btn { margin: 4px 0 6px; }
 @media (orientation: landscape) {
-  .wf-shop { --sw: min(13.5vw, 33vh, 200px); } .wf-shop .shelf { grid-template-columns: repeat(3, 1fr); align-content: center; } .wf-shop section > div { gap: 0.6vw; }
+  .wf-shop .shelf { grid-template-columns: repeat(3, 1fr); align-content: center; } .wf-shop section > div { gap: clamp(8px, 1cqw, 16px); }
+  .wf-shop .shelf .wf-card { width: max(44px, min(14cqw, 200px, (100cqh - var(--u) * 2.2 - 28px) / 1.4)); }
 }
-@media (max-height: 500px) { .wf-shop footer { display: flex; justify-content: center; align-items: center; } .wf-shop .info { min-height: 0; flex: 1 1 0; width: auto; } .wf-shop { --sw: min(12vw, 31vh); } .wf-shop .sell { flex-wrap: nowrap; } .wf-shop .sell > span { display: none; } }
+@media (orientation: portrait) and (max-width: 500px) {
+  .wf-shop { gap: 6px; } .wf-shop section { display: grid; grid-template-columns: 5.4em auto; justify-content: center; align-items: center; gap: 16px; } .wf-shop h3 { margin: 0; font-size: calc(var(--u) * 2.5); line-height: 1.1; }
+  .wf-shop .shelf .wf-card { width: max(44px, min(25cqw, (33.3cqh - 18px) / 1.4)); } .wf-shop .info { min-height: 0; } .wf-shop footer .wf-btn { font-size: calc(var(--u) * 2.9); }
+}
+@media (max-height: 500px) {
+  .wf-shop { gap: 4px; } .wf-shop h3 { margin-bottom: 5px; } .wf-shop footer { grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 4px 28px; }
+  .wf-shop .info { grid-column: 1 / -1; min-height: 0; width: auto; max-width: 100%; padding-block: 0.25em 0.35em; display: block; } .wf-shop .info em { display: inline; margin-left: 0.6em; }
+  .wf-shop .sell { flex-wrap: nowrap; } .wf-shop footer > .wf-btn { font-size: calc(var(--u) * 2.9); } .wf-shop .info + .wf-btn { grid-column: 1 / -1; }
+}
 
 /* ---- after the fight ---- */
 .wf-final { position: absolute; display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 1.5); }
@@ -319,16 +333,19 @@ button.who::after { content: ""; position: absolute; inset: -8px 0; }
 @media (orientation: portrait) { .wf-final { left: 14px; right: 14px; bottom: calc(var(--edge-b) + 10px); } .wf-final h1 { position: fixed; top: calc(var(--edge-t) + 3vh); } }
 .wf-tags, .wf-dock, .wf-fight .wf-corner { transition: opacity 0.12s; }
 .wf-fight:is([data-cinema="1"], [data-cinema="2"]) .wf-tags, .wf-fight[data-cinema="2"] :is(.wf-dock, .wf-corner, .wf-over, .wf-peek:not(.hold)) { opacity: 0; }
-@media (max-height: 500px) { .wf-tag:not(.me) .wf-dice { top: 6px; bottom: auto; } }
+@media (max-height: 500px), (orientation: portrait) and (max-width: 500px) and (max-height: 760px) { .wf-tag:not(.me) .wf-dice { top: 6px; bottom: auto; } }
 .wf-fight:has(.wf-end) :is(.wf-tags, .wf-dock) { visibility: hidden; }
 @media (orientation: portrait) and (max-width: 500px) {
   .wf-tag:not(.me) .tagbtn { padding-inline: 0.45em; gap: 0 0.4em; max-width: 7em; }
   .wf-tag:not(.me) .nm { width: auto; order: -2; max-width: 4.4em; overflow: hidden; text-overflow: ellipsis; } .wf-tag:not(.me) .count { order: -1; }
 }
-@media (max-height: 500px) { .wf-heading:has(~ .wf-pick) { opacity: 0; } .wf-pick .wf-lettering.name { height: calc(var(--u) * 12); } }
+@media (max-height: 500px) { .wf-heading:has(~ .wf-pick) { opacity: 0; } .wf-pick .wf-lettering { height: min(calc(var(--u) * 11), 18vh); } .wf-pick .wf-lettering.name { height: min(calc(var(--u) * 12), 19vh); } .wf-pick p { font-size: 1.08em; } }
+/* On a short phone the big painted name sits where the arrows would be, so they move up beside the fighter. */
+@media (orientation: portrait) and (max-height: 760px) { .wf-arrow { top: 30%; } }
+@media (max-width: 400px) { .wf-code b { font-size: calc(var(--u) * 5); } }
 .wf-legend { align-content: center; }
 @media (min-width: 900px) and (min-height: 600px) { .wf-legend { font-size: 1.12em; gap: 26px 34px; } }
-@media (max-height: 500px) { .wf-legend { grid-template-columns: repeat(3, 1fr); gap: 10px 16px; } .wf-pager .wf-dots { bottom: calc(var(--edge-b) + 2px); } }
+@media (max-height: 500px) { .wf-legend { grid-template-columns: repeat(2, 1fr); gap: 10px 20px; } .wf-pager .wf-dots { bottom: calc(var(--edge-b) + 2px); } }
 @media (orientation: portrait) and (max-width: 500px), (max-height: 500px) { .wf-fight:has(.wf-tag:nth-of-type(5)) .wf-tag:not(.me) .wf-dice { scale: 0.72; } }
 @media (max-width: 500px) { .wf-pager { gap: 6px; } .wf-pager .wf-dots i { width: 11px; border-width: 2px; } .wf-pager .wf-dots i.on { width: 22px; } }
 .wf-dice b { animation: wf-landed 0.4s steps(1); } @keyframes wf-landed { 0%, 99% { opacity: 0; } }
@@ -341,3 +358,9 @@ img.wf-ico { object-fit: contain; } .wf-face img.wf-ico { left: 3%; top: 1%; wid
 @media (orientation: landscape) { .wf-shop section > div { margin-top: 12px; } }
 /* Events are painted as little wide scenes, shown as a comic panel. */
 img.wf-ico.scene { width: 1.5em; object-fit: cover; box-sizing: border-box; border: 4px solid var(--ink); }
+/* A phone on its side is short: a played card is announced smaller, and questions sit just above the hand unless a card is lifted there. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .wf-banner .wf-face { width: 60px; } .wf-banner .big-ico { font-size: 62px; } .wf-banner .wf-strip { font-size: 16px; line-height: 1.1; padding-block: 0.35em 0.5em; }
+  .wf-ask { gap: 8px; } .wf-acts { gap: 8px 12px; }
+  .wf-dock:not(:has(.wf-hand .wf-card.sel)) .wf-ask { bottom: calc(var(--edge-b) + var(--cw) * 1.4 + 16px); }
+}

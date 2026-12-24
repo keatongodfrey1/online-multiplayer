@@ -8,6 +8,7 @@
  * Screens put fighters on it (`cast`), and scenes in moves.ts animate them. Everything runs on
  * the stage's own clock, which can be hurried along when the game gets ahead of the pictures.
  */
+import "./waterfight.css"; // every screen draws on the stage, so the styles come with it
 import { ART, drawing, painting, picture, type Pose } from "./art.js";
 import { clamp, cloud, easeBoth, easeOut, INK, lerp, CYAN, PINK, rng, sunburst, rays } from "./ink.js";
 import { Printer } from "./print.js";

@@ -390,10 +390,15 @@ export class FightView implements GameView, Captions {
   }
 
   /** Names stay over heads while everything moves. */
+  private steps = new WeakMap<HTMLElement, number>();
   private follow(): void {
     const { s } = this;
     // On a phone held sideways the pause button is level with the names.
     const right = this.el.clientWidth - (this.el.clientHeight < 500 ? 66 : 6);
+    // While a played card is on show, the names under it step down.
+    const card = this.over.querySelector<HTMLElement>(".wf-banner:not(.move)");
+    const mid = card && getComputedStyle(card).translate.startsWith("-50%");
+    const from = card ? card.offsetLeft - (mid ? card.offsetWidth / 2 : 0) : 0;
     const put: { tag: HTMLElement; hx: number; x: number; y: number; half: number; tall: number; fy: number }[] = [];
     for (const tag of this.tags.children as unknown as Iterable<HTMLElement>) {
       const a = s.actor(actorId(Number(tag.dataset.seat)));
@@ -403,7 +408,13 @@ export class FightView implements GameView, Captions {
       const btn = tag.querySelector<HTMLElement>(".tagbtn");
       const half = (btn?.offsetWidth || 120) / 2;
       const tall = btn?.offsetHeight || 46;
-      put.push({ tag, hx, fy, half, tall, x: Math.max(half + 6, Math.min(right - half, hx)), y: Math.max(tall + 8, hy - 4) });
+      const x = Math.max(half + 6, Math.min(right - half, hx));
+      const free = Math.max(tall + 8, hy - 4);
+      const under = card && x + half > from && x - half < from + card.offsetWidth;
+      const want = under ? Math.max(0, card.offsetTop + card.offsetHeight + tall + 6 - free) : 0;
+      const step = this.steps.get(tag) ?? 0;
+      this.steps.set(tag, Math.abs(want - step) < 1 ? want : step + (want - step) * 0.3);
+      put.push({ tag, hx, fy, half, tall, x, y: free + this.steps.get(tag)! });
     }
     // Side by side, a name never covers the next one: the left one gives way.
     put.sort((p, q) => q.hx - p.hx);

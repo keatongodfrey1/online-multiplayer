@@ -121,18 +121,22 @@ const inGroup = (g: Group): string[] => Object.entries(CARD_INFO).filter(([, i])
 /** `cost` is the shop price in this mode. */
 export function openHowToPlay(cost?: number): void {
   const tip = (pic: string, title: string, text: string): string => `<div class="tip wf-strip">${icon(pic)}<span><b>${title}</b><br>${text}</span></div>`;
+  // Every page fits its screen without scrolling, so a phone gets fewer things on each.
+  const small = matchMedia("(max-width: 500px), (max-height: 500px)").matches;
+  const tips = [
+    tip("heart", "Be the last one with hearts", "Soak everyone else before they soak you."),
+    tip("cards", "Your turn", "You draw 2 cards. In any order, you can play one Support card, visit the shop once and use your fighter's move once. Finish by attacking, or pass and draw 1 more card."),
+    tip("balloon", "Throwing", "Pick a balloon, then tap someone. Draw a splash card to see if you hit."),
+    tip("hit", "Missed?", "A Power Throw can still save it."),
+    tip("miss", "Under attack?", "Block with a Dodge. The thrower can push through with a Power Throw. Big attacks never miss."),
+    tip("shop", "The shop", `Everyone sees the cards for sale. ${cost ? `Each costs ${cost} coins. ` : ""}Sell cards from your hand to pay: Treasure is ${COIN_VALUES.treasure} coins, a Balloon ${COIN_VALUES.balloon}, a Wild ${COIN_VALUES.wild}. You don't get change.`),
+    tip("skull", "Storm Clouds", "Lose your last heart and you become a Storm Cloud. Each turn you throw a free balloon at a random player. Land 2 and you're back in with 1 heart. That works once per game."),
+  ];
   const pages: (() => string)[] = [
-    () => tip("heart", "Be the last one with hearts", "Soak everyone else before they soak you.")
-      + tip("cards", "Your turn", "You draw 2 cards. In any order, you can play one Support card, visit the shop once and use your fighter's move once. Finish by attacking, or pass and draw 1 more card.")
-      + tip("balloon", "Throwing", "Pick a balloon, then tap someone. Draw a splash card to see if you hit."),
-    () => tip("hit", "Missed?", "A Power Throw can still save it.")
-      + tip("miss", "Under attack?", "Block with a Dodge. The thrower can push through with a Power Throw. Big attacks never miss."),
-    () => tip("shop", "The shop", `Everyone sees the cards for sale. ${cost ? `Each costs ${cost} coins. ` : ""}Sell cards from your hand to pay: Treasure is ${COIN_VALUES.treasure} coins, a Balloon ${COIN_VALUES.balloon}, a Wild ${COIN_VALUES.wild}. You don't get change.`)
-      + tip("skull", "Storm Clouds", "Lose your last heart and you become a Storm Cloud. Each turn you throw a free balloon at a random player. Land 2 and you're back in with 1 heart. That works once per game."),
+    ...(small ? [[0, 2], [2, 4], [4, 6], [6, 7]] : [[0, 3], [3, 5], [5, 7]]).map(([a, b]) => () => tips.slice(a, b).join("")),
     ...GROUPS.flatMap(([g, name]) => {
       const all = inGroup(g);
-      // Six cards fit on every screen without scrolling. Two pages share the cards evenly.
-      const count = Math.ceil(all.length / 6);
+      const count = Math.ceil(all.length / (small ? 4 : 6)); // the pages share the cards evenly
       const each = Math.ceil(all.length / count);
       return Array.from({ length: count }, (_, n) => () => `<h3 class="wf-ink wf-legendhead">${name}</h3><div class="wf-legend">${all.slice(n * each, (n + 1) * each).map((k) => `<div>${cardFace(k)}<p><b>${escapeHtml(cardName(k))}</b> ${escapeHtml(cardDesc(k))}</p></div>`).join("")}</div>`);
     }),
