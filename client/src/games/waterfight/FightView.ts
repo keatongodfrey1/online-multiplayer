@@ -391,18 +391,26 @@ export class FightView implements GameView, Captions {
     const { s } = this;
     // On a phone held sideways the pause button is level with the names.
     const right = this.el.clientWidth - (this.el.clientHeight < 500 ? 66 : 6);
+    const put: { tag: HTMLElement; hx: number; x: number; y: number; half: number; tall: number; fy: number }[] = [];
     for (const tag of this.tags.children as unknown as Iterable<HTMLElement>) {
       const a = s.actor(actorId(Number(tag.dataset.seat)));
       if (!a || tag.classList.contains("me")) continue;
       const [hx, hy] = s.toScreen(s.head(a)[0], s.head(a)[1]);
       const [, fy] = s.toScreen(a.x, a.y);
-      const half = tag.firstElementChild ? (tag.querySelector<HTMLElement>(".tagbtn")!.offsetWidth || 120) / 2 : 60;
-      const x = Math.max(half + 6, Math.min(right - half, hx));
-      const y = Math.max(this.el.clientHeight * 0.02 + 46, hy - 4);
-      tag.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-      tag.style.setProperty("--body", `${Math.round(Math.max(60, fy - y))}px`);
-      tag.style.setProperty("--off", `${Math.round(hx - x)}px`);
+      const btn = tag.querySelector<HTMLElement>(".tagbtn");
+      const half = (btn?.offsetWidth || 120) / 2;
+      const tall = btn?.offsetHeight || 46;
+      put.push({ tag, hx, fy, half, tall, x: Math.max(half + 6, Math.min(right - half, hx)), y: Math.max(tall + 8, hy - 4) });
     }
+    // Side by side, a name never covers the next one: the left one gives way.
+    put.sort((p, q) => q.hx - p.hx);
+    put.forEach((p, i) => {
+      for (const q of put.slice(0, i))
+        if (Math.abs(p.y - q.y) < Math.min(p.tall, q.tall)) p.x = Math.max(p.half + 6, Math.min(p.x, q.x - q.half - p.half - 2));
+      p.tag.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
+      p.tag.style.setProperty("--body", `${Math.round(Math.max(60, p.fy - p.y))}px`);
+      p.tag.style.setProperty("--off", `${Math.round(p.hx - p.x)}px`);
+    });
   }
 
   private tick(): void {

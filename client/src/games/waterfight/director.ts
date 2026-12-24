@@ -382,6 +382,7 @@ export class Director {
 
   /** The last one standing takes the arena. */
   async win(t: Table): Promise<void> {
+    this.cap.cinema(1);
     const { s } = this;
     this.dropFlight();
     const a = t.result && !t.result.draw ? this.who(t.result.winner) : undefined;
