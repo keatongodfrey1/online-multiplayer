@@ -46,10 +46,13 @@ describe("reconnection", () => {
   });
 
   it("reconnects by itself after Wi-Fi vanished without a goodbye", async () => {
-    const { room, guest } = await startedGame();
+    const { room, host, guest } = await startedGame();
     guest.reconnection.minUptime = 0;
     let back = false;
     let gone = false;
+    let moved = false;
+    guest.onMessage(ServerMsg.MOVED, () => (moved = true));
+    const seat = room.state.players.get(guest.sessionId)?.seat;
     guest.onReconnect(() => (back = true));
     guest.onLeave(() => (gone = true));
     // The page thinks it dropped; the server never heard its old socket close.
@@ -59,6 +62,9 @@ describe("reconnection", () => {
     await until(() => back, 5000);
     await sleep(300);
     assert.strictEqual(gone, false);
+    assert.strictEqual(moved, false, "same page: nothing about another tab");
+    assert.strictEqual(room.state.players.get(guest.sessionId)?.seat, seat, "same seat");
+    assert.ok(guest.connection.isOpen && host.connection.isOpen, "nobody is thrown out");
     assert.strictEqual(room.clients.length, 2);
     assert.strictEqual(room.state.players.get(guest.sessionId)?.connected, true);
     assert.strictEqual(room.state.phase, Phase.PLAYING);
