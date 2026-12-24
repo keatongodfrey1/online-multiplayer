@@ -34,6 +34,9 @@ data older than that will suggest wrong code. In particular:
 Four traps already paid for (tests: `server/test/reconnection.test.ts`, `arena.test.ts`):
 - Never `await` the reconnection inside `onDrop`. Colyseus closes the old
   connection only after `onDrop` returns, and by then that closes the new one.
+- A phone that loses signal often never says goodbye, and hosting proxies stop us
+  pinging, so its old connection looks open for good. `BaseGameRoom` lets the old
+  one go as soon as the same player comes back (`replaceConnection`).
 - `setSimulationInterval(undefined)` also stops the room clock, and with it the
   messages-per-second count. `TickLoop.stop()` leaves an idle interval instead.
 - A page reconnecting by itself skips `checkReconnectionToken`; if its old
