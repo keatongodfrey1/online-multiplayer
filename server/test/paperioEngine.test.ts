@@ -169,6 +169,19 @@ describe("paper.io engine", () => {
     assert.equal(w.endResult?.winnerSeat, null, "no human winner");
   });
 
+  it("steer keeps headings within one turn and ignores non-numbers", () => {
+    const w = makeWorld();
+    const a = w.actorBySeat(0)!;
+    w.steer(0, 1 + 6 * Math.PI);
+    assert.ok(Math.abs(a.targetHeading - 1) < 1e-9, "same direction, wrapped");
+    w.steer(0, 12345);
+    assert.ok(Math.abs(a.targetHeading) <= Math.PI, "stays within one turn");
+    const before = a.targetHeading;
+    w.steer(0, NaN);
+    w.steer(0, Infinity);
+    assert.strictEqual(a.targetHeading, before, "non-finite input ignored");
+  });
+
   it("moveContinuous lays a 4-connected trail on a diagonal (no corner gaps)", () => {
     const w = makeWorld({ cols: 40, rows: 40, targetThreshold: 1, speedCellsPerSec: 20 });
     const p = player(w);
