@@ -14,7 +14,7 @@ export const iconBtn = (name: string, go: string, aria: string, cls = ""): strin
   `<button type="button" class="wf-iconbtn ${cls}" data-go="${go}" aria-label="${escapeAttr(aria)}">${icon(name)}</button>`;
 
 export const hearts = (now: number, max: number): string =>
-  `<span class="wf-hearts" role="img" aria-label="${now} of ${max} lives">${Array.from({ length: Math.max(now, max) }, (_, i) => `<i class="${i < now ? "on" : ""}">${icon("heart")}</i>`).join("")}</span>`;
+  `<span class="wf-hearts" role="img" aria-label="${now} of ${max} lives">${Array.from({ length: Math.max(now, max) }, (_, i) => `<i class="${i < now ? "on" : ""}">${icon(i < now ? "heart" : "heartless")}</i>`).join("")}</span>`;
 
 /** Redraw a piece of the screen only when it changed, so taps and animations aren't cut off. */
 export function paint(el: HTMLElement, html: string): boolean {

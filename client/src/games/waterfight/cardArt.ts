@@ -2,8 +2,9 @@
  * Inked drawings for every card, event and button. They stand in until painted cards exist, and
  * they are the only place pictures of cards come from. No emoji anywhere.
  */
-import { CARD_INFO } from "@backbone/shared/games/waterfight/constants";
-import { cardName } from "./words.js";
+import { CARD_INFO, EVENT_NAMES } from "@backbone/shared/games/waterfight/constants";
+import { painting } from "./art.js";
+import { cardName, explain } from "./words.js";
 
 const K = "#150628";
 const RED = "#ff3b3b";
@@ -76,7 +77,7 @@ const ICONS: Record<string, string> = {
   sneakypeek: `${card(30, 30, -14, PU)}${card(70, 30, 14, PU)}${eye(50, 60, 1.35)}`,
   watertrap: `<path d="M8 80C8 30 92 30 92 80z" fill="${BLUE}"/><path d="M8 80l9-18 9 16 8-24 10 22 6-26 7 26 9-22 9 24 8-16 9 18z" fill="#fff"/>${bal(50, 28, 17)}`,
   switcheroo: `${arrow("M18 58C10 20 60 2 82 36", CY)}${head(84, 38, 62, CY)}${arrow("M82 44C90 82 40 98 18 64", PK)}${head(16, 62, -118, PK)}${card(50, 50, 0, YE)}`,
-  mega: `${splash(50, 52, 1.1)}${bal(50, 47, 34, "#2f7dff", "#1a2fae")}`,
+  mega: `${splash(50, 52, 1.1)}${bal(50, 47, 34)}`,
   launcher: `<g transform="rotate(-18 50 50)"><path d="M8 40h64v26H8z" fill="${OR}"/><path d="M72 34h16v38H72z" fill="#33306b"/><path d="M26 66h14l-3 22H22z" fill="#33306b"/><path d="M50 66h10v14H50z" fill="${YE}"/><path d="M20 28h34v12H20z" fill="${CY}"/></g>`,
   triplesplash: `${bal(26, 62, 19)}${bal(74, 62, 19, "#2f7dff", "#1a2fae")}${bal(50, 32, 22, YE, "#c46a00")}`,
   golden: `${star(50, 50, 1.55, W)}${bal(50, 48, 30, "#ffc21a", "#c46a00")}`,
@@ -119,6 +120,7 @@ const ICONS: Record<string, string> = {
   dice: `<path d="M14 30L60 14l26 40-46 32z" fill="${W}"/>${[[34, 40], [50, 50], [66, 60], [60, 32], [38, 66]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4" fill="${PK}"/>`).join("")}`,
   pass: `<path d="M12 20l34 30-34 30zM48 20l34 30-34 30z" fill="${YE}"/>`,
   heart: heartShape(50, 50, 1.3),
+  heartless: heartShape(50, 50, 1.3, "#5a4a7a"),
   coin: `<circle cx="50" cy="50" r="38" fill="${YE}"/><circle cx="50" cy="50" r="26" fill="${OR}"/>${drop(50, 51, 1.05, W)}`,
   cards: `${card(34, 54, -16, CY)}${card(62, 50, 12, PK)}`,
   shop: `<path d="M16 44h68v44H16z" fill="#fff"/><path d="M8 20h84l4 24c-8 10-18 10-23 0-5 10-18 10-23 0-5 10-18 10-23 0-5 10-15 10-23 0z" fill="${PK}"/><path d="M31 20l-4 24M50 20v24M69 20l4 24" fill="none"/><path d="M28 60h18v28H28z" fill="${CY}"/><path d="M54 60h20v14H54z" fill="${YE}"/>`,
@@ -133,8 +135,20 @@ const ICONS: Record<string, string> = {
   check: `<path d="M12 54l14-14 16 16 34-40 14 13-47 56z" fill="${GR}"/>`,
 };
 
-export const icon = (name: string, cls = ""): string =>
+/** The file name of a card's or event's painting, made from the name players see. */
+const paintingName = (kind: string): string => {
+  const fixed: Record<string, string> = { heart: "heart_full", heartless: "heart_empty", coin: "coin", skull: "storm_cloud", hit: "card_power_throw", striker: "", splashhit: "splash_hit", splashmiss: "splash_miss" };
+  if (kind in fixed) return fixed[kind]!;
+  const slug = (explain(kind)?.name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  return kind in EVENT_NAMES ? `event_${slug}` : `card_${slug}`;
+};
+const drawn = (name: string, cls: string): string =>
   `<svg class="wf-ico ${cls}" viewBox="-4 -4 108 108" aria-hidden="true"><g stroke="${K}" stroke-width="5.500" stroke-linejoin="round" stroke-linecap="round">${ICONS[name] ?? ICONS.wild}</g></svg>`;
+/** A picture of a card, event or button: painted when there is one, inked by hand until then. */
+export const icon = (name: string, cls = ""): string => {
+  const art = painting(paintingName(name));
+  return art ? `<img class="wf-ico ${cls}" src="${art}" alt="" draggable="false">` : drawn(name, cls);
+};
 export const hasIcon = (name: string): boolean => name in ICONS;
 
 /** What a card is for, which decides its color. */
@@ -150,4 +164,4 @@ export function family(kind: string): Family {
 /** The printed front of a card (no text to read except its name; one tap explains it). */
 export const cardFace = (kind: string): string =>
   `<span class="wf-face ${family(kind)}"><span class="wf-face-in">${icon(kind)}<b>${cardName(kind)}</b></span></span>`;
-export const cardBackFace = (): string => `<span class="wf-face back"><span class="wf-face-in">${icon("balloon")}</span></span>`;
+export const cardBackFace = (): string => `<span class="wf-face back"><span class="wf-face-in">${drawn("balloon", "")}</span></span>`;

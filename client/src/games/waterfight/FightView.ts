@@ -389,13 +389,15 @@ export class FightView implements GameView, Captions {
   /** Names stay over heads while everything moves. */
   private follow(): void {
     const { s } = this;
+    // On a phone held sideways the pause button is level with the names.
+    const right = this.el.clientWidth - (this.el.clientHeight < 500 ? 66 : 6);
     for (const tag of this.tags.children as unknown as Iterable<HTMLElement>) {
       const a = s.actor(actorId(Number(tag.dataset.seat)));
       if (!a || tag.classList.contains("me")) continue;
       const [hx, hy] = s.toScreen(s.head(a)[0], s.head(a)[1]);
       const [, fy] = s.toScreen(a.x, a.y);
       const half = tag.firstElementChild ? (tag.querySelector<HTMLElement>(".tagbtn")!.offsetWidth || 120) / 2 : 60;
-      const x = Math.max(half + 6, Math.min(this.el.clientWidth - half - 6, hx));
+      const x = Math.max(half + 6, Math.min(right - half, hx));
       const y = Math.max(this.el.clientHeight * 0.02 + 46, hy - 4);
       tag.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
       tag.style.setProperty("--body", `${Math.round(Math.max(60, fy - y))}px`);

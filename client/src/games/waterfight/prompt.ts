@@ -292,7 +292,7 @@ export class Prompt {
     if (!this.pick) return { say: this.strip("Your turn!", this.has("balloon") ? "Pick a balloon, then tap someone." : "Pick a card."), acts: "" };
 
     const kind = this.pick;
-    const about = (hint: string): string => this.strip(e(cardName(kind)), `${e(kind === "balloon" && m.cannonball ? "Cannonball: 2 damage, can't miss" : cardDesc(kind))}${hint ? ` <em>${hint}</em>` : ""}`);
+    const about = (hint: string): string => this.strip(e(cardName(kind)), `${e(kind === "balloon" && m.cannonball ? "Cannonball: 2 damage, can't miss." : cardDesc(kind))}${hint ? ` <em>${hint}</em>` : ""}`);
     if (this.base) {
       const extras = this.extrasFor(this.base);
       const toggles = extras.map((x) => btn(`${icon(x)}${e(cardName(x))}`, "extra", { value: x, cls: `small add ${this.extras.has(x) ? "yellow" : "purple"}`, pressed: this.extras.has(x) })).join("");

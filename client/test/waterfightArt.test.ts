@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import { FIGHTER_IDS, FIGHTERS } from "@backbone/shared/games/waterfight/constants";
 import { EVENT_KINDS } from "@backbone/shared/games/waterfight/engine/data";
-import { drawing, lettering, type Pose, poseUrls } from "../src/games/waterfight/art.js";
+import { drawing, lettering, paintingUrls, type Pose, poseUrls } from "../src/games/waterfight/art.js";
 import { MANIFEST } from "../src/games/waterfight/artManifest.js";
 import { cardFace, icon } from "../src/games/waterfight/cardArt.js";
 import { ending, inTheAir, ORDER, piles, type Seat, standings, type Table } from "../src/games/waterfight/table.js";
@@ -13,14 +13,19 @@ const POSES: Pose[] = ["ready", "windup", "throw", "recoil", "special", "dodge",
 
 describe("water fight art", () => {
   it("has a picture on disk for everything the list promises, and lists every picture", () => {
-    const urls = [...FIGHTER_IDS.flatMap(poseUrls), ...Object.keys(MANIFEST.letters).map(lettering)];
+    const urls = [...FIGHTER_IDS.flatMap(poseUrls), ...Object.keys(MANIFEST.letters).map(lettering), ...paintingUrls()];
     for (const u of urls) assert.ok(existsSync(PUBLIC + u), u);
-    const onDisk = ["fighters", "letters"].flatMap((d) => readdirSync(`${PUBLIC}/games/waterfight/${d}`).map((f) => `/games/waterfight/${d}/${f}`));
+    const onDisk = ["fighters", "letters", "pictures"].flatMap((d) => readdirSync(`${PUBLIC}/games/waterfight/${d}`).map((f) => `/games/waterfight/${d}/${f}`));
     assert.deepEqual(onDisk.sort(), [...urls].sort());
   });
 
   it("finds a drawing for every pose of every fighter", () => {
     for (const f of FIGHTER_IDS) for (const p of POSES) assert.ok(existsSync(PUBLIC + drawing(f, p).url), `${f} ${p}`);
+  });
+
+  it("draws every pose at the same scale, whatever size its file was", () => {
+    for (const f of FIGHTER_IDS)
+      for (const p of POSES) if (p !== "portrait") assert.ok(drawing(f, p).h > 600 && drawing(f, p).h < 1300, `${f} ${p} is ${drawing(f, p).h} tall`);
   });
 
   it("has painted names and moves for every fighter", () => {
@@ -30,10 +35,16 @@ describe("water fight art", () => {
     }
   });
 
+  it("uses the painting for the cards that have one", () => {
+    for (const [kind, name] of [["balloon", "card_balloon"], ["miss", "card_dodge"], ["treasure", "card_treasure"], ["wild", "card_wild"], ["event", "card_event"]] as const)
+      assert.ok(cardFace(kind).includes(`${name}.webp`), kind);
+    assert.ok(cardFace("umbrella").includes(cardFace("umbrella").includes("<img") ? "card_umbrella.webp" : "<svg"));
+  });
+
   it("draws and explains every card and event without emoji", () => {
     for (const k of [...ORDER, ...EVENT_KINDS]) {
       const face = ORDER.includes(k) ? cardFace(k) : icon(k);
-      assert.match(face, /<svg/, k);
+      assert.match(face, /<svg|<img[^>]+src="\/games/, k);
       assert.doesNotMatch(face, /\p{Extended_Pictographic}/u, k);
       assert.ok(explain(k)?.desc, k);
       assert.doesNotMatch(explain(k)!.name + explain(k)!.desc, /\p{Extended_Pictographic}/u, k);

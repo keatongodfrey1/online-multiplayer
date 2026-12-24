@@ -140,17 +140,19 @@ export interface BalloonLook {
   dark: string;
   dots: string;
 }
+/** The basic balloon is blue, like its painted card. */
+export const BASIC: BalloonLook = { main: "#2f9dff", dark: "#1550b8", dots: "#8fdcff" };
 const RED: BalloonLook = { main: "#ff3b3b", dark: "#b5123a", dots: "#ff8b5e" };
 export const BALLOONS: Record<string, BalloonLook> = {
-  basic: RED,
-  mega: { main: "#2f7dff", dark: "#1a2fae", dots: "#7fd0ff" },
+  basic: BASIC,
+  mega: RED,
   giant: { main: "#a24bff", dark: "#5a17a8", dots: "#d79bff" },
   golden: { main: "#ffc21a", dark: "#c46a00", dots: "#fff19a" },
   flashflood: { main: "#19c8e8", dark: "#0a5fae", dots: "#a9f4ff" },
 };
 
 /** `frame` is the drawing number: the balloon wobbles from one drawing to the next. */
-export function balloon(g: G, x: number, y: number, r: number, frame: number, dir: number, speed: number, look: BalloonLook = RED): void {
+export function balloon(g: G, x: number, y: number, r: number, frame: number, dir: number, speed: number, look: BalloonLook = BASIC, art?: HTMLImageElement): void {
   const sq = 1 + 0.1 * (frame % 2 ? 1 : -1) * Math.min(1, speed + 0.25);
   if (speed > 0) {
     const q = rng(frame * 7919 + 5);
@@ -171,6 +173,14 @@ export function balloon(g: G, x: number, y: number, r: number, frame: number, di
   g.translate(x, y);
   g.rotate(dir + (frame % 4) * 0.07);
   g.scale(sq * 1.1, (Math.cos(dir) < 0 ? -1 : 1) / sq); // the shine stays on top either way
+  if (art) {
+    // The painting flies left with its knot behind it; its body is the front two thirds.
+    const k = (r * 2) / (art.width * 0.67);
+    g.scale(-1, 1);
+    g.drawImage(art, -r * 1.02, -art.height * k * 0.5, art.width * k, art.height * k);
+    g.restore();
+    return;
+  }
   const line = clamp(r * 0.12, 4, 12);
   g.lineJoin = "round";
   g.strokeStyle = INK;
@@ -347,7 +357,11 @@ export function cardBack(g: G, x: number, y: number, h: number, rot: number): vo
 }
 
 /** A thunderhead for a player to ride, about `w` wide, its middle at (x, y). */
-export function cloud(g: G, x: number, y: number, w: number, frame: number): void {
+export function cloud(g: G, x: number, y: number, w: number, frame: number, art?: HTMLImageElement): void {
+  if (art) {
+    const h = (w * 1.5 * art.height) / art.width;
+    return void g.drawImage(art, x - w * 0.75, y - h * 0.42 + (frame % 6 < 3 ? 0 : 4), w * 1.5, h);
+  }
   const r = w / 5;
   const puffs: [number, number, number][] = [[-1.7, 0.25, 0.8], [-0.9, -0.3, 1.05], [0.1, -0.5, 1.2], [1.1, -0.2, 1], [1.8, 0.3, 0.75], [0.9, 0.5, 0.85], [-0.2, 0.55, 0.95], [-1, 0.5, 0.8]];
   const bob = frame % 6 < 3 ? 0 : 3;

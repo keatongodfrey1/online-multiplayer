@@ -187,7 +187,7 @@ button.who::after { content: ""; position: absolute; inset: -8px 0; }
 
 /* ---- the fight: names over heads ---- */
 .wf-loading { z-index: 30; }
-.wf-hearts { display: inline-flex; gap: 1px; } .wf-hearts i { display: block; line-height: 0; font-size: 1.15em; filter: grayscale(1) brightness(0.42); } .wf-hearts i.on { filter: none; }
+.wf-hearts { display: inline-flex; gap: 1px; } .wf-hearts i { display: block; line-height: 0; font-size: 1.15em; } .wf-hearts i.on { filter: none; }
 .wf-tag { position: absolute; left: 0; top: 0; width: 0; will-change: transform; font-size: clamp(15px, 2.5vmin, 23px); }
 .wf-tag .tagbtn { position: absolute; left: 0; bottom: 0; translate: -50% 0; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 0.5em; width: max-content; max-width: 9.6em; min-height: 46px; margin: 0; padding: 0.2em 0.75em 0.35em; border: 0; background: none; color: #fff; font: inherit; line-height: 1.15; cursor: pointer; }
 .wf-tag .tagbtn::before { --sc: rgb(21 6 40 / 0.9); }
@@ -332,3 +332,5 @@ button.who::after { content: ""; position: absolute; inset: -8px 0; }
 @media (orientation: portrait) and (max-width: 500px), (max-height: 500px) { .wf-fight:has(.wf-tag:nth-of-type(5)) .wf-tag:not(.me) .wf-dice { scale: 0.72; } }
 @media (max-width: 500px) { .wf-pager { gap: 6px; } .wf-pager .wf-dots i { width: 11px; border-width: 2px; } .wf-pager .wf-dots i.on { width: 22px; } }
 .wf-dice b { animation: wf-landed 0.4s steps(1); } @keyframes wf-landed { 0%, 99% { opacity: 0; } }
+img.wf-ico { object-fit: contain; } .wf-face img.wf-ico { left: 3%; top: 1%; width: 94%; height: 64%; filter: drop-shadow(2cqw 2.5cqw 0 rgb(21 6 40 / 0.55)); }
+.wf-face-in img.full { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

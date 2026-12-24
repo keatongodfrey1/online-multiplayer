@@ -11,6 +11,7 @@ export interface PoseArt {
 export const MANIFEST: {
   fighters: Record<string, { final: boolean; poses: Record<string, PoseArt> }>;
   letters: Record<string, number[]>;
+  pictures: Record<string, number[]>;
 } = {
  "fighters": {
   "striker": {
@@ -141,11 +142,11 @@ export const MANIFEST: {
      "my": 170
     },
     "hit": {
-     "w": 714,
+     "w": 673,
      "h": 930,
-     "foot": 265,
-     "mx": 0,
-     "my": 495
+     "foot": 224,
+     "mx": 2,
+     "my": 48
     },
     "soaked": {
      "w": 677,
@@ -284,8 +285,8 @@ export const MANIFEST: {
      "my": 344
     },
     "dodge_smear": {
-     "w": 703,
-     "h": 627,
+     "w": 712,
+     "h": 626,
      "foot": 124,
      "mx": 53,
      "my": 146
@@ -359,11 +360,11 @@ export const MANIFEST: {
      "my": 322
     },
     "dodge_smear": {
-     "w": 708,
-     "h": 953,
-     "foot": 284,
-     "mx": 0,
-     "my": 454
+     "w": 664,
+     "h": 925,
+     "foot": 325,
+     "mx": 17,
+     "my": 423
     },
     "hit": {
      "w": 691,
@@ -420,11 +421,11 @@ export const MANIFEST: {
      "my": 122
     },
     "special": {
-     "w": 596,
-     "h": 999,
-     "foot": 291,
-     "mx": 0,
-     "my": 463
+     "w": 638,
+     "h": 1013,
+     "foot": 314,
+     "mx": 8,
+     "my": 510
     },
     "dodge": {
      "w": 520,
@@ -583,6 +584,48 @@ export const MANIFEST: {
   "word_your_turn": [
    1000,
    864
+  ]
+ },
+ "pictures": {
+  "card_balloon": [
+   440,
+   277
+  ],
+  "card_dodge": [
+   440,
+   428
+  ],
+  "card_event": [
+   357,
+   440
+  ],
+  "card_power_throw": [
+   410,
+   440
+  ],
+  "card_treasure": [
+   434,
+   440
+  ],
+  "card_wild": [
+   427,
+   440
+  ],
+  "coin": [
+   176,
+   200
+  ],
+  "heart_empty": [
+   200,
+   178
+  ],
+  "heart_full": [
+   179,
+   200
+  ],
+  "storm_cloud": [
+   760,
+   701
   ]
  }
 };

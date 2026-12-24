@@ -2,6 +2,7 @@
 import { type Beat } from "@backbone/shared/games/waterfight/show";
 import { fighterInfo } from "./words.js";
 import { INK } from "./ink.js";
+import { lettering } from "./art.js";
 import {
   bigHit, block, brush, cancel, celebrate, cloudIn, deckSpot, Flight, flood, fly, heal, hit, miss, power, relax, reroute, signature, throwAt, weather, word,
 } from "./moves.js";
@@ -369,6 +370,7 @@ export class Director {
         return s.wait(0.5);
       case "freezeout":
         b.wetUntil = s.now + 2;
+        if (lettering("word_brr")) return word(s, "word_brr", "BRR!", { x: from[0], y: from[1], w: b.h * 0.7, dur: 0.7 });
         return s.effect(0.7, "front", (g, t, k) => {
           g.globalAlpha = 1 - k;
           brush(g, "BRR!", from[0], from[1] - 60 * t, b.h * 0.2, "#bdf1ff");
@@ -391,6 +393,6 @@ export class Director {
       s.hot(0.8, 0.6, x, y);
       void celebrate(s, a);
     }
-    await word(s, a ? "word_winner" : "", a ? "WINNER!" : "DRAW!", { dur: 1.7, w: s.tall ? 800 : 860, y: s.H * (s.tall ? 0.24 : 0.28) });
+    await word(s, a ? "word_winner" : "word_draw", a ? "WINNER!" : "DRAW!", { dur: 1.7, w: s.tall ? 800 : 860, y: s.H * (s.tall ? 0.24 : 0.28) });
   }
 }

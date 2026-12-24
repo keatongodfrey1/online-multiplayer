@@ -3,9 +3,9 @@
  * comic panels. Each returns a promise that ends with the scene. Used by the fight and by the
  * short demos on the fighter select, so a move looks the same in both.
  */
-import { drawing, lettering, letteringSize, picture } from "./art.js";
+import { drawing, lettering, letteringSize, painting, picture } from "./art.js";
 import {
-  BALLOONS, balloon, bolt, burst, cardBack, clamp, cloud, CYAN, drop, drops, easeBack, easeIn, easeOut, heart, INK, lerp, ORANGE,
+  BALLOONS, balloon, BASIC, bolt, burst, cardBack, clamp, cloud, CYAN, drop, drops, easeBack, easeIn, easeOut, heart, INK, lerp, ORANGE,
   path, PINK, PURPLE, rays, rng, SKY, splat, sunburst, WATER, wave, YELLOW,
 } from "./ink.js";
 import type { Actor, Look, Stage } from "./stage.js";
@@ -52,7 +52,7 @@ export class Flight {
     this.x = x;
     this.y = y + (moving ? 0 : Math.sin(s.now * 3) * 7);
     const near = lerp(0.62, 1, easeOut(this.e * 1.5));
-    balloon(g, this.x, this.y, this.r * near, s.frame, Math.atan2(ay - y, ax - x), moving ? 1 : 0.42, BALLOONS[this.kind]);
+    balloon(g, this.x, this.y, this.r * near, s.frame, Math.atan2(ay - y, ax - x), moving ? 1 : 0.42, BALLOONS[this.kind] ?? BASIC, this.kind === "basic" ? picture(painting("card_balloon")) : undefined);
   }
 
   /** Fly on to this far along the path (0 = thrower, 1 = target, more = past them). */
@@ -97,6 +97,9 @@ export function word(s: Stage, name: string, text: string, o: { x?: number; y?: 
     } else brush(g, text, 0, 0, Math.min(210, (w * 1.75) / Math.max(4, text.length)), color);
   });
 }
+
+/** "WATER TRAP!" is painted in word_water_trap. */
+const wordFile = (text: string): string => `word_${text.toLowerCase().replace(/[^a-z]+/g, "_").replace(/_$/, "")}`;
 
 /** Brush lettering with ink and split colors, for words that haven't been painted. */
 export function brush(g: G, text: string, x: number, y: number, size: number, fill = "#fff", side = PINK): void {
@@ -396,7 +399,7 @@ export async function reroute(s: Stage, by: Actor, to: Actor, flight: Flight | u
   s.jolt(10, 9);
   s.perform(by, 0.6, reel([{ pose: "throw", dx: 20 }, { pose: "throw", dx: 12 }, { pose: "recoil" }]));
   f.turn(s.chest(to));
-  void word(s, "", text, { dur: 1, w: s.tall ? 680 : 700, color: YELLOW });
+  void word(s, wordFile(text), text, { dur: 1, w: s.tall ? 680 : 700, color: YELLOW });
   aim(s, s.chest(by), s.chest(to), 1.05, 0.5);
   await f.go(0.55, 0.45);
   await wait(s, 0.4);
@@ -415,7 +418,7 @@ export async function cancel(s: Stage, b: Actor, flight: Flight | undefined, tex
     flight.end();
   }
   s.jolt(6, 6);
-  await word(s, "", text, { dur: 1.1, w: s.tall ? 640 : 660 });
+  await word(s, wordFile(text), text, { dur: 1.1, w: s.tall ? 640 : 660 });
 }
 
 /** Flash Flood: a wall of water through everybody. */
@@ -723,7 +726,7 @@ export function weather(s: Stage, event: string, everyone: Actor[], struck: Acto
 /** Storm Cloud: a thunderhead rolls in and picks the soaked fighter up. */
 export async function cloudIn(s: Stage, a: Actor): Promise<void> {
   const from = a.x < s.W / 2 ? -300 : s.W + 300;
-  await s.effect(0.55, "front", (g, t, _k) => cloud(g, lerp(from, a.x, easeOut(t / 0.5)), a.y - a.h * 0.12, a.h * 0.62, s.frame));
+  await s.effect(0.55, "front", (g, t, _k) => cloud(g, lerp(from, a.x, easeOut(t / 0.5)), a.y - a.h * 0.12, a.h * 0.62, s.frame, picture(painting("storm_cloud"))));
   a.cloud = true;
   a.pose = "ready";
   s.jolt(8, 6);

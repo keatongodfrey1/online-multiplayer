@@ -18,6 +18,9 @@ OUT, MANIFEST = ROOT / "client/public/games/waterfight", ROOT / "client/src/game
 FIGHTERS = ["striker", "guardian", "trickster", "speedster", "survivor", "tycoon"]
 POSES = ["ready", "windup", "throw", "fire", "recoil", "special", "dodge", "dodge_smear", "hit", "soaked", "win", "portrait"]
 LETTERS = re.compile(r"^(word|move|mode|name|logo|title)_[a-z_]+$")
+# Cards, events and small pictures: name -> how many pixels its longer side needs
+PICTURE = re.compile(r"^((card|event|splash)_[a-z0-9_]+|heart_full|heart_empty|coin|storm_cloud)$")
+PICTURE_SIZE = {"storm_cloud": 760, "heart_full": 200, "heart_empty": 200, "coin": 200}
 SCENES = {"r2_2_arena": ("arena", 1920)}
 FIGURE = 1000  # height in pixels of a standing fighter
 LETTER_WIDTH = 1000
@@ -113,23 +116,24 @@ def cut_out(img):
 
 
 def main():
-    art, poses, letters, notes = collect(), {}, {}, []
+    art, poses, letters, pictures, notes = collect(), {}, {}, {}, []
     for f in FIGHTERS:
-        have = {}
+        have, sheet = {}, {}
         for p in POSES:
             if f"{f}_{p}" in art:
                 img = Image.open(io.BytesIO(art[f"{f}_{p}"][1]))
                 if "A" not in img.getbands():
                     notes.append(f"{f}_{p}: skipped, its background is not transparent")
                     continue
+                sheet[p] = img.height
                 have[p] = trim(img.convert("RGBA"))
         final = "ready" in have
         if not final:
             have["ready"] = trim(cut_out(Image.open(REFS / f"{f}.webp")))
-        scale = FIGURE / have["ready"].height  # every pose keeps the size it was drawn at
+        scale = FIGURE / have["ready"].height  # every pose keeps the size it was drawn at, even if its file is bigger or smaller
         poses[f] = {"final": final, "poses": {}}
         for p, img in have.items():
-            k = 900 / img.width if p == "portrait" else scale * FIT.get(f"{f}_{p}", 1)
+            k = 900 / img.width if p == "portrait" else scale * FIT.get(f"{f}_{p}", 1) * sheet.get("ready", 1) / sheet.get(p, sheet.get("ready", 1))
             img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
             save(img, f"fighters/{f}_{p}")
             mx, my = muzzle(img)
@@ -147,22 +151,33 @@ def main():
             img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
             save(img, f"letters/{name}")
             letters[name] = [img.width, img.height]
+        elif PICTURE.match(name):
+            img = Image.open(io.BytesIO(data))
+            if "A" not in img.getbands() and name != "card_back":
+                notes.append(f"{name}: skipped, its background is not transparent")
+                continue
+            img = trim(img.convert("RGBA"), 70)
+            k = min(1, PICTURE_SIZE.get(name, 440) / max(img.size))
+            img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
+            save(img, f"pictures/{name}")
+            pictures[name] = [img.width, img.height]
         elif name in SCENES:
             to, width = SCENES[name]
             img = Image.open(io.BytesIO(data)).convert("RGB")
             save(img.resize((width, round(img.height * width / img.width)), Image.LANCZOS), to, 80)
-    body = json.dumps({"fighters": poses, "letters": letters}, indent=1)
+    body = json.dumps({"fighters": poses, "letters": letters, "pictures": pictures}, indent=1)
     MANIFEST.write_text(
         "/** Written by scripts/import-waterfight-art.py (npm run art:waterfight). Don't edit by hand. */\n"
         "export interface PoseArt {\n  w: number;\n  h: number;\n  /** Where the feet are, from the left. */\n  foot: number;\n"
         "  /** Where the water comes out. */\n  mx: number;\n  my: number;\n}\n"
         "export const MANIFEST: {\n  fighters: Record<string, { final: boolean; poses: Record<string, PoseArt> }>;\n"
-        f"  letters: Record<string, number[]>;\n}} = {body};\n")
+        f"  letters: Record<string, number[]>;\n  pictures: Record<string, number[]>;\n}} = {body};\n")
     for f in FIGHTERS:
         p = poses[f]
         missing = [x for x in POSES if x not in p["poses"] and x != "recoil" and not (x in ("throw", "fire") and {"throw", "fire"} & p["poses"].keys())]
         print(f"{f:10} {'poses' if p['final'] else 'reference only'}; missing: {', '.join(missing) or 'nothing'}")
     print(f"lettering  {len(letters)}: {', '.join(letters)}")
+    print(f"pictures   {len(pictures)}: {', '.join(pictures)}")
     for n in notes:
         print("!", n)
 

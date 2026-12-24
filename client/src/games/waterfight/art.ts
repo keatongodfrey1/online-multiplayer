@@ -37,6 +37,10 @@ export function drawing(fighter: string, pose: Pose): Drawing {
 export const lettering = (name: string): string => (MANIFEST.letters[name] ? `${ART}/letters/${name}.webp` : "");
 export const letteringSize = (name: string): [number, number] => (MANIFEST.letters[name] as [number, number] | undefined) ?? [1000, 500];
 
+/** A painted card, event, heart, coin or cloud, or "" when it hasn't been made yet. */
+export const painting = (name: string): string => (MANIFEST.pictures[name] ? `${ART}/pictures/${name}.webp` : "");
+export const paintingUrls = (): string[] => Object.keys(MANIFEST.pictures).map(painting);
+
 const images = new Map<string, HTMLImageElement>();
 /** The picture if it has loaded; otherwise starts loading it and returns nothing for now. */
 export function picture(url: string): HTMLImageElement | undefined {

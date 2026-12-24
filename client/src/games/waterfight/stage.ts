@@ -8,7 +8,7 @@
  * Screens put fighters on it (`cast`), and scenes in moves.ts animate them. Everything runs on
  * the stage's own clock, which can be hurried along when the game gets ahead of the pictures.
  */
-import { ART, drawing, picture, type Pose } from "./art.js";
+import { ART, drawing, painting, picture, type Pose } from "./art.js";
 import { clamp, cloud, easeBoth, easeOut, INK, lerp, CYAN, PINK, rng, sunburst, rays } from "./ink.js";
 import { Printer } from "./print.js";
 
@@ -449,7 +449,7 @@ export class Stage {
     g.restore();
     const s = this.sprite(a, look, h);
     if (s) g.drawImage(s.canvas, px - h * PAD_X, y + look.dy - lift - h * PAD_TOP, h * PAD_X * 2, h * (PAD_TOP + PAD_LOW));
-    if (a.cloud) cloud(g, px, y - lift + h * 0.02, h * 0.62, this.frame);
+    if (a.cloud) cloud(g, px, y - lift + h * 0.02, h * 0.62, this.frame, picture(painting("storm_cloud")));
     if (this.now < a.wetUntil) drips(g, px, y - lift, h, this.frame, a.offset);
   }
 
