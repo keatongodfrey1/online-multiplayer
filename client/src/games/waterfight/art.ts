@@ -73,9 +73,7 @@ export const poseUrls = (fighter: string): string[] => {
   const who = MANIFEST.fighters[fighter] ? fighter : "striker";
   return Object.keys(MANIFEST.fighters[who]!.poses).map((p) => `${ART}/fighters/${who}_${p}.webp`);
 };
-export const wordUrls = (): string[] => Object.keys(MANIFEST.letters).filter((n) => n.startsWith("word_")).map(lettering);
-/** Only final drawings replace the approved big-hit painting. */
-export const isFinal = (fighter: string): boolean => MANIFEST.fighters[fighter]?.final === true;
+export const wordUrls = (): string[] => Object.keys(MANIFEST.letters).filter((n) => /^(word|move)_/.test(n)).map(lettering);
 
 export async function loadFonts(): Promise<void> {
   await Promise.race([

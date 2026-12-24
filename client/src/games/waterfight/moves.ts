@@ -3,7 +3,7 @@
  * comic panels. Each returns a promise that ends with the scene. Used by the fight and by the
  * short demos on the fighter select, so a move looks the same in both.
  */
-import { ART, isFinal, lettering, letteringSize, picture } from "./art.js";
+import { drawing, lettering, letteringSize, picture } from "./art.js";
 import {
   BALLOONS, balloon, bolt, burst, cardBack, clamp, cloud, CYAN, drop, drops, easeBack, easeIn, easeOut, heart, INK, lerp, ORANGE,
   path, PINK, PURPLE, rays, rng, SKY, splat, sunburst, WATER, wave, YELLOW,
@@ -148,6 +148,9 @@ function muzzleFlash(s: Stage, a: Actor, size: number): void {
   });
 }
 
+/** Only Striker's signature drawing is a shot. The others show a move of their own. */
+const bigShot = (a: Actor): "throw" | "special" => (a.fighter === "striker" ? "special" : "throw");
+
 function shoot(s: Stage, a: Actor, pose: "throw" | "special" = "throw"): void {
   s.perform(a, 0.75, (t) =>
     t < 0.25
@@ -166,7 +169,7 @@ export async function throwAt(s: Stage, a: Actor, b: Actor, kind = "basic"): Pro
     s.hot(0.7, 0.4, ...s.muzzle(a));
     await wait(s, 0.55);
   } else if (!wound) await wait(s, 0.22);
-  shoot(s, a, big ? "special" : "throw");
+  shoot(s, a, big ? bigShot(a) : "throw");
   muzzleFlash(s, a, (big ? 0.9 : 0.55) * clamp(a.h / 620, 0.55, 1.2));
   s.jolt(big ? 18 : 7, big ? 9 : 4);
   const f = new Flight(s, a, b, kind);
@@ -374,7 +377,7 @@ export async function power(s: Stage, a: Actor, b: Actor, flight: Flight | undef
   s.hot(1, 0.15, ...s.chest(b));
   s.jolt(16, 12);
   const f = flight ?? new Flight(s, a, b, "basic");
-  if (!flight) shoot(s, a, "special");
+  if (!flight) shoot(s, a, bigShot(a));
   f.turn(s.chest(b));
   void word(s, "word_power_throw", "POWER THROW!", { w: s.tall ? 700 : 720, dur: 0.9 });
   aim(s, s.chest(a), s.chest(b), 1.15, 0.4, 0.75);
@@ -417,7 +420,7 @@ export async function cancel(s: Stage, b: Actor, flight: Flight | undefined, tex
 
 /** Flash Flood: a wall of water through everybody. */
 export async function flood(s: Stage, a: Actor | undefined, everyone: Actor[]): Promise<void> {
-  if (a) s.perform(a, 1.5, reel([{ pose: "windup" }, { pose: "windup" }, { pose: "windup" }, { pose: "special", dx: 18 }]));
+  if (a) s.perform(a, 1.5, reel([{ pose: "windup" }, { pose: "windup" }, { pose: "windup" }, { pose: bigShot(a), dx: 18 }]));
   s.hot(0.6, 0.4, s.W / 2, s.H * 0.4);
   s.camera(s.W / 2, s.H * 0.5, 1.05, 0.5);
   await wait(s, 0.4);
@@ -429,7 +432,7 @@ async function waveThrough(s: Stage, everyone: Actor[], dur: number, colors?: [s
   let done = 0;
   const xs = [...everyone].sort((p, r) => r.x - p.x);
   await s.effect(dur, "front", (g, _t, k) => {
-    const x = lerp(s.W * 1.15, -s.W * 1.7, k);
+    const x = lerp(s.W * 1.15, -s.W * 2.15, k);
     wave(g, x, s.W, s.H * (1 - s.dock * 0.6), s.frame, colors);
     while (done < xs.length && x < xs[done]!.x) reel_hit(s, xs[done++]!, 0.9);
   });
@@ -437,23 +440,20 @@ async function waveThrough(s: Stage, everyone: Actor[], dur: number, colors?: [s
 
 // ---- the panels ----------------------------------------------------------------
 
-type Crop = [number, number, number, number];
 interface Panel {
   p: [number, number][];
   from: [number, number];
   show: "face" | "burst" | "thrower" | "eyes";
-  /** Where it sits in the approved painting of Guardian's big hit. */
-  crop?: Crop;
 }
 const WIDE: Panel[] = [
-  { p: [[0, 0], [0.47, 0], [0.585, 0.56], [0, 0.67]], from: [-1, -0.3], show: "face", crop: [0.29, 0.09, 0.36, 0.5] },
-  { p: [[0.485, 0], [1, 0], [1, 0.74], [0.655, 0.8]], from: [1, -0.4], show: "burst", crop: [0.52, 0.15, 0.36, 0.52] },
+  { p: [[0, 0], [0.47, 0], [0.585, 0.56], [0, 0.67]], from: [-1, -0.3], show: "face" },
+  { p: [[0.485, 0], [1, 0], [1, 0.74], [0.655, 0.8]], from: [1, -0.4], show: "burst" },
   { p: [[0, 0.69], [0.59, 0.578], [0.66, 0.98], [0.665, 1], [0, 1]], from: [-0.6, 1], show: "thrower" },
-  { p: [[0.66, 0.822], [1, 0.762], [1, 1], [0.688, 1]], from: [1, 0.8], show: "eyes", crop: [0.44, 0.8, 0.3, 0.18] },
+  { p: [[0.66, 0.822], [1, 0.762], [1, 1], [0.688, 1]], from: [1, 0.8], show: "eyes" },
 ];
 const TALL: Panel[] = [
-  { p: [[0, 0], [1, 0], [1, 0.27], [0, 0.36]], from: [-1, -0.2], show: "face", crop: [0.27, 0.08, 0.44, 0.5] },
-  { p: [[0, 0.372], [1, 0.282], [1, 0.665], [0, 0.735]], from: [1, 0], show: "burst", crop: [0.55, 0.1, 0.25, 0.4] },
+  { p: [[0, 0], [1, 0], [1, 0.27], [0, 0.36]], from: [-1, -0.2], show: "face" },
+  { p: [[0, 0.372], [1, 0.282], [1, 0.665], [0, 0.735]], from: [1, 0], show: "burst" },
   { p: [[0, 0.747], [1, 0.677], [1, 1], [0, 1]], from: [-0.4, 1], show: "thrower" },
 ];
 
@@ -461,7 +461,6 @@ const TALL: Panel[] = [
 export async function panels(s: Stage, b: Actor, by: Actor | undefined, w: { name: string; text: string; dur: number }): Promise<void> {
   const set = s.tall ? TALL : WIDE;
   const stay = w.dur - 0.32;
-  const painting = b.fighter === "guardian" && !isFinal("guardian") ? picture(`${ART}/big_hit.webp`) : undefined;
   void wait(s, 0.3).then(() => word(s, w.name, w.text, { x: s.W / 2, y: s.H * (s.tall ? 0.36 : 0.55), w: s.tall ? 820 : 980, dur: stay - 0.12, rot: -0.07 }));
   await s.effect(w.dur, "screen", (g, t, _k) => {
     const { W, H } = s;
@@ -488,11 +487,7 @@ export async function panels(s: Stage, b: Actor, by: Actor | undefined, w: { nam
       g.save();
       g.clip();
       const zoom = 1 + 0.05 * clamp(t / stay);
-      if (painting && pn.crop) {
-        const [cx, cy, cw, ch] = pn.crop;
-        const z = Math.max(pw / (cw * painting.width), ph / (ch * painting.height)) * zoom;
-        g.drawImage(painting, x + pw / 2 - (cx + cw / 2) * painting.width * z, y + ph / 2 - (cy + ch / 2) * painting.height * z, painting.width * z, painting.height * z);
-      } else drawPanel(s, g, pn.show, b, by, x, y, pw, ph, zoom);
+      drawPanel(s, g, pn.show, b, by, x, y, pw, ph, zoom);
       g.restore();
       path(g, pts);
       g.lineJoin = "miter";
@@ -509,6 +504,9 @@ export async function panels(s: Stage, b: Actor, by: Actor | undefined, w: { nam
 
 const COLD: [string, string, string, string] = ["#b9f4ff", "#19b6ff", "#2f55e8", "#2a0f7a"];
 
+/** How tall a pose is next to the fighter standing up: crouching shouldn't hide a face. */
+const low = (fighter: string, pose: "throw" | "hit"): number => drawing(fighter, pose).h / drawing(fighter, "ready").h;
+
 function drawPanel(s: Stage, g: G, show: Panel["show"], b: Actor, by: Actor | undefined, x: number, y: number, w: number, h: number, zoom: number): void {
   const cx = x + w / 2;
   const cy = y + h / 2;
@@ -521,7 +519,7 @@ function drawPanel(s: Stage, g: G, show: Panel["show"], b: Actor, by: Actor | un
     sunburst(g, cx, cy, s.frame * 0.004, s.W, s.H);
     rays(g, cx, cy, s.seed(3), 0.6, s.W + s.H, [INK, PURPLE, "#fff"]);
     const F = h * (s.tall ? 2 : 2.5);
-    s.figure(g, by.fighter, "throw", x + w * 0.42, y + h * (s.tall ? 0.12 : 0.24) + F, F, by.face, 10 * jump);
+    s.figure(g, by.fighter, "throw", x + w * 0.42, y + h * (s.tall ? 0.12 : 0.2) + F * low(by.fighter, "throw"), F, by.face, 10 * jump);
   } else if (show === "thrower" || show === "burst") {
     sunburst(g, cx, cy, s.frame * 0.004, s.W, s.H, COLD);
     rays(g, cx, cy, s.seed(3), 0.5, s.W + s.H, ["#fff", CYAN, INK]);
@@ -534,8 +532,14 @@ function drawPanel(s: Stage, g: G, show: Panel["show"], b: Actor, by: Actor | un
   } else {
     sunburst(g, cx, cy, s.frame * 0.004, s.W, s.H, COLD);
     if (show === "face") rays(g, cx, cy, s.seed(3), 0.5, s.W + s.H, ["#fff", CYAN, PURPLE]);
-    const F = show === "face" ? h * 1.75 : h * 5.4;
-    s.figure(g, b.fighter, show === "face" ? "hit" : "portrait", x + w * 0.5 + (show === "face" ? jump * 5 : 0), y + h * (show === "face" ? 0.1 : -0.02) + F, F, b.face);
+    const close = drawing(b.fighter, "portrait");
+    if (show === "face") s.figure(g, b.fighter, "hit", x + w * 0.5 + jump * 5, y + h * (0.1 + 1.75 * low(b.fighter, "hit")), h * 1.75, b.face);
+    else if (!close.exact) s.figure(g, b.fighter, "ready", x + w * 0.5, y + h * 5.38, h * 5.4, b.face);
+    else {
+      // Right up close: the eyes sit a bit above the middle of every portrait.
+      const tall = Math.max(h * 2.4, w * 1.25);
+      s.figure(g, b.fighter, "portrait", x + w * 0.5, y + h * 0.5 + tall * 0.67, (tall * drawing(b.fighter, "ready").h) / close.h, b.face);
+    }
     if (show === "face") {
       const side = -b.face;
       splat(g, x + w * (side < 0 ? 0.92 : 0.08), y + h * 0.62, h * 0.4, 77 + Math.floor(s.frame / 3), WATER, 10);

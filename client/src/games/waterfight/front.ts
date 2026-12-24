@@ -11,8 +11,8 @@ export const HERO = "hero";
 /** Everything the front screens need, and then the rest of the game's pictures. */
 export async function loadFront(progress: (u: number) => void): Promise<void> {
   await loadFonts();
-  await preload([`${ART}/arena.webp`, ...FIGHTER_IDS.map((f) => poseUrls(f).find((u) => u.endsWith("_ready.webp"))!), lettering("logo")], progress);
-  void preload([...FIGHTER_IDS.flatMap(poseUrls), ...wordUrls(), `${ART}/big_hit.webp`], undefined, 60000);
+  await preload([`${ART}/arena.webp`, ...FIGHTER_IDS.map((f) => poseUrls(f).find((u) => u.endsWith("_ready.webp"))!), lettering("logo_stacked")], progress);
+  void preload([...FIGHTER_IDS.flatMap(poseUrls), ...wordUrls()], undefined, 60000);
 }
 
 const ORDER = ["guardian", "striker", "tycoon", "speedster", "trickster", "survivor"];
@@ -43,15 +43,15 @@ export function logo(s: Stage, small: () => boolean): void {
     const m = small();
     const size = (tall ? 178 : Math.min(172, W * 0.12)) * (m && !tall ? 0.6 : 1);
     const x = m && !tall ? W * 0.29 : W / 2;
-    const y = tall ? H * 0.17 : H * (m ? 0.155 : 0.225);
+    const y = tall ? H * 0.17 : H * (m ? 0.185 : 0.245);
     const q = rng(s.seed(8));
     g.translate(x + (q() - 0.5) * 3, y + (q() - 0.5) * 3);
     g.scale(lerp(2.2, 1, clamp(k)), lerp(2.2, 1, clamp(k)));
     g.rotate(-0.06);
-    const url = lettering("logo");
+    const url = lettering("logo_stacked");
     const img = url ? picture(url) : undefined;
     if (img) {
-      const w = size * 5;
+      const w = tall ? Math.min(size * 4.1, W * 0.86) : ((m ? 0.31 : 0.42) * H * img.width) / img.height;
       g.drawImage(img, -w / 2, (-w * img.height) / img.width / 2, w, (w * img.height) / img.width);
       return;
     }

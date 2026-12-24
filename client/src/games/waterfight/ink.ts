@@ -253,8 +253,9 @@ export function wave(g: G, x: number, W: number, H: number, frame: number, color
   const top = H * 0.2;
   const crest = (dx: number, dy: number, wob: number): void => {
     g.beginPath();
-    g.moveTo(x + dx + W * 1.6, H + 60);
-    g.lineTo(x + dx + W * 1.6, top + dy + 90);
+    // the back slopes away to nothing, so it leaves like water and not like a wall
+    g.moveTo(x - dx + W * 2.1, H + 60);
+    g.bezierCurveTo(x - dx + W * 1.75, H * 0.86, x - dx + W * 1.6, top + dy + 150, x - dx + W * 1.3, top + dy + 60);
     g.bezierCurveTo(x + dx + W * 0.7, top + dy - 60, x + dx + W * 0.4, top + dy - 40, x + dx + 120, top + dy + 40);
     // the lip, broken into fingers
     let py = top + dy + 40;
@@ -283,26 +284,41 @@ export function wave(g: G, x: number, W: number, H: number, frame: number, color
   crest(190, 120, 24);
   g.fillStyle = colors[1];
   g.fill();
-  // light catching the swells, thick in the middle and gone at the ends
-  g.fillStyle = colors[0];
-  for (let i = 0; i < 9; i++) {
-    const xx = x + 380 + q() * W * 1.1;
-    const yy = top + 230 + q() * (H - top - 260);
-    const l = 120 + q() * 260;
+  // currents sweeping up and over: long brush strokes, deep ones first, then light, then foam
+  g.save();
+  g.clip();
+  const deep = "rgb(21 6 40 / 0.34)";
+  for (let i = 0; i < 26; i++) {
+    const foam = i > 19;
+    const xx = x + 150 + ((i * 0.755) % 1) * W * 1.55;
+    const yy = top + 190 + ((i * 0.57 + q() * 0.03) % 1) * (H - top - 120);
+    const l = (foam ? 240 : 380) + q() * 320;
+    const fat = (foam ? 12 : 34) + q() * (foam ? 14 : 46);
+    g.fillStyle = i < 9 ? deep : foam ? colors[2] : colors[0];
     g.beginPath();
     g.moveTo(xx, yy);
-    g.quadraticCurveTo(xx + l * 0.5, yy - 44 - q() * 20, xx + l, yy + 6);
-    g.quadraticCurveTo(xx + l * 0.5, yy - 14, xx, yy);
+    g.bezierCurveTo(xx + l * 0.3, yy - fat * 3.4, xx + l * 0.7, yy - fat * 2.2, xx + l, yy + fat);
+    g.bezierCurveTo(xx + l * 0.7, yy - fat * 0.7, xx + l * 0.35, yy - fat * 1.7, xx, yy);
     g.fill();
   }
+  // printed dots fading up from the deep end
+  g.fillStyle = deep;
+  for (let r = 0; r < 9; r++)
+    for (let c = 0; c < W / 26 + 2; c++) {
+      g.beginPath();
+      g.arc(c * 26 + (r % 2) * 13, H - r * 24, 11 - r * 1.15, 0, 7);
+      g.fill();
+    }
+  g.restore();
   // foam breaking along the top
   g.lineWidth = 8;
   g.fillStyle = colors[2];
   for (const pass of [0, 1]) {
     const p = rng(frame * 31 + 99);
-    for (let i = 0; i < 26; i++) {
-      const xx = x + 90 + (i / 26) * W * 1.5;
-      const yy = top + 60 - Math.sin(Math.min(1, i / 9) * 1.5) * 90 + p() * 26 + (i / 26) * 60;
+    for (let i = 0; i < 40; i++) {
+      const back = Math.max(0, (i - 27) / 13);
+      const xx = x + 90 + (Math.min(i, 27) / 27) * W * 1.24 + back * W * 0.72;
+      const yy = top + 60 - Math.sin(Math.min(1, i / 9) * 1.5) * 90 + p() * 26 + (Math.min(i, 27) / 27) * 70 + (H - top) * 0.92 * back ** 1.35;
       const r = 24 + p() * 34;
       g.beginPath();
       g.arc(xx, yy, r, 0, 7);

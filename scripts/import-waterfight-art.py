@@ -18,9 +18,11 @@ OUT, MANIFEST = ROOT / "client/public/games/waterfight", ROOT / "client/src/game
 FIGHTERS = ["striker", "guardian", "trickster", "speedster", "survivor", "tycoon"]
 POSES = ["ready", "windup", "throw", "fire", "recoil", "special", "dodge", "dodge_smear", "hit", "soaked", "win", "portrait"]
 LETTERS = re.compile(r"^(word|move|mode|name|logo|title)_[a-z_]+$")
-SCENES = {"r2_2_arena": ("arena", 1920), "r2_1_big_hit": ("big_hit", 1800)}
+SCENES = {"r2_2_arena": ("arena", 1920)}
 FIGURE = 1000  # height in pixels of a standing fighter
 LETTER_WIDTH = 1000
+# A few poses were drawn bigger or smaller than the rest of their fighter. 1 = as drawn.
+FIT = {"survivor_soaked": 0.8, "survivor_dodge": 0.86, "trickster_win": 1.16, "trickster_throw": 1.08}
 
 
 def clean(name):
@@ -56,7 +58,7 @@ def trim(img, floor=10):
     return img.crop((int(xs[0]), int(ys[0]), int(xs[-1]) + 1, int(ys[-1]) + 1))
 
 
-def save(img, name, quality=84):
+def save(img, name, quality=78):
     path = OUT / f"{name}.webp"
     path.parent.mkdir(parents=True, exist_ok=True)
     img.save(path, "WEBP", quality=quality, method=5)
@@ -127,7 +129,7 @@ def main():
         scale = FIGURE / have["ready"].height  # every pose keeps the size it was drawn at
         poses[f] = {"final": final, "poses": {}}
         for p, img in have.items():
-            k = 900 / img.width if p == "portrait" else scale
+            k = 900 / img.width if p == "portrait" else scale * FIT.get(f"{f}_{p}", 1)
             img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
             save(img, f"fighters/{f}_{p}")
             mx, my = muzzle(img)

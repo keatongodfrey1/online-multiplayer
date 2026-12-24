@@ -113,7 +113,7 @@ export function inTheAir(t: Table, last: number): { by: number; at: number; kind
 }
 
 /** Cards that look the same share one spot in the hand, in a steady order. */
-const ORDER = ["balloon", "giant", "mega", "golden", "flashflood", "soaker", "launcher", "triplesplash", "splashzone", "rapidfire", "hit", "miss", "umbrella", "wild", "towel", "redirect", "watertrap", "lifeguard", "firstaid", "backpack", "goggles", "hiddenstash", "needle", "pickpocket", "sabotage", "cardswap", "freezeout", "lemonadespill", "sneakypeek", "switcheroo", "treasure"];
+export const ORDER = ["balloon", "giant", "mega", "golden", "flashflood", "soaker", "launcher", "triplesplash", "splashzone", "rapidfire", "hit", "miss", "umbrella", "wild", "towel", "redirect", "watertrap", "lifeguard", "firstaid", "backpack", "goggles", "hiddenstash", "needle", "pickpocket", "sabotage", "cardswap", "freezeout", "lemonadespill", "sneakypeek", "switcheroo", "treasure"];
 const rank = (kind: string): number => (ORDER.indexOf(kind) + 99) % 99;
 export function piles(hand: readonly HandCard[]): { kind: string; ids: number[] }[] {
   const out = new Map<string, number[]>();

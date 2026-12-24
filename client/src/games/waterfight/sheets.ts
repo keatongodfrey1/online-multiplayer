@@ -126,10 +126,16 @@ export function openHowToPlay(cost?: number): void {
       + tip("cards", "Your turn", "You draw 2 cards. In any order, you can play one Support card, visit the shop once and use your fighter's move once. Finish by attacking, or pass and draw 1 more card.")
       + tip("balloon", "Throwing", "Pick a balloon, then tap someone. Draw a splash card to see if you hit."),
     () => tip("hit", "Missed?", "A Power Throw can still save it.")
-      + tip("miss", "Under attack?", "Block with a Dodge. The thrower can push through with a Power Throw. Big attacks never miss.")
-      + tip("shop", "The shop", `Everyone sees the cards for sale. ${cost ? `Each costs ${cost} coins. ` : ""}Sell cards from your hand to pay: Treasure is ${COIN_VALUES.treasure} coins, a Balloon ${COIN_VALUES.balloon}, a Wild ${COIN_VALUES.wild}. You don't get change.`)
+      + tip("miss", "Under attack?", "Block with a Dodge. The thrower can push through with a Power Throw. Big attacks never miss."),
+    () => tip("shop", "The shop", `Everyone sees the cards for sale. ${cost ? `Each costs ${cost} coins. ` : ""}Sell cards from your hand to pay: Treasure is ${COIN_VALUES.treasure} coins, a Balloon ${COIN_VALUES.balloon}, a Wild ${COIN_VALUES.wild}. You don't get change.`)
       + tip("skull", "Storm Clouds", "Lose your last heart and you become a Storm Cloud. Each turn you throw a free balloon at a random player. Land 2 and you're back in with 1 heart. That works once per game."),
-    ...GROUPS.map(([g, name]) => () => `<h3 class="wf-ink wf-legendhead">${name}</h3><div class="wf-legend">${inGroup(g).map((k) => `<div>${cardFace(k)}<p><b>${escapeHtml(cardName(k))}</b> ${escapeHtml(cardDesc(k))}</p></div>`).join("")}</div>`),
+    ...GROUPS.flatMap(([g, name]) => {
+      const all = inGroup(g);
+      // Six cards fit on every screen without scrolling. Two pages share the cards evenly.
+      const count = Math.ceil(all.length / 6);
+      const each = Math.ceil(all.length / count);
+      return Array.from({ length: count }, (_, n) => () => `<h3 class="wf-ink wf-legendhead">${name}</h3><div class="wf-legend">${all.slice(n * each, (n + 1) * each).map((k) => `<div>${cardFace(k)}<p><b>${escapeHtml(cardName(k))}</b> ${escapeHtml(cardDesc(k))}</p></div>`).join("")}</div>`);
+    }),
   ];
   let at = 0;
   const go = (d: number): void => {

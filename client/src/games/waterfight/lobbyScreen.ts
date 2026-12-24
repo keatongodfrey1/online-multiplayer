@@ -196,6 +196,7 @@ export class LobbyScreen implements GameView {
   private fighterHtml(): string {
     const f = FIGHTERS[this.fighter];
     const taker = this.takenBy(this.fighter);
+    const name = lettering(`name_${f.name.toLowerCase()}`);
     const art = lettering(`move_${f.move.toLowerCase().replace(/ /g, "_")}`);
     // How many people will play isn't settled yet, so say both when it matters.
     const id = this.fighter;
@@ -203,7 +204,7 @@ export class LobbyScreen implements GameView {
     return `<div class="wf-corner l">${btn(this.host ? "Back" : "Leave", this.host ? "tomode" : "leave", { cls: "small dark" })}</div>
       <h1 class="wf-heading wf-ink">Pick your fighter</h1>${iconArrow("prev", "wf-arrow")}${iconArrow("next", "wf-arrow")}
       ${taker ? `<div class="wf-taken wf-ink">${escapeHtml(taker)}'s!</div>` : ""}
-      <div class="wf-pick" aria-live="polite"><h2 class="wf-ink">${f.name}</h2>
+      <div class="wf-pick" aria-live="polite">${name ? `<h2><img class="wf-lettering name" src="${name}" alt="${f.name}"></h2>` : `<h2 class="wf-ink">${f.name}</h2>`}
         ${art ? `<img class="wf-lettering" src="${art}" alt="${f.move}">` : `<h3 class="wf-ink">${f.move}</h3>`}
         <p class="wf-strip">${escapeHtml(f.desc)} <span class="uses">${uses}</span></p>
         <div class="row">${btn(taker ? "Taken" : "Pick me", "pick", { cls: "big", off: !!taker || this.waiting })}${this.dots(FIGHTER_IDS, this.fighter)}</div></div>`;

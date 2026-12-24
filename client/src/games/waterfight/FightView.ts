@@ -62,6 +62,8 @@ export class FightView implements GameView, Captions {
   private timer?: ReturnType<typeof setInterval>;
   private offReveal?: () => void;
   private mountedAt = Date.now();
+  /** Somebody has had a turn: before that, nobody's name lights up. */
+  private begun = false;
   private endShown = false;
   private endEl?: HTMLElement;
 
@@ -196,6 +198,7 @@ export class FightView implements GameView, Captions {
         const names = (seat: number): string => this.nameOf(seat, b.table);
         for (const beat of b.beats) {
           if (beat.kind !== "roll" && beat.kind !== "turn") this.dice.clear();
+          if (beat.kind === "turn") this.begun = true;
           if (beat.kind === "turn") this.shown = { ...this.shown, turnSeat: beat.seat, turnCount: b.table.turnCount };
           if (beat.kind === "shop" && b.bought) this.note(b.bought, beat.ms / 1000);
           this.draw();
@@ -221,7 +224,10 @@ export class FightView implements GameView, Captions {
   private settle(t: Table): void {
     this.shown = t;
     this.changed.clear();
-    if (t.waiting !== "ROLL") this.dice.clear();
+    if (t.waiting !== "ROLL") {
+      this.begun = true;
+      this.dice.clear();
+    }
     if (t.result && !this.endShown) {
       this.endShown = true;
       void this.director.win(t);
@@ -342,7 +348,7 @@ export class FightView implements GameView, Captions {
       }
       have.delete(String(s.seat));
       const mine = s.seat === t.me;
-      const turn = s.seat === t.turnSeat && t.turnCount > 0 && !t.result;
+      const turn = s.seat === t.turnSeat && this.begun && !t.result;
       tag.className = `wf-tag ${mine ? "me" : ""} ${turn ? "turn" : ""} ${aim.has(s.seat) ? "aim" : ""} ${s.out && !s.cloud ? "gone" : ""} ${this.changed.has(s.seat) ? (this.changed.get(s.seat)! < 0 ? "ouch" : "yay") : ""}`;
       paint(tag, this.tagHtml(s, t, mine));
     }
