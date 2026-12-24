@@ -714,6 +714,11 @@ export class PerfectPalaceRoom extends BaseGameRoom<PerfectPalaceState> {
     return this.seatOrder.findIndex((sid, i) => !sid && !!this.engine?.players[i]);
   }
 
+  protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
+    this.engineIdBySession.delete(oldSessionId);
+    return this.seatOrder.indexOf(oldSessionId);
+  }
+
   /** Bind a mid-game joiner to a vacated seat (its position/inventory intact). */
   protected override reclaimSeat(i: number, player: BasePlayer): void {
     const seat = this.state.seats[i];

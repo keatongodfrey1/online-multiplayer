@@ -47,6 +47,12 @@ export class TickLoop<TInput = unknown> {
     this.running = false;
     // Calling without a callback clears the existing interval.
     this.room.setSimulationInterval(undefined);
+    // Colyseus clears the timer but keeps its handle, and while that handle is
+    // set it leaves ticking room.clock to the (now dead) timer. The clock would
+    // freeze, so the per-second message counter would never reset: keepalives
+    // alone would hit the limit and drop everyone from the results screen after
+    // ~4 minutes. Forgetting the handle hands the clock back to the patch loop.
+    (this.room as unknown as { _simulationInterval?: unknown })._simulationInterval = undefined;
   }
 
   /**
@@ -75,7 +81,8 @@ export class TickLoop<TInput = unknown> {
     if (this.accumulatorMs > stepMs * 10) {
       this.accumulatorMs = stepMs * 10;
     }
-    while (this.accumulatorMs >= stepMs) {
+    // onTick may end the game: drop the rest of the backlog once stopped.
+    while (this.running && this.accumulatorMs >= stepMs) {
       this.accumulatorMs -= stepMs;
       this.tickCount += 1;
       this.opts.onTick(stepMs / 1000, this.tickCount);

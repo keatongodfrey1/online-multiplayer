@@ -38,7 +38,9 @@ export class ResultsScreen implements GameView {
     const go = (ev.target as HTMLElement).closest<HTMLButtonElement>("[data-go]:not(:disabled)")?.dataset.go;
     if (go === "rematch") {
       play("good");
-      this.room.send(LobbyMsg.REMATCH, {});
+      const s = this.room.state;
+      const skip = s.rematchSkippable && !!s.players.get(this.ctx.mySessionId)?.wantsRematch;
+      this.room.send(skip ? LobbyMsg.REMATCH_SKIP : LobbyMsg.REMATCH, {});
     } else if (go === "menu") {
       play("tick");
       this.ctx.leave();
@@ -63,12 +65,14 @@ export class ResultsScreen implements GameView {
     const voted = people.filter((p) => p.wantsRematch).length;
     const iVoted = !!s.players.get(this.ctx.mySessionId)?.wantsRematch;
     const enough = s.players.size >= s.minPlayers;
-    const line = abandoned || !enough ? "Not enough pilots left to race." : iVoted ? `Waiting for the others (${voted} of ${people.length} in).` : voted ? `${voted} of ${people.length} want a rematch.` : "";
+    const missing = people.filter((p) => !p.wantsRematch).map((p) => p.nickname).join(", ");
+    const canSkip = iVoted && s.rematchSkippable && missing !== "";
+    const line = canSkip ? `Still waiting for ${missing}. Press Rematch to race without them.` : abandoned || !enough ? "Not enough pilots left to race." : iVoted ? `Waiting for the others (${voted} of ${people.length} in).` : voted ? `${voted} of ${people.length} want a rematch.` : "";
     const html = `<div class="sc2-backwall" aria-hidden="true"></div><h1 class="sc2-sr">Final standings</h1>
       <div class="sc2-podium-stage" aria-hidden="true">${podium}</div>
       <div class="sc2-hud"><ol class="sc2-places">${rows}</ol>
         <p class="sc2-hudline" aria-live="polite">${escapeHtml(line)}</p>
-        <div class="sc2-hudbtns">${artButton("rematch", "rematch", "Rematch", iVoted || !enough)}${artButton("menu", "main_menu", "Main menu")}</div>
+        <div class="sc2-hudbtns">${artButton("rematch", "rematch", "Rematch", (iVoted && !canSkip) || !enough)}${artButton("menu", "main_menu", "Main menu")}</div>
       </div>`;
     if (html === this.painted) return;
     this.painted = html;

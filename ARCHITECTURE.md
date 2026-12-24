@@ -93,7 +93,9 @@ gone    -> onLeave (consented quit, kick, or grace expired):
 end     -> game calls this.endGame("win:<seat>" | "draw" | "abandoned");
            phase="ended"; game hook onGameEnded() (stop timers/loops here)
 rematch -> every player sends LobbyMsg.REMATCH -> phase="playing",
-           votes cleared, onGameStart() again
+           votes cleared, onGameStart() again. Once enough have voted, the
+           rest get rematchSkipSeconds (15); then state.rematchSkippable
+           turns true and a voter may send REMATCH_SKIP to start without them
 dispose -> room empties -> onDispose releases the room code
 ```
 
@@ -128,6 +130,13 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
   newcomer with the room code takes over a seat that has fallen to autopilot.
   The framework owns the join policy and the clean "no open seat" rejection;
   the game implements `findReclaimableSeat`/`reclaimSeat`.
+- **Same-name return** (with `supportsReclaim`): a dropped player who joins
+  under their own name from another device gets their own seat back at once.
+  The game implements `seatForHandover` (return the seat index and move
+  anything keyed by the old sessionId); `reclaimSeat` and
+  `onPlayerReconnected` then run as usual.
+- **Winner's name**: `state.winnerName` is stamped by `endGame`. Show it
+  instead of looking the seat up - the winner may have left the results.
 - **Turn alerts** (client, `framework/turnAlert.ts`) and **slept-tablet
   recovery** (`framework/wakeUp.ts`): see ADDING_A_GAME.md - turn alerts are
   a default for any turn-based game, not an extra.
@@ -177,8 +186,8 @@ ticks/second; `onTick(dt)` always gets a constant dt). Input pattern:
 player; the tick consumes `loop.inputs`. Clients send inputs only when
 they change, and no faster than the tick rate - the server keeps only the
 latest input per tick, and flooding (e.g. one message per touch-move on a
-phone) trips the room's `maxMessagesPerSecond` cap and force-disconnects the
-player, so throttle the send (see `ArenaView.sendInput`). Disconnected
+phone) trips the room's `maxMessagesPerSecond` cap and drops the
+player into a reconnect, so throttle the send (see `ArenaView.sendInput`). Disconnected
 players: skip them in the tick (freeze) rather than removing them - their
 seat is held for the grace period.
 
@@ -328,6 +337,11 @@ conditional on what the game has:
 
 - Rooms are `setPrivate()` - only joinable by code.
 - Concurrent room cap (`MAX_CONCURRENT_ROOMS` in roomCodes.ts).
-- `maxMessagesPerSecond = 60` per client (transport disconnects floods).
+- `maxMessagesPerSecond = 300` per client. Not lower: after a wifi hiccup a
+  whole backlog of 20/s steering lands at once. A client that trips it is
+  closed straight away with a "may reconnect" code (see `onDrop`).
+- The counter runs on `room.clock`. Stop a simulation only through
+  `TickLoop.stop()`: a bare `setSimulationInterval(undefined)` freezes the
+  clock, and keepalives then add up until everyone is dropped.
 - Monitor/playground panels are dev-only (`NODE_ENV !== "production"`).
 - All payloads validated server-side; all game rules enforced server-side.

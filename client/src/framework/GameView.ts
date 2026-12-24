@@ -61,6 +61,11 @@ export interface GameDefinition {
    * this. (renderLobbySettings and renderGameSummary are for games without it.)
    */
   ownScreens?: { lobby(): GameView; results(): GameView };
+  /**
+   * The color a player has in the game, so the lobby can show the same one.
+   * `index` is their place among the players, in seat order.
+   */
+  seatColor?(seat: number, index: number): string;
   /** Factory - a fresh view per mounted game. */
   createView(): GameView;
   /**

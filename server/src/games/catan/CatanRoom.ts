@@ -780,6 +780,11 @@ export class CatanRoom extends BaseGameRoom<CatanState> {
     return [...this.state.seats].findIndex((seat) => seat.gone && !seat.neutral);
   }
 
+  protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
+    this.grantedPrivate.delete(oldSessionId);
+    return this.seatOrder.indexOf(oldSessionId);
+  }
+
   protected override reclaimSeat(i: number, player: BasePlayer): void {
     const seat = this.state.seats[i]!;
     const oldNickname = seat.nickname;

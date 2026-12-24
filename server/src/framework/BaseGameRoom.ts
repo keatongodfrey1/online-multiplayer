@@ -88,6 +88,8 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   reconnectionGraceSeconds = 180;
   /** Seconds a disconnected player's seat is held in the lobby. */
   lobbyGraceSeconds = 30;
+  /** How long people who haven't voted for a rematch get before they can be skipped. */
+  rematchSkipSeconds = 15;
 
   // ---- per-game hooks ----------------------------------------------------
   /** Create this game's player object (a BasePlayer subclass instance). */
@@ -177,6 +179,14 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   /** Bind the newcomer to the seat (rebind mappings, re-grant private view). */
   protected reclaimSeat(seatIndex: number, player: BasePlayer): void {}
   /**
+   * A dropped player came back under the same name on another device. Return
+   * their seat index (or -1) after moving anything keyed by the old sessionId;
+   * reclaimSeat then binds the new one. Their seat never goes to autopilot.
+   */
+  protected seatForHandover(oldSessionId: string, newSessionId: string): number {
+    return -1;
+  }
+  /**
    * Re-send private data (anything delivered via client.send rather than
    * synced state) to a client that just reconnected. State synced via
    * schema - including StateView-filtered fields - needs no handling here.
@@ -185,6 +195,9 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
   /** Pending reconnection handles, so a kick can cancel one. */
   private pendingReconnections = new Map<string, { reject: Function }>();
+
+  /** Counts down to rematchSkippable (see updateRematchSkip). */
+  private rematchSkipTimer?: { clear(): void };
 
   /** Server->client keepalive timer (see ConnectionMsg); stopped on dispose. */
   private keepAlive?: ReturnType<typeof setInterval>;
@@ -196,17 +209,22 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     this.state.roomCode = this.roomId;
     this.state.minPlayers = this.minPlayers;
     this.state.maxPlayers = this.maxPlayers;
-    this.maxClients = this.maxPlayers;
+    // One spare connection, so onJoin itself decides on a full table: it can say
+    // "This game is full", or hand a dropped player their own seat back.
+    this.maxClients = this.maxPlayers + 1;
     // Joining is by code only; keep the room out of generic matchmaking.
     await this.setPrivate();
-    // A client flooding messages gets disconnected by the transport.
-    this.maxMessagesPerSecond = 60;
+    // A client flooding messages gets disconnected. Views send at most ~20/s,
+    // but after a wifi hiccup a whole backlog lands at once, so leave room for
+    // about 15 seconds of it.
+    this.maxMessagesPerSecond = 300;
 
     this.onMessage(LobbyMsg.START, (client) => this.handleStart(client));
     this.onMessage(LobbyMsg.KICK, (client, payload: { sessionId?: string }) =>
       this.handleKick(client, payload)
     );
     this.onMessage(LobbyMsg.REMATCH, (client) => this.handleRematch(client));
+    this.onMessage(LobbyMsg.REMATCH_SKIP, (client) => this.handleRematchSkip(client));
     this.onMessage(LobbyMsg.ADD_BOT, (client, payload) => this.handleAddBot(client, payload));
     if (this.supportsSaves) {
       this.onMessage(LobbyMsg.SAVE, (client) => this.handleSave(client));
@@ -266,16 +284,18 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
         "This game has already started."
       );
     }
-    if (this.state.players.size >= this.maxPlayers) {
-      throw new ServerError(JoinError.ROOM_FULL, "This game is full.");
-    }
     for (const existing of this.state.players.values()) {
       if (existing.nickname.toLowerCase() === nickname.toLowerCase()) {
+        if (this.handOverSeat(existing, client, nickname)) return;
         throw new ServerError(
           JoinError.DUPLICATE_NICKNAME,
           `Someone here is already called "${existing.nickname}". Pick another name.`
         );
       }
+    }
+
+    if (this.state.players.size >= this.maxPlayers) {
+      throw new ServerError(JoinError.ROOM_FULL, "This game is full.");
     }
 
     const seat = this.lowestFreeSeat();
@@ -301,6 +321,16 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
     player.connected = false;
     this.onPlayerDropped(player);
+
+    // When Colyseus itself drops a client (too many messages), it closes the
+    // socket only after this method returns - after the whole grace period. The
+    // player would sit on a frozen screen, and the late close would then hit
+    // the connection they had come back on. So close it now, with the code that
+    // makes the client reconnect, and disarm the late one.
+    if (code === CloseCode.WITH_ERROR) {
+      client.leave(CloseCode.MAY_TRY_RECONNECT);
+      client.leave = () => {};
+    }
 
     const grace =
       this.state.phase === Phase.PLAYING
@@ -343,6 +373,10 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   /** End the game. reason: "win:<seat>" | "draw" | "abandoned" (EndReason). */
   protected endGame(reason: string): void {
     if (this.state.phase !== Phase.PLAYING) return;
+    this.state.winnerName = "";
+    for (const p of this.state.players.values()) {
+      if (reason === this.winBySeat(p.seat)) this.state.winnerName = p.nickname;
+    }
     this.state.phase = Phase.ENDED;
     this.state.endReason = reason;
     this.onGameEnded();
@@ -359,6 +393,8 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
   private startGame(): void {
     this.state.endReason = "";
+    this.state.winnerName = "";
+    this.clearRematchSkip();
     this.state.loadedSave = ""; // a staged save is consumed by onGameStart
     for (const player of this.state.players.values()) {
       player.wantsRematch = false;
@@ -385,9 +421,14 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     if (!targetId || targetId === client.sessionId) return;
     if (!this.state.players.has(targetId)) return;
 
+    this.ejectPlayer(targetId, {});
+  }
+
+  /** Remove someone for good, connected or not, without letting them resume. */
+  private ejectPlayer(targetId: string, payload: { reason?: string }): void {
     const target = this.clients.getById(targetId);
     if (target) {
-      target.send(ServerMsg.KICKED, {});
+      target.send(ServerMsg.KICKED, payload);
       // Consented close: the kicked player may not reconnect into the seat.
       target.leave(CloseCode.CONSENTED);
     } else {
@@ -410,9 +451,85 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
     if (this.state.players.size < this.minPlayers) return;
     for (const p of this.state.players.values()) {
-      if (!p.wantsRematch && !p.isBot) return; // bots are always up for another
+      if (!p.wantsRematch && !p.isBot) {
+        // bots are always up for another
+        this.updateRematchSkip();
+        return;
+      }
     }
     this.startGame();
+  }
+
+  /**
+   * One person who wandered off must not block the rematch: once enough others
+   * have voted, start a countdown after which they can go ahead without them.
+   */
+  private updateRematchSkip(): void {
+    let ready = 0;
+    let voted = false;
+    let missing = false;
+    for (const p of this.state.players.values()) {
+      if (p.isBot || p.wantsRematch) ready++;
+      else missing = true;
+      if (p.wantsRematch) voted = true;
+    }
+    if (this.state.phase !== Phase.ENDED || !voted || !missing || ready < this.minPlayers) {
+      this.clearRematchSkip();
+      return;
+    }
+    if (this.rematchSkipTimer || this.state.rematchSkippable) return;
+    this.rematchSkipTimer = this.clock.setTimeout(() => {
+      this.rematchSkipTimer = undefined;
+      this.state.rematchSkippable = true;
+    }, this.rematchSkipSeconds * 1000);
+  }
+
+  private clearRematchSkip(): void {
+    this.rematchSkipTimer?.clear();
+    this.rematchSkipTimer = undefined;
+    this.state.rematchSkippable = false;
+  }
+
+  private handleRematchSkip(client: Client): void {
+    if (this.state.phase !== Phase.ENDED || !this.state.rematchSkippable) return;
+    if (!this.state.players.get(client.sessionId)?.wantsRematch) return;
+    const missing = [...this.state.players.values()].filter((p) => !p.isBot && !p.wantsRematch);
+    for (const p of missing) {
+      this.ejectPlayer(p.sessionId, { reason: "rematch" });
+      this.removePlayerForGood(p.sessionId); // the last one starts the game
+    }
+  }
+
+  /**
+   * Someone joined under the name of a player who has dropped: the same person
+   * on another device (or a fresh browser). Give them that seat instead of
+   * making them wait out the grace period. False = not possible, reject.
+   */
+  private handOverSeat(old: BasePlayer, client: Client, nickname: string): boolean {
+    if (old.connected || old.isBot) return false;
+    const playing = this.state.phase === Phase.PLAYING;
+    const index = playing && this.supportsReclaim ? this.seatForHandover(old.sessionId, client.sessionId) : -1;
+    if (playing && index < 0) return false;
+
+    const player = this.createPlayer(old.seat);
+    player.sessionId = client.sessionId;
+    player.nickname = nickname;
+    player.seat = old.seat;
+    player.connected = true;
+    player.isHost = old.isHost;
+    if (old.isHost) this.state.hostSessionId = client.sessionId;
+    this.state.players.delete(old.sessionId);
+    this.state.players.set(client.sessionId, player);
+    if (playing) {
+      this.reclaimSeat(index, player);
+      this.onPlayerReconnected(player); // clocks paused by the drop run again
+      this.syncPrivate(client);
+    } else {
+      this.onPlayerLeftForGood(old);
+    }
+    // The old device can no longer resume; its removal is a no-op by now.
+    this.pendingReconnections.get(old.sessionId)?.reject(new Error("replaced"));
+    return true;
   }
 
   // ---- save/resume orchestration (supportsSaves) -------------------------
@@ -534,6 +651,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       }
       if (all && humans > 0) this.startGame();
     }
+    if (this.state.phase === Phase.ENDED) this.updateRematchSkip();
   }
 
   private migrateHost(): void {

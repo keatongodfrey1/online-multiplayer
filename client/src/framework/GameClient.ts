@@ -82,14 +82,18 @@ export class GameClient {
       nickname,
     });
     // The SDK's automatic reconnection refreshes the token after each
-    // successful in-page reconnect; keep the stored copy current.
+    // successful in-page reconnect; keep the stored copy current. It fires
+    // onReconnect just BEFORE it sets the new token, so save a moment later:
+    // storing the old token would lose the seat on the next page refresh.
     room.onReconnect(() => {
-      saveSession({
-        reconnectionToken: room.reconnectionToken,
-        code: room.roomId,
-        gameType,
-        nickname,
-      });
+      queueMicrotask(() =>
+        saveSession({
+          reconnectionToken: room.reconnectionToken,
+          code: room.roomId,
+          gameType,
+          nickname,
+        })
+      );
     });
     this.startHeartbeat(room);
   }
