@@ -4,11 +4,10 @@
  */
 import { ARENA, CATAN, PAPERIO, PERFECT_PALACE, SC2_DESCRIPTION, SPACE_CHASE, SPACE_CHASE_2, SPLENDOR, TICTACTOE, WATER_FIGHT } from "@backbone/shared";
 import type { GameDefinition } from "../framework/GameView.js";
-import {
-  renderWaterFightGameSummary,
-  renderWaterFightLobbySettings,
-  WaterFightView,
-} from "./waterfight/WaterFightView.js";
+import { FightView } from "./waterfight/FightView.js";
+import { LobbyScreen } from "./waterfight/lobbyScreen.js";
+import { ResultsScreen as WaterFightResults } from "./waterfight/results.js";
+import { openTitleScreen as openWaterFightTitle } from "./waterfight/titleScreen.js";
 import { ArenaView } from "./arena/ArenaView.js";
 import { PaperIoView, renderPaperIoGameSummary, renderPaperIoLobbySettings } from "./paperio/PaperIoView.js";
 import { CatanView, renderCatanGameSummary, renderCatanLobbySettings } from "./catan/CatanView.js";
@@ -99,9 +98,9 @@ export const games: GameDefinition[] = [
     gameType: WATER_FIGHT,
     displayName: "Water Fight",
     description: "2–5 players — throw balloons, block, and soak the table.",
-    createView: () => new WaterFightView(),
-    renderLobbySettings: renderWaterFightLobbySettings,
-    renderGameSummary: renderWaterFightGameSummary,
+    openTitleScreen: openWaterFightTitle,
+    ownScreens: { lobby: () => new LobbyScreen(), results: () => new WaterFightResults() },
+    createView: () => new FightView(),
   },
 ];
 

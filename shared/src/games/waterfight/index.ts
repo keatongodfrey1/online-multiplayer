@@ -13,6 +13,7 @@ import { WF_DEFAULT_MODE, WF_REACTION_SECONDS, WF_TURN_SECONDS } from "./constan
 
 export * as WaterFightEngine from "./engine/index.js";
 export * from "./constants.js";
+export * from "./show.js";
 
 export const WATER_FIGHT = "waterfight";
 
@@ -78,7 +79,7 @@ export class WaterFightEvent extends Schema {
   /** Room-owned monotonic id; the client toasts each `seq` once (primed on mount). */
   @type("uint32") seq = 0;
   /** Routing key ("damage"|"soak"|"save"|"heal"|"event"|"support"|"attack"|"react"
-   *  |"draw"|"suddendeath"|"turn"|"roll"|"power"|"comeback"|"fighter"|"shop"). */
+   *  |"draw"|"suddendeath"|"turn"|"roll"|"power"|"dodge"|"comeback"|"fighter"|"shop"). */
   @type("string") kind = "";
   /** Actor seat, or -1. */
   @type("int8") seat = -1;

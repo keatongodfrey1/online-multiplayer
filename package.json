@@ -18,6 +18,7 @@
     "test": "npm run test -w server && npm run test -w client",
     "smoke": "node scripts/smoke-e2e.mjs",
     "gen:cards": "node scripts/gen-card-reference.mjs",
+    "art:waterfight": "python3 scripts/import-waterfight-art.py",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "devDependencies": {

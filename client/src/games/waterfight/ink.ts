@@ -1,0 +1,348 @@
+/** Effects drawn like ink on a comic page. Pure canvas drawing: no state, no timing. */
+export const INK = "#150628";
+export const PINK = "#ff2f7d";
+export const ORANGE = "#ff8a1e";
+export const PURPLE = "#6a1fc4";
+export const CYAN = "#00e5ff";
+export const YELLOW = "#ffe14a";
+export const WATER = "#e9fbff";
+export const SKY = "#8fdcf5";
+
+type G = CanvasRenderingContext2D;
+type Pt = readonly [number, number];
+
+export const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
+export const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
+export const easeOut = (k: number): number => 1 - (1 - clamp(k)) ** 3;
+export const easeIn = (k: number): number => clamp(k) ** 3;
+export const easeBoth = (k: number): number => ((k = clamp(k)), k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2);
+export const easeBack = (k: number): number => ((k = clamp(k) - 1), 1 + 2.7 * k * k * k + 1.7 * k * k);
+
+/** The same "random" numbers for the same seed, so a drawing holds still until it is redrawn. */
+export const rng = (seed: number) => (): number => {
+  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+  return seed / 4294967296;
+};
+
+export function path(g: G, pts: readonly Pt[]): void {
+  g.beginPath();
+  pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  g.closePath();
+}
+
+export function burst(g: G, x: number, y: number, r: number, points: number, seed: number, fill: string, line = 9, inner = 0.5): void {
+  const q = rng(seed);
+  const p: Pt[] = [];
+  for (let i = 0; i < points * 2; i++) {
+    const a = (i / (points * 2)) * Math.PI * 2 + (q() - 0.5) * 0.16;
+    const d = i % 2 ? r * (inner + q() * 0.13) : r * (0.75 + q() * 0.45);
+    p.push([x + Math.cos(a) * d, y + Math.sin(a) * d]);
+  }
+  path(g, p);
+  g.fillStyle = fill;
+  g.fill();
+  if (line) {
+    g.lineWidth = line;
+    g.lineJoin = "round";
+    g.strokeStyle = INK;
+    g.stroke();
+  }
+}
+
+/** A wet burst: long and short tongues of water that curve in to the middle. */
+export function splat(g: G, x: number, y: number, r: number, seed: number, fill: string, edge: number): void {
+  const q = rng(seed);
+  const n = 21;
+  const p: Pt[] = [];
+  for (let i = 0; i < n; i++) p.push([((i + (q() - 0.5) * 0.7) / n) * Math.PI * 2, r * (i % 3 === 0 ? 0.95 + q() * 0.5 : 0.5 + q() * 0.35)]);
+  g.beginPath();
+  p.forEach(([a, d], i) => {
+    const b = p[(i + n - 1) % n]![0];
+    const c = p[(i + 1) % n]![0];
+    const lo = i ? (a + b) / 2 : (a + b - Math.PI * 2) / 2;
+    const hi = i < n - 1 ? (a + c) / 2 : (a + c + Math.PI * 2) / 2;
+    const v = r * 0.42;
+    const m = r * 0.5;
+    if (!i) g.moveTo(x + Math.cos(lo) * v, y + Math.sin(lo) * v);
+    g.quadraticCurveTo(x + Math.cos(a - 0.05) * m, y + Math.sin(a - 0.05) * m, x + Math.cos(a) * d, y + Math.sin(a) * d);
+    g.quadraticCurveTo(x + Math.cos(a + 0.05) * m, y + Math.sin(a + 0.05) * m, x + Math.cos(hi) * v, y + Math.sin(hi) * v);
+  });
+  g.closePath();
+  g.fillStyle = fill;
+  g.fill();
+  if (edge) {
+    g.lineWidth = edge;
+    g.strokeStyle = INK;
+    g.lineJoin = "round";
+    g.stroke();
+  }
+}
+
+export function drop(g: G, x: number, y: number, r: number, dir: number, fill: string): void {
+  g.save();
+  g.translate(x, y);
+  g.rotate(dir);
+  g.beginPath();
+  g.moveTo(-r * 2.3, 0);
+  g.quadraticCurveTo(0, -r * 0.95, r * 0.7, 0);
+  g.quadraticCurveTo(0, r * 0.95, -r * 2.3, 0);
+  g.fillStyle = fill;
+  g.fill();
+  g.lineWidth = Math.min(5, r * 0.4);
+  g.strokeStyle = INK;
+  g.stroke();
+  g.restore();
+}
+
+/** Drops thrown out from a point and falling. */
+export function drops(g: G, x: number, y: number, age: number, seed: number, n: number, power: number, color = WATER): void {
+  const q = rng(seed);
+  for (let i = 0; i < n; i++) {
+    const a = q() * Math.PI * 2;
+    const v = power * (0.35 + q() * 0.9);
+    const r = (9 + q() * 24) * (1 - age * 0.75);
+    if (r < 2) continue;
+    drop(g, x + Math.cos(a) * v * easeOut(age * 1.5), y + Math.sin(a) * v * easeOut(age * 1.5) + 520 * age * age, r, Math.atan2(Math.sin(a) * v + 1040 * age, Math.cos(a) * v), i % 4 ? color : SKY);
+  }
+}
+
+/** Energy lines rushing out of a point. */
+export function rays(g: G, x: number, y: number, seed: number, power: number, reach: number, colors: readonly string[] = [INK, PURPLE, PINK]): void {
+  const q = rng(seed);
+  for (let i = 0; i < 44 * power; i++) {
+    const a = q() * Math.PI * 2;
+    const w = 0.004 + q() * 0.016;
+    const d = reach * lerp(0.3, 0.17, power * q());
+    path(g, [[x + Math.cos(a) * d, y + Math.sin(a) * d], [x + Math.cos(a - w) * reach, y + Math.sin(a - w) * reach], [x + Math.cos(a + w) * reach, y + Math.sin(a + w) * reach]]);
+    g.fillStyle = colors[i % colors.length]!;
+    g.fill();
+  }
+}
+
+/** The hot sky behind a big moment. */
+export function sunburst(g: G, x: number, y: number, turn: number, W: number, H: number, hue: readonly [string, string, string, string] = ["#ffb02e", "#ff5a4d", "#ff2f8d", "#5b17b8"]): void {
+  const G2 = g.createRadialGradient(x, y, 0, x, y, Math.max(W, H) * 0.8);
+  hue.forEach((c, i) => G2.addColorStop([0, 0.3, 0.6, 1][i]!, c));
+  g.fillStyle = G2;
+  g.fillRect(-W, -H, W * 3, H * 3);
+  const q = rng(9);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + q() * 0.2 + turn;
+    const w = 0.05 + q() * 0.07;
+    path(g, [[x, y], [x + Math.cos(a - w) * 3000, y + Math.sin(a - w) * 3000], [x + Math.cos(a + w) * 3000, y + Math.sin(a + w) * 3000]]);
+    g.fillStyle = i % 2 ? `${hue[2]}66` : `${hue[0]}55`;
+    g.fill();
+  }
+}
+
+export interface BalloonLook {
+  main: string;
+  dark: string;
+  dots: string;
+}
+const RED: BalloonLook = { main: "#ff3b3b", dark: "#b5123a", dots: "#ff8b5e" };
+export const BALLOONS: Record<string, BalloonLook> = {
+  basic: RED,
+  mega: { main: "#2f7dff", dark: "#1a2fae", dots: "#7fd0ff" },
+  giant: { main: "#a24bff", dark: "#5a17a8", dots: "#d79bff" },
+  golden: { main: "#ffc21a", dark: "#c46a00", dots: "#fff19a" },
+  flashflood: { main: "#19c8e8", dark: "#0a5fae", dots: "#a9f4ff" },
+};
+
+/** `frame` is the drawing number: the balloon wobbles from one drawing to the next. */
+export function balloon(g: G, x: number, y: number, r: number, frame: number, dir: number, speed: number, look: BalloonLook = RED): void {
+  const sq = 1 + 0.1 * (frame % 2 ? 1 : -1) * Math.min(1, speed + 0.25);
+  if (speed > 0) {
+    const q = rng(frame * 7919 + 5);
+    g.save();
+    g.translate(x, y);
+    g.rotate(dir);
+    for (let i = 0; i < 9; i++) {
+      const yy = (i - 4) * r * 0.23;
+      const l = r * (2.4 + q() * 3.2) * speed;
+      const h = r * (0.05 + q() * 0.12);
+      path(g, [[r * 0.2, yy - h], [-l, yy], [r * 0.2, yy + h]]);
+      g.fillStyle = [WATER, look.main, YELLOW, CYAN][i % 4]!;
+      g.fill();
+    }
+    g.restore();
+  }
+  g.save();
+  g.translate(x, y);
+  g.rotate(dir + (frame % 4) * 0.07);
+  g.scale(sq * 1.1, (Math.cos(dir) < 0 ? -1 : 1) / sq); // the shine stays on top either way
+  const line = clamp(r * 0.12, 4, 12);
+  g.lineJoin = "round";
+  g.strokeStyle = INK;
+  path(g, [[-r * 0.9, 0], [-r * 1.32, -r * 0.26], [-r * 1.24, r * 0.24]]);
+  g.fillStyle = look.dark;
+  g.fill();
+  g.lineWidth = line * 0.8;
+  g.stroke();
+  g.beginPath();
+  g.arc(0, 0, r, 0, 7);
+  g.fillStyle = look.main;
+  g.fill();
+  g.save();
+  g.clip();
+  g.beginPath();
+  g.arc(-r * 0.3, -r * 0.34, r * 1.12, 0, 7);
+  g.arc(0, 0, r * 1.6, 0, 7, true);
+  g.fillStyle = look.dark;
+  g.fill();
+  g.fillStyle = look.dots;
+  for (let i = 0; i < 7; i++)
+    for (let j = 0; j < 5; j++) {
+      g.beginPath();
+      g.arc(-r * 0.75 + i * r * 0.17 + (j % 2) * r * 0.085, -r * 0.75 + j * r * 0.15, r * 0.05 * (1 - j * 0.13), 0, 7);
+      g.fill();
+    }
+  g.restore();
+  g.beginPath();
+  g.ellipse(r * 0.34, -r * 0.46, r * 0.26, r * 0.11, 0.6, 0, 7);
+  g.fillStyle = "#fff";
+  g.fill();
+  g.beginPath();
+  g.arc(0, 0, r, 0, 7);
+  g.lineWidth = line;
+  g.stroke();
+  g.restore();
+}
+
+export function heart(g: G, x: number, y: number, r: number, full: boolean): void {
+  g.beginPath();
+  g.moveTo(x, y + r);
+  g.bezierCurveTo(x - r * 1.7, y - r * 0.2, x - r * 0.9, y - r * 1.4, x, y - r * 0.45);
+  g.bezierCurveTo(x + r * 0.9, y - r * 1.4, x + r * 1.7, y - r * 0.2, x, y + r);
+  g.fillStyle = full ? "#ff3b5c" : "#3b1a63";
+  g.fill();
+  g.lineWidth = r * 0.24;
+  g.lineJoin = "round";
+  g.strokeStyle = INK;
+  g.stroke();
+  if (!full) return;
+  g.beginPath();
+  g.ellipse(x - r * 0.42, y - r * 0.42, r * 0.2, r * 0.13, -0.6, 0, 7);
+  g.fillStyle = "#fff";
+  g.fill();
+}
+
+/** A forked bolt from the sky down to a point. */
+export function bolt(g: G, x: number, y: number, seed: number, width: number): void {
+  const q = rng(seed);
+  const pts: Pt[] = [];
+  const top = -80;
+  const n = 7;
+  for (let i = 0; i <= n; i++) pts.push([x + (i === n ? 0 : (q() - 0.5) * 190 + (n - i) * 14), lerp(top, y, i / n)]);
+  const side = (s: number): Pt[] => pts.map(([px, py], i) => [px + s * width * (1 - i / n) + s * (i === n ? 0 : 5), py]);
+  path(g, [...side(-1), ...side(1).reverse()]);
+  g.lineJoin = "miter";
+  g.lineWidth = 16;
+  g.strokeStyle = INK;
+  g.stroke();
+  g.fillStyle = YELLOW;
+  g.fill();
+  path(g, [...pts.map(([px, py], i): Pt => [px - width * 0.4 * (1 - i / n), py]), ...pts.map(([px, py], i): Pt => [px + width * 0.4 * (1 - i / n), py]).reverse()]);
+  g.fillStyle = "#fff";
+  g.fill();
+}
+
+/** A wall of water with a curling, foaming crest. `x` is its front edge, moving left. */
+export function wave(g: G, x: number, W: number, H: number, frame: number, colors: readonly [string, string, string] = ["#1aa7e0", "#0f5cc0", WATER]): void {
+  const q = rng(frame * 31 + 7);
+  const top = H * 0.2;
+  const crest = (dx: number, dy: number, wob: number): void => {
+    g.beginPath();
+    g.moveTo(x + dx + W * 1.6, H + 60);
+    g.lineTo(x + dx + W * 1.6, top + dy + 90);
+    g.bezierCurveTo(x + dx + W * 0.7, top + dy - 60, x + dx + W * 0.4, top + dy - 40, x + dx + 120, top + dy + 40);
+    // the lip, broken into fingers
+    let py = top + dy + 40;
+    let px = x + dx + 120;
+    for (let i = 0; i < 6; i++) {
+      const nx = px - 30 - q() * wob;
+      const ny = py + 34 + q() * 18;
+      g.quadraticCurveTo(nx - 60, py - 6, nx, ny);
+      g.quadraticCurveTo(nx + 40, ny - 4, nx + 26, ny + 14);
+      px = nx + 26;
+      py = ny + 14;
+    }
+    g.bezierCurveTo(px + 190, py + 60, px + 150, H * 0.75, x + dx - 40, H + 60);
+    g.closePath();
+  };
+  g.lineJoin = "round";
+  g.strokeStyle = INK;
+  crest(0, 0, 46);
+  g.fillStyle = colors[2];
+  g.fill();
+  g.lineWidth = 16;
+  g.stroke();
+  crest(70, 40, 30);
+  g.fillStyle = colors[0];
+  g.fill();
+  crest(190, 120, 24);
+  g.fillStyle = colors[1];
+  g.fill();
+  // light catching the swells, thick in the middle and gone at the ends
+  g.fillStyle = colors[0];
+  for (let i = 0; i < 9; i++) {
+    const xx = x + 380 + q() * W * 1.1;
+    const yy = top + 230 + q() * (H - top - 260);
+    const l = 120 + q() * 260;
+    g.beginPath();
+    g.moveTo(xx, yy);
+    g.quadraticCurveTo(xx + l * 0.5, yy - 44 - q() * 20, xx + l, yy + 6);
+    g.quadraticCurveTo(xx + l * 0.5, yy - 14, xx, yy);
+    g.fill();
+  }
+  // foam breaking along the top
+  g.lineWidth = 8;
+  g.fillStyle = colors[2];
+  for (const pass of [0, 1]) {
+    const p = rng(frame * 31 + 99);
+    for (let i = 0; i < 26; i++) {
+      const xx = x + 90 + (i / 26) * W * 1.5;
+      const yy = top + 60 - Math.sin(Math.min(1, i / 9) * 1.5) * 90 + p() * 26 + (i / 26) * 60;
+      const r = 24 + p() * 34;
+      g.beginPath();
+      g.arc(xx, yy, r, 0, 7);
+      if (pass) g.fill();
+      else g.stroke();
+    }
+  }
+  drops(g, x + 90, top + 170, 0.2 + q() * 0.1, frame, 16, 330, colors[2]);
+}
+
+/** The back of a card, for cards that fly from one player to another. */
+export function cardBack(g: G, x: number, y: number, h: number, rot: number): void {
+  const w = h * 0.7;
+  g.save();
+  g.translate(x, y);
+  g.rotate(rot);
+  path(g, [[-w / 2, -h / 2 + 4], [w / 2 - 3, -h / 2], [w / 2, h / 2 - 3], [-w / 2 + 4, h / 2]]);
+  g.fillStyle = PINK;
+  g.fill();
+  g.lineWidth = h * 0.075;
+  g.lineJoin = "round";
+  g.strokeStyle = INK;
+  g.stroke();
+  drop(g, 0, h * 0.06, h * 0.17, Math.PI / 2, WATER);
+  g.restore();
+}
+
+/** A thunderhead for a player to ride, about `w` wide, its middle at (x, y). */
+export function cloud(g: G, x: number, y: number, w: number, frame: number): void {
+  const r = w / 5;
+  const puffs: [number, number, number][] = [[-1.7, 0.25, 0.8], [-0.9, -0.3, 1.05], [0.1, -0.5, 1.2], [1.1, -0.2, 1], [1.8, 0.3, 0.75], [0.9, 0.5, 0.85], [-0.2, 0.55, 0.95], [-1, 0.5, 0.8]];
+  const bob = frame % 6 < 3 ? 0 : 3;
+  for (const pass of [0, 1, 2]) {
+    g.beginPath();
+    for (const [px, py, pr] of puffs) {
+      const k = pass === 0 ? r * pr + 9 : pass === 1 ? r * pr : r * pr * 0.72;
+      g.moveTo(x + px * r + k, y + py * r + bob);
+      g.arc(x + px * r - (pass === 2 ? r * 0.12 : 0), y + py * r + bob - (pass === 2 ? r * 0.2 : 0), k, 0, 7);
+    }
+    g.fillStyle = [INK, "#3a2a7a", "#5f4bb6"][pass]!;
+    g.fill();
+  }
+}

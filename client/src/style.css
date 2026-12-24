@@ -2325,42 +2325,21 @@ button.spl-gem.selected {
   text-align: center;
 }
 
-.wf-add-bot {
-  margin-top: 6px;
-}
-.wf-summary {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 4px 0;
-}
-.wf-summary td {
-  padding: 6px 8px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  text-align: left;
-}
-
-/* In-game screens that MAGNIFY on tablets (Water Fight, Tic-Tac-Toe): same
+/* In-game screens that MAGNIFY on tablets (Tic-Tac-Toe): same
    `--ui-scale` zoom pattern as the lobby chrome below — zoom the header + phase
    body, center via .room's flex, fluid cap so the zoomed width can't overflow.
    The full-screen games (Perfect Palace `100dvh`, Paper.io / Dot Arena canvas)
    are deliberately NOT listed, so they keep rendering un-zoomed at full bleed.
-   Scoped to `.wf`/`.ttt`, only mounted during PLAYING — the lobby is handled
-   separately by `.lobby-screen`. WaterFight's 2-column grid lives in its <style>. */
-#app:has(.wf),
+   Scoped to `.ttt`, only mounted during PLAYING — the lobby is handled
+   separately by `.lobby-screen`. */
 #app:has(.ttt) {
   max-width: none;
   padding: 12px;
 }
-#app:has(.wf) .room,
 #app:has(.ttt) .room {
   display: flex;
   flex-direction: column;
   align-items: center;
-}
-#app:has(.wf) .room-header,
-#app:has(.wf) #phase-root {
-  zoom: var(--ui-scale);
-  width: min(920px, calc(96vw / var(--ui-scale)));
 }
 #app:has(.ttt) .room-header,
 #app:has(.ttt) #phase-root {
@@ -2554,62 +2533,6 @@ button.spl-gem.selected {
   border-radius: 8px;
 }
 
-/* game-setup add-bot (rendered per game; styled here as the dashed affordance) */
-.wf-add-bot {
-  margin-top: 10px;
-  width: 100%;
-  background: transparent;
-  border: 1px dashed var(--accent);
-  color: var(--accent);
-  font-weight: 600;
-  min-height: 44px;
-  border-radius: 11px;
-}
-.wf-lobby-note {
-  color: var(--muted);
-  font-size: 0.82rem;
-  text-align: center;
-  margin-top: 8px;
-}
-
-/* Water Fight lobby choices: mode and fighter buttons */
-.wf-lobby {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.wf-lobby h4 {
-  margin: 6px 0 0;
-}
-.wf-picks {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
-}
-.wf-picks.modes {
-  grid-template-columns: repeat(3, 1fr);
-}
-.wf-pick {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 10px 12px;
-  text-align: left;
-  background: #161927;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  color: var(--text);
-}
-.wf-pick span {
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 400;
-}
-.wf-pick.on {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent);
-}
 /* ── Tablet magnification (--ui-scale) ──────────────────────────────────────
    On bigger tablets the fixed-size design wastes space, so we `zoom` the content
    (px spacing + rem text alike) to scale it up; the iPad-mini-portrait reference

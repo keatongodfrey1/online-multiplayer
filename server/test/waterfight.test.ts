@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { defineRoom, defineServer } from "colyseus";
-import { EndReason, LobbyMsg, Phase, ServerMsg, WATER_FIGHT, WaterFightEngine, WaterFightMsg, WF_MODES } from "@backbone/shared";
+import { beatsOf, EndReason, LobbyMsg, Phase, ServerMsg, WATER_FIGHT, WaterFightEngine, WaterFightMsg, WF_MODES } from "@backbone/shared";
 import { WaterFightRoom } from "../src/games/waterfight/WaterFightRoom.js";
 import { parseSave, serializeSave } from "../src/games/waterfight/save.js";
 import { sleep, until } from "./StubRoom.js";
@@ -992,5 +992,42 @@ describe("water fight room", () => {
     const def = [...room.state.events].find((e) => e.kind === "defend");
     assert.ok(def, "the bot's auto-block emitted a defend on the public stream");
     assert.strictEqual(def!.detailKind, "umbrella");
+  });
+});
+
+describe("water fight show: what the screens play after a move", () => {
+  const { applyMove, applyResolution } = WaterFightEngine;
+  const e = (kind: string, seat = 0, target = -1, amount = 0, detailKind = "") => ({ kind, seat, target, amount, text: "x", detailKind });
+  const kinds = (b: ReturnType<typeof beatsOf>) => b.map((x) => x.kind);
+
+  it("shows the splash card first, then what it led to", () => {
+    assert.deepEqual(kinds(beatsOf([e("damage", 1, -1, 1), e("turn", 1)], { flip: "hit", attack: "basic" })), ["flip", "hit", "turn"]);
+    assert.deepEqual(kinds(beatsOf([e("turn", 1)], { flip: "miss" })), ["flip", "miss", "turn"]);
+    assert.deepEqual(kinds(beatsOf([], { flip: "miss", saving: true })), ["flip"], "it can still be saved");
+    assert.deepEqual(kinds(beatsOf([e("turn", 1)], { wasSaving: true })), ["miss", "turn"], "and then wasn't");
+    assert.deepEqual(kinds(beatsOf([e("power", 0, 1)], { wasSaving: true })), ["power"]);
+  });
+
+  it("keeps the panels for big hits and soaks, and plays one splash for a whole table", () => {
+    assert.equal(beatsOf([e("damage", 1, -1, 1)], { attack: "basic" })[0]!.big, false);
+    assert.equal(beatsOf([e("damage", 1, -1, 2)], { attack: "basic" })[0]!.big, true, "Cannonball");
+    assert.equal(beatsOf([e("damage", 1, -1, 1)], { attack: "mega" })[0]!.big, true);
+    const wave = beatsOf([e("event", 0, -1, 0, "tidalwave"), e("damage", 0, -1, 1), e("damage", 1, -1, 1), e("soak", 2)]);
+    assert.deepEqual(kinds(wave), ["event", "hit", "soak"]);
+    assert.deepEqual(wave[1]!.seats, [0, 1]);
+    assert.equal(wave[2]!.detail, "tidalwave");
+  });
+
+  it("the engine announces a block that can be pushed through, and the push, without naming the cards", () => {
+    const s = createGame(2, 3);
+    s.players[0]!.hand = [{ id: 901, kind: "balloon" }, { id: 902, kind: "hit" }];
+    s.players[1]!.hand = [{ id: 903, kind: "miss" }, { id: 904, kind: "miss" }];
+    s.players[0]!.statuses.sureShot = true;
+    let r = applyMove(s, { kind: "THROW", target: 1 });
+    assert.equal(r.awaiting.kind, "DEFEND");
+    r = applyResolution(r.state, { kind: "DEFEND", defense: "miss" });
+    assert.deepEqual(r.events.map((x) => [x.kind, x.seat, x.detailKind]), [["dodge", 1, ""]]);
+    r = applyResolution(r.state, { kind: "ATTACKER_RESPOND", respond: "hit" });
+    assert.deepEqual(r.events.map((x) => [x.kind, x.seat, x.target]), [["power", 0, 1]]);
   });
 });

@@ -1460,8 +1460,15 @@ function reduceResolution(state: GameState, res: Resolution): ApplyResult {
     startThrow(s, seat, res.target!, { soaker: res.soaker, free });
     return { state: s, awaiting: s.awaiting, events };
   }
+  // Show the back and forth of a block, not only how it ends. Generic: which card stays secret.
+  const { attackerSeat } = s.awaiting.attack!;
+  if (res.kind === "ATTACKER_RESPOND" && res.respond !== "pass") {
+    const target = currentTarget(s.awaiting.attack!);
+    emit(s, "power", attackerSeat, target, 0, `💥 ${who(s, attackerSeat)} pushes through the block!`, "hit");
+  }
   const outcome = advanceLadder(s, res);
   if (outcome.resolved) resolveTarget(s, outcome.hit);
+  else if (res.kind === "DEFEND") emit(s, "dodge", seat, attackerSeat, 0, `🛡️ ${who(s, seat)} is blocking it!`);
   return { state: s, awaiting: s.awaiting, events };
 }
 

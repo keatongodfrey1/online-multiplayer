@@ -11,9 +11,11 @@
 import type { Client } from "colyseus";
 import type { Delayed } from "@colyseus/timer";
 import {
+  beatsOf,
   EndReason,
   FIGHTER_IDS,
   Phase,
+  showMs,
   WaterFightCard,
   WaterFightEngine as WF,
   WaterFightEvent,
@@ -41,6 +43,7 @@ const LOG_CAP = 80;
 /** Cap on the synced public event stream (kept small — Water Fight emits several per
  *  reduce; enough for a reconnect catch-up without bloating the full-state encode). */
 const EVENTS_CAP = 30;
+const NORMAL_PACE_MS = 700;
 
 export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
   state = new WaterFightState();
@@ -60,12 +63,17 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
 
   private ghost: Policy = new WF.RandomPolicy(1);
   public botBrains = new Map<string, Policy>();
-  public botDelayMs = 1100;
+  /** The table's pace: how long a computer player thinks. The time the screens need to show
+   *  the last move is added on top and scales with it (so tests stay fast). */
+  public botDelayMs = NORMAL_PACE_MS;
+  /** How long every screen is still busy showing the last move. */
+  private showingMs = 0;
   /** Engine options on top of the chosen mode's (public so tests can set up a table). */
   public rules: Partial<WF.GameOptions> = { openingRoll: true };
   /** How long the end-of-game "result reveal" beat holds before auto-advancing to
-   *  the standings screen (public so tests can shorten it, like botDelayMs). */
-  public revealHoldMs = 10_000;
+   *  the standings screen. Long enough for the last hit to play out first (public so tests
+   *  can shorten it, like botDelayMs). */
+  public revealHoldMs = 15_000;
   private autoTimer?: Delayed;
   /** Auto-advance timer for the result-reveal beat (a player tap can advance early). */
   private resultTimer?: Delayed;
@@ -286,6 +294,7 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     // Capture this reduce's public events ONCE, then clear so a later non-reduce
     // afterApply (reclaim/leave) can't re-append. Covers human, bot, gentle, AND the
     // createGame "goes first" event — the engine clears s.events at each reduce start.
+    this.showingMs = this.showTime(this.engine.events);
     this.appendEvents(this.engine.events);
     this.engine.events = [];
     this.forwardReveals();
@@ -297,6 +306,19 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       return;
     }
     this.scheduleAuto();
+  }
+
+  /** How long the screens take to show this move. Runs before syncFromEngine, so `state` still
+   *  holds what the table looked like before it. */
+  private showTime(events: WF.GameEvent[]): number {
+    const flip = this.engine.lastSplash;
+    const beats = beatsOf(events, {
+      flip: flip && flip.seq !== this.state.lastSplashSeq ? flip.verdict : "",
+      saving: this.engine.awaiting.kind === "POWER_SAVE",
+      wasSaving: this.state.awaitingKind === "POWER_SAVE",
+      attack: this.state.attackKind || this.state.pendingCardKind,
+    });
+    return (showMs(beats) * this.botDelayMs) / NORMAL_PACE_MS;
   }
 
   /** Enter the end-of-game reveal beat: project the outcome to the synced `result`
@@ -389,7 +411,7 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     const auto = this.isAutoSeat(seat);
     if (auto) {
       this.state.actionDeadline = 0;
-      this.autoTimer = this.clock.setTimeout(() => this.autoPlay(seat), this.botDelayMs);
+      this.autoTimer = this.clock.setTimeout(() => this.autoPlay(seat), this.showingMs + this.botDelayMs);
       return;
     }
     const ms = this.timeoutSecondsFor(this.engine.awaiting.kind) * 1000;
@@ -397,8 +419,8 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       this.state.actionDeadline = 0; // timers off (tests): wait for the human
       return;
     }
-    this.state.actionDeadline = Date.now() + ms;
-    this.autoTimer = this.clock.setTimeout(() => this.autoPlay(seat), ms);
+    this.state.actionDeadline = Date.now() + this.showingMs + ms;
+    this.autoTimer = this.clock.setTimeout(() => this.autoPlay(seat), this.showingMs + ms);
   }
 
   /** Drive one decision for an awaited seat: bots play their brain, everyone else
