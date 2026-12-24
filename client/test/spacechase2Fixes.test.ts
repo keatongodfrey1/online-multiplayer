@@ -5,6 +5,7 @@ import { SC2_CLASSIC_BOARD, SC2_CARD_INFO } from "@backbone/shared/games/spacech
 import { generateRandomBoard } from "@backbone/shared/games/spacechase2/engine/index";
 import { GameClock } from "../src/games/spacechase2/clock.js";
 import { type HistoryLine, historyHtml, historySections } from "../src/games/spacechase2/history.js";
+import { meLast } from "../src/games/spacechase2/picks.js";
 import { gap, placeSigns, SIGN_H, SIGN_W, TAG_H, TAG_W, tagOffset } from "../src/games/spacechase2/signs.js";
 import { getTrack, WORLD_W } from "../src/games/spacechase2/track.js";
 
@@ -60,6 +61,14 @@ describe("space chase 2 history", () => {
 
   it("escapes names", () => {
     assert.ok(!historyHtml([line({ owner: "p2", player: "p2", type: "TURN_SKIPPED" })], "", "", look).includes("<b><b>"));
+  });
+});
+
+describe("space chase 2 picking a player", () => {
+  it("puts your own ship last, keeps the others in order, and only offers it when the rules do", () => {
+    assert.deepEqual(meLast(["p0", "p2", "p1"], "p0"), ["p2", "p1", "p0"]);
+    assert.deepEqual(meLast(["p2", "p1"], "p0"), ["p2", "p1"]);
+    assert.deepEqual(meLast(["p0"], "p0"), ["p0"]);
   });
 });
 

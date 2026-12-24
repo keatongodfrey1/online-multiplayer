@@ -18,6 +18,7 @@
  * privately (SC2Msg.PEEK) and is shown only to the drawer.
  */
 import type { Room } from "@colyseus/sdk";
+import { meLast } from "./picks.js";
 import {
   type BaseState,
   LobbyMsg,
@@ -66,11 +67,6 @@ const saveTurnLabel = (blob: any) => Math.max(1, Number(blob?.engine?.round) || 
 const BURST_SNAP = 40;
 /** After sending a choice, ignore more taps until the server answers (or this long, if it never does). */
 const LOCK_MS = 2000;
-/** Who can be picked, with your own ship last (owner's call), so it's never tapped by habit. */
-const meLast = (ids: Iterable<string>, me: string): string[] => {
-  const all = [...ids];
-  return [...all.filter((id) => id !== me), ...all.filter((id) => id === me)];
-};
 /** People who ask their device for less motion get fades instead of flying. */
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
