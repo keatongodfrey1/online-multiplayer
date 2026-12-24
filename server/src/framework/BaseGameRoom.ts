@@ -321,7 +321,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   /**
    * The page's own automatic reconnect comes here without the check above. If the
    * signal vanished without a goodbye, the old connection still looks open (we
-   * can't ping it, see app.config.ts), and Colyseus would wait 15 seconds for it
+   * can't ping it, see transport.ts), and Colyseus would wait 15 seconds for it
    * to close and then give up. The token proves it's the same player, so let the
    * old one go now. No MOVED message: this is the same page coming back.
    */
@@ -342,23 +342,6 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       old.leave = (code?: number, reason?: string) => socket.close(code, reason);
     }
     return super.checkReconnectionToken(token);
-  }
-
-  /**
-   * The page's own automatic reconnect (Wi-Fi that vanished without a goodbye)
-   * comes straight here, without the check above, and Colyseus would wait, then
-   * fail, for the old connection to close. The token proves it is the same
-   * player, so let the old one go now. Its leave() is pinned to its own socket,
-   * because the new connection takes over the old client's `ref` right away.
-   */
-  override hasReservedSeat(sessionId: string, reconnectionToken?: string): boolean {
-    const stale = reconnectionToken ? this.clients.getById(sessionId) : undefined;
-    if (stale && stale.reconnectionToken === reconnectionToken) {
-      const socket = stale.ref as unknown as { close(code?: number, reason?: string): void };
-      stale.leave = (code?: number, reason?: string) => socket.close(code, reason);
-      super.checkReconnectionToken(reconnectionToken!);
-    }
-    return super.hasReservedSeat(sessionId, reconnectionToken);
   }
 
   /**
