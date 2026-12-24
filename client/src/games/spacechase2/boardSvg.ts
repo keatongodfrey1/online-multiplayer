@@ -20,6 +20,7 @@ import {
   PAD_SIZE,
   WORLD_W,
 } from "./track.js";
+import { placeSigns, SIGN_H, SIGN_W } from "./signs.js";
 
 /** Where the art lives (Vite serves client/public at the site root). */
 export const ART = "/games/spacechase2";
@@ -169,17 +170,31 @@ export function boardSvg(tubes: Link[], holes: Link[]): string {
   const holeEnds = new Set(holes.map((h) => h.to));
   const tubeStarts = new Set(tubes.map((x) => x.from));
   const tubeEnds = new Set(tubes.map((x) => x.to));
+  // Starts glow (cyan goes up, orange goes down); the places they lead to are dimmed.
+  const lit = (x: number, y: number, way: "up" | "down") =>
+    `<rect class="sc2-lit ${way}" x="${(x - SPECIAL / 2 + 1).toFixed(1)}" y="${(y - SPECIAL / 2 + 1).toFixed(1)}" width="${SPECIAL - 2}" height="${SPECIAL - 2}"/>`;
+  const dim = (svg: string) => `<g opacity="0.72">${svg}</g>`;
   const pads = new Layer();
   const specials = new Layer();
   for (let n = 1; n < PAD_COUNT; n++) {
     const p = t.pads[n]!;
     const num = (y: number) => `<text class="sc2-padnum" x="${p.x.toFixed(1)}" y="${(p.y + y).toFixed(1)}" text-anchor="middle">${n}</text>`;
     // On special pads the number sits low, so it doesn't cover the ring, vortex or crater.
-    if (holeStarts.has(n)) specials.add(p.y, strip("tile_blackhole_entry_8f.png", "sc2-strip-hole", p.x, p.y, HOLE_TILE, 128, 8) + num(28));
-    else if (tubeStarts.has(n)) specials.add(p.y, piece("tile_boost_entry.png", p.x, p.y, SPECIAL_TILE, SPECIAL_TILE) + num(28));
-    else if (tubeEnds.has(n)) specials.add(p.y, piece("tile_boost_exit.png", p.x, p.y, SPECIAL_TILE, SPECIAL_TILE) + num(28));
-    else if (holeEnds.has(n)) specials.add(p.y, piece("tile_crater.png", p.x, p.y, SPECIAL_TILE, SPECIAL_TILE) + num(28));
+    if (holeStarts.has(n)) specials.add(p.y, strip("tile_blackhole_entry_8f.png", "sc2-strip-hole", p.x, p.y, HOLE_TILE, 128, 8) + lit(p.x, p.y, "down") + num(28));
+    else if (tubeStarts.has(n)) specials.add(p.y, piece("tile_boost_entry.png", p.x, p.y, SPECIAL_TILE, SPECIAL_TILE) + lit(p.x, p.y, "up") + num(28));
+    else if (tubeEnds.has(n)) specials.add(p.y, dim(piece("tile_boost_exit.png", p.x, p.y, SPECIAL_TILE, SPECIAL_TILE)) + num(28));
+    else if (holeEnds.has(n)) specials.add(p.y, dim(piece("tile_crater.png", p.x, p.y, SPECIAL_TILE, SPECIAL_TILE)) + num(28));
     else pads.add(p.y, piece(`tile_platform_${(n % 3) + 1}.png`, p.x, p.y, TILE, TILE) + num(7));
+  }
+
+  // A sign beside every start: where it takes you, and whether that's up or down.
+  const signs = new Layer();
+  for (const s of placeSigns(tubes, holes)) {
+    const arrow = s.up ? "M10 31 L21 11 L32 31Z" : "M10 12 L32 12 L21 32Z";
+    signs.add(
+      s.y,
+      `<g class="sc2-sign ${s.up ? "up" : "down"}" transform="translate(${(s.x - SIGN_W / 2).toFixed(1)} ${(s.y - SIGN_H / 2).toFixed(1)})"><rect width="${SIGN_W}" height="${SIGN_H}"/><path d="${arrow}"/><text x="61" y="32" text-anchor="middle">${s.to}</text></g>`,
+    );
   }
 
   const ends = new Layer();
@@ -195,7 +210,7 @@ export function boardSvg(tubes: Link[], holes: Link[]): string {
 
   return `<rect x="0" y="0" width="${WORLD_W}" height="${H}" fill="${PAL.void}"/>
     <g class="sc2-bg">${far}${mid}${near}</g>${stations.html()}${route.html()}
-    <g class="sc2-trails">${trails.html()}</g>${tubeLayer.html()}<g>${flows.join("")}</g>${pads.html()}${specials.html()}${ends.html()}`;
+    <g class="sc2-trails">${trails.html()}</g>${tubeLayer.html()}<g>${flows.join("")}</g>${pads.html()}${specials.html()}${signs.html()}${ends.html()}`;
 }
 
 /** Ship sprite size in world units (the art is 1024 x 1024, ship centred). */

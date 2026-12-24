@@ -9,6 +9,7 @@
 import {
   SC2_ABILITIES,
   SC2_COLOR_SCHEMES,
+  SC2_HISTORY_TYPES,
   SC2_SHIP_DESIGNS,
   type SC2AbilityId,
   SpaceChase2Engine as SC2,
@@ -34,7 +35,27 @@ export interface ParsedSave {
   engine: GameState;
   /** One per engine player, same order. */
   seats: SaveSeat[];
+  /** The movement history so far (empty for saves from before it was kept). */
+  history: SavedHistoryEntry[];
 }
+
+/** An SC2HistoryEntry without its seq. */
+export type SavedHistoryEntry = {
+  round: number;
+  turn: number;
+  owner: string;
+  type: string;
+  player: string;
+  target: string;
+  card: number;
+  from: number;
+  to: number;
+  amount: number;
+  dice: number[];
+  detail: string;
+};
+/** Longest history a race keeps (and a save may carry): several rounds with 6 ships. */
+export const HISTORY_CAP = 240;
 
 /** Every awaiting kind the engine can pause on (a new one must be added here). */
 export const AWAIT_KINDS = new Set<Awaiting["kind"]>([
@@ -65,8 +86,8 @@ const isInt = (x: unknown): x is number => typeof x === "number" && Number.isInt
 const intIn = (x: unknown, lo: number, hi: number): x is number => isInt(x) && x >= lo && x <= hi;
 const isBool = (x: unknown): x is boolean => typeof x === "boolean";
 
-export function serializeSave(s: { engine: GameState; seats: SaveSeat[] }): object {
-  return { version: SAVE_VERSION, engine: JSON.parse(JSON.stringify(s.engine)), seats: s.seats.map((x) => ({ ...x })) };
+export function serializeSave(s: { engine: GameState; seats: SaveSeat[]; history?: SavedHistoryEntry[] }): object {
+  return { version: SAVE_VERSION, engine: JSON.parse(JSON.stringify(s.engine)), seats: s.seats.map((x) => ({ ...x })), history: s.history ?? [] };
 }
 
 export function parseSave(raw: unknown): ParsedSave | null {
@@ -84,9 +105,45 @@ export function parseSave(raw: unknown): ParsedSave | null {
       need(toAct.length > 0, "nobody to act");
       for (const id of toAct) need(legalActions(engine, id).length > 0, "no legal action");
     }
-    return { engine, seats };
+    return { engine, seats, history: rebuildHistory(raw.history, engine) };
   } catch {
     return null;
+  }
+}
+
+const HISTORY_TYPES = new Set<string>(SC2_HISTORY_TYPES);
+
+/** The history is only for looking at, so a bad one is dropped rather than losing the race. */
+function rebuildHistory(raw: unknown, engine: GameState): SavedHistoryEntry[] {
+  if (!Array.isArray(raw) || raw.length > HISTORY_CAP) return [];
+  const id = (x: unknown): string => {
+    need(x === "" || engine.players.some((p) => p.id === x), "history player");
+    return x as string;
+  };
+  try {
+    return raw.map((h) => {
+      need(isObj(h) && typeof h.type === "string" && HISTORY_TYPES.has(h.type), "history type");
+      need(intIn(h.round, 0, 60) && intIn(h.turn, 0, 65535) && intIn(h.card, 0, 41), "history numbers");
+      need(intIn(h.from, -200, 200) && intIn(h.to, -200, 200) && intIn(h.amount, -200, 200), "history spaces");
+      need(Array.isArray(h.dice) && h.dice.length <= 3 && h.dice.every((d) => intIn(d, 1, 6)), "history dice");
+      need(typeof h.detail === "string" && /^[a-z0-9_ ]{0,32}$/i.test(h.detail), "history detail");
+      return {
+        round: h.round,
+        turn: h.turn,
+        owner: id(h.owner),
+        type: h.type,
+        player: id(h.player),
+        target: id(h.target),
+        card: h.card,
+        from: h.from,
+        to: h.to,
+        amount: h.amount,
+        dice: (h.dice as number[]).slice(),
+        detail: h.detail,
+      };
+    });
+  } catch {
+    return [];
   }
 }
 
@@ -206,7 +263,7 @@ function rebuildPlayer(p: unknown, i: number): SC2.PlayerState {
   need(typeof p.colorScheme === "string" && COLORS.has(p.colorScheme), "colorScheme");
   need(p.ability === null || (typeof p.ability === "string" && ABILITIES.has(p.ability)), "ability");
   need(intIn(p.abilityUses, 0, 9) && intIn(p.position, 0, 100) && intIn(p.lostTurns, 0, 3), "player numbers");
-  need(intIn(p.extraTurns, 0, 50) && intIn(p.sixSevenCount, 0, 2) && intIn(p.lastRollTotal, 0, 18), "player counters");
+  need(intIn(p.extraTurns, 0, 50) && intIn(p.sixSevenCount, 0, 255) && intIn(p.lastRollTotal, 0, 18), "player counters");
   need(isBool(p.shield) && isBool(p.spaceSuit) && isBool(p.gone), "player flags");
   return {
     id: p.id,

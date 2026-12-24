@@ -36,6 +36,8 @@ import {
   type SC2ShipDesign,
   type SC2Speed,
   type SC2State,
+  SC2_TUMBLE_SHARE,
+  sc2CardMinMs,
   sc2CutsceneFor,
   sc2EventMs,
 } from "@backbone/shared";
@@ -47,20 +49,25 @@ import { flashToast, turnChime } from "../../framework/turnAlert.js";
 import { cardTextHtml, headlineHtml } from "./cardFace.js";
 import { type BannerName, bannerImg, cutsceneHtml, preloadScenes } from "./cutscene.js";
 import { BoardFx, spriteHtml } from "./fx.js";
+import { GameClock } from "./clock.js";
+import { historyHtml } from "./history.js";
 import { closeHowToPlay, openHowToPlay } from "./howToPlay.js";
 import { ART, BAND_H, boardSvg, cardArt, PARALLAX, shipSvg } from "./boardSvg.js";
 import { abilityIcon, colorOf, ordinal, SAVES_KEY, spaceLabel } from "./labels.js";
 import { icon } from "./menuButton.js";
 import { pauseHtml } from "./pauseMenu.js";
+import { placeSigns, type Sign, TAG_H, TAG_W, tagOffset } from "./signs.js";
 import { closeSettings, isSettingsOpen, openSettings } from "./settings.js";
 import { installAudioUnlock, play, wantMusic } from "./sfx.js";
 import { type Curve, curveHeading, curvePoint, dockPoint, getTrack, linkCurve, type Pt, restPoint, WORLD_W } from "./track.js";
 
 const saveTurnLabel = (blob: any) => Math.max(1, Number(blob?.engine?.round) || 1);
-/** More than this many new events at once (a reconnect, a sleeping tab): jump to now. */
-const BURST_SNAP = 14;
-/** The drawer's card waits for OK, up to this long. */
-const CARD_SAFETY_MS = 12_000;
+/** More than this many events waiting (a tab that fell far behind): jump to now. One long turn can reach the twenties. */
+const BURST_SNAP = 40;
+/** After sending a choice, ignore more taps until the server answers (or this long, if it never does). */
+const LOCK_MS = 2000;
+/** People who ask their device for less motion get fades instead of flying. */
+const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** A small pixel-art icon (decorative: the words next to it carry the meaning). */
 /** One of the artist's labeled buttons (the words are in the art, so they go in the aria-label too). */
@@ -72,7 +79,6 @@ function cardInfo(id: number) {
   const key = SC2_CARD_KEY_BY_ID[id];
   return key ? SC2_CARD_INFO[key] : undefined;
 }
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)));
 /** Step a line of text down until it fits its box (card titles run from "6-7" to "Tidal Wave of Cosmic Dust"). */
 function fitText(box: HTMLElement | null, el: HTMLElement | null, tall = false): void {
   if (!box || !el) return;
@@ -92,6 +98,20 @@ interface Sprite {
   opacity: number;
   el: SVGGElement;
   rot: SVGGElement;
+  /** Its name tag, and where that sits relative to the ship. */
+  tag: SVGGElement | null;
+  tagAt: Pt;
+}
+
+/** What the panels show: the race as of the last event played, never ahead of the board. */
+interface Seen {
+  phase: string;
+  round: number;
+  current: string;
+  deckCount: number;
+  topDiscard: number;
+  reshufflesUsed: number;
+  ships: Map<string, { shield: boolean; spaceSuit: boolean; lostTurns: number; extraTurns: number; abilityUses: number }>;
 }
 
 export class SpaceChase2View implements GameView {
@@ -115,8 +135,28 @@ export class SpaceChase2View implements GameView {
   private menuOpen = false;
   /** The pause menu is asking "Leave the race?". */
   private leaving = false;
-  /** The crew list is open over the board (phones). */
-  private crewOpen = false;
+  /** What is open over the board (phones). */
+  private panel: "" | "crew" | "history" = "";
+  private clock = new GameClock();
+  private seen: Seen = { phase: "", round: 0, current: "", deckCount: 0, topDiscard: 0, reshufflesUsed: 0, ships: new Map() };
+  /** The newest event that has played: the history shows nothing later. */
+  private playedSeq = 0;
+  /** Looking around the board instead of following the race: a height, or a ship to keep in view. */
+  private look: { y: number } | { ship: string } | null = null;
+  private drag: { id: number; y: number; cam: number; moved: boolean } | null = null;
+  private signs: Sign[] = [];
+  private tagSpots = new Map<number, Pt>();
+  /** A choice is on its way to the server. */
+  private lock: { seq: number; until: number } | null = null;
+  /** The turn whose YOUR TURN banner has been shown. */
+  private announced = 0;
+  /** Just reconnected: show now, don't replay what was missed. */
+  private catchUp = false;
+  /** This player has moved on from the winner's screen. */
+  private continued = false;
+  /** Last markup put into each part of the panel, so nothing is rebuilt under a finger or a focus ring. */
+  private painted = new WeakMap<Element, string>();
+  private pressed = false;
   private unbinds: (() => void)[] = [];
   private tick?: ReturnType<typeof setInterval>;
   private raf = 0;
@@ -147,7 +187,7 @@ export class SpaceChase2View implements GameView {
   private banner = "";
   private bannerLive = false;
   private lastDice: { who: string; dice: number[]; total: number } | null = null;
-  private cardOk: (() => void) | null = null;
+  private card: { seq: number; mine: boolean; due: number; earliest: number; end: () => void } | null = null;
   /** The ship whose last roll used Afterburner: its next move leaves a fire trail. */
   private burning = "";
 
@@ -170,10 +210,21 @@ export class SpaceChase2View implements GameView {
             <svg class="sc2-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Race track"><g class="sc2-world"></g><g class="sc2-ground"></g><g class="sc2-ships"></g><g class="sc2-fx"></g></svg>
             <div class="sc2-rail" aria-hidden="true"></div>
             <div class="sc2-dicetray" hidden></div>
+            <button class="sc2-framebtn sc2-back" data-act="follow" hidden>Back to the race</button>
             <div class="sc2-rolloff" hidden></div>
           </div>
         </div>
-        <div class="sc2-side"></div>
+        <div class="sc2-side">
+          <div class="sc2-prompt"><div class="sc2-prompt-body"></div><div class="sc2-countdown"></div></div>
+          <div class="sc2-quick"><div class="sc2-lastroll"></div><button class="sc2-framebtn" data-act="history">History</button><button class="sc2-framebtn" data-act="crew">Crew</button></div>
+          <div class="sc2-strip"></div>
+          <div class="sc2-details">
+            <div class="sc2-crew"></div>
+            <div class="sc2-table"><div class="sc2-lastroll"></div><div class="sc2-deck"></div></div>
+            <div class="sc2-history" role="region" aria-label="History" tabindex="0"></div>
+            <button class="sc2-framebtn sc2-panelback" data-act="close-panel">Back to the race</button>
+          </div>
+        </div>
       </div><div class="sc2-scene-host"></div><div class="sc2-card-host"></div><div class="sc2-result-host"></div><div class="sc2-pause-host"></div>`;
     closeHowToPlay();
     this.stageEl = root.querySelector<HTMLElement>(".sc2-stage")!;
@@ -181,20 +232,29 @@ export class SpaceChase2View implements GameView {
     this.svg = root.querySelector<SVGSVGElement>(".sc2-svg")!;
     this.shipLayer = root.querySelector<SVGGElement>(".sc2-ships")!;
     this.fxLayer = root.querySelector<SVGGElement>(".sc2-fx")!;
-    this.fx = new BoardFx(this.fxLayer);
-    this.groundFx = new BoardFx(root.querySelector<SVGGElement>(".sc2-ground")!);
+    this.fx = new BoardFx(this.fxLayer, () => this.clock.now());
+    this.groundFx = new BoardFx(root.querySelector<SVGGElement>(".sc2-ground")!, () => this.clock.now());
     this.sceneHost = root.querySelector<HTMLElement>(".sc2-scene-host")!;
     this.cardHost = root.querySelector<HTMLElement>(".sc2-card-host")!;
     this.resultHost = root.querySelector<HTMLElement>(".sc2-result-host")!;
     this.pauseHost = root.querySelector<HTMLElement>(".sc2-pause-host")!;
     for (const el of [this.sideEl, this.cardHost, this.resultHost, this.stageEl, this.pauseHost]) el.addEventListener("click", this.onClick);
     document.addEventListener("keydown", this.onKey);
+    this.svg.addEventListener("pointerdown", this.onDragStart);
+    this.svg.addEventListener("pointermove", this.onDragMove);
+    for (const t of ["pointerup", "pointercancel"] as const) this.svg.addEventListener(t, this.onDragEnd);
+    this.svg.addEventListener("wheel", this.onWheel, { passive: false });
+    this.sideEl.addEventListener("pointerdown", this.onPress);
+    for (const t of ["pointerup", "pointercancel"] as const) document.addEventListener(t, this.onRelease);
 
     // Prime on the newest event so a refresh never replays history; show ships where they are.
     this.lastSeq = this.maxSeq();
     this.snapToState();
+    const last = [...(this.state.history ?? [])].reverse().find((h) => h.type === "DICE" && h.detail !== "tiebreak");
+    if (last) this.lastDice = { who: last.player, dice: [...last.dice], total: last.amount };
 
     this.room.onStateChange(this.onState);
+    this.room.onReconnect(this.onReconnect);
     this.unbinds.push(
       this.room.onMessage(SC2Msg.PEEK, (p: SC2PeekPayload) => {
         this.peek = p;
@@ -216,6 +276,8 @@ export class SpaceChase2View implements GameView {
     this.destroyed = true;
     this.epoch++;
     this.room?.onStateChange.remove(this.onState);
+    this.room?.onReconnect.remove(this.onReconnect);
+    for (const t of ["pointerup", "pointercancel"] as const) document.removeEventListener(t, this.onRelease);
     for (const u of this.unbinds) u();
     this.unbinds = [];
     if (this.tick) clearInterval(this.tick);
@@ -228,17 +290,31 @@ export class SpaceChase2View implements GameView {
     for (const el of [this.sideEl, this.cardHost, this.resultHost, this.stageEl, this.pauseHost]) el?.removeEventListener("click", this.onClick);
   }
 
+  private onReconnect = (): void => {
+    this.catchUp = true;
+  };
+
   private onState = (): void => {
+    this.clock.setPaused(this.state.pausedBy !== "");
+    this.root.classList.toggle("sc2-paused", this.state.pausedBy !== "");
     this.ensureBoard();
     this.syncShipSprites();
     const fresh = [...(this.state.events ?? [])].filter((e) => e.seq > this.lastSeq);
     if (fresh.length) {
       this.lastSeq = fresh[fresh.length - 1]!.seq;
-      if (fresh.length + this.queue.length > BURST_SNAP || document.hidden) this.snapToState();
+      if (this.catchUp || fresh.length + this.queue.length > BURST_SNAP || document.hidden) this.snapToState();
       else {
         this.queue.push(...fresh);
         void this.runQueue();
       }
+    }
+    this.catchUp = false;
+    // The drawer has read the card: nobody waits any longer (but everyone gets a moment with it).
+    const c = this.card;
+    if (c && !c.mine && this.state.cardOkSeq >= c.seq) {
+      c.seq = Infinity;
+      c.due = Math.min(c.due, Math.max(this.clock.now(), c.earliest));
+      void this.clock.sleep(c.due - this.clock.now()).then(c.end);
     }
     this.renderAll();
   };
@@ -283,6 +359,8 @@ export class SpaceChase2View implements GameView {
       [...this.state.tubes].map((l) => ({ from: l.from, to: l.to })),
       [...this.state.holes].map((l) => ({ from: l.from, to: l.to })),
     );
+    this.signs = placeSigns([...this.state.tubes], [...this.state.holes]);
+    this.tagSpots.clear();
     this.boardBuilt = true;
   }
 
@@ -295,7 +373,7 @@ export class SpaceChase2View implements GameView {
         const el = document.createElementNS("http://www.w3.org/2000/svg", "g");
         el.setAttribute("class", "sc2-ship");
         const p = restPoint(0, 0, 1);
-        sp = { x: p.x, y: p.y, angle: 0, scale: 1, opacity: 1, el, rot: el };
+        sp = { x: p.x, y: p.y, angle: 0, scale: 1, opacity: 1, el, rot: el, tag: null, tagAt: { x: 0, y: 48 } };
         this.sprites.set(s.id, sp);
         this.shipLayer.appendChild(el);
       }
@@ -304,8 +382,9 @@ export class SpaceChase2View implements GameView {
         const c = colorOf(s.colorScheme);
         const me = s.sessionId === this.me;
         sp.el.innerHTML = `<g class="sc2-rot">${shipSvg(s.shipDesign, s.colorScheme)}</g>
-          <g class="sc2-tag${me ? " me" : ""}"><rect x="-40" y="34" width="80" height="22" fill="#10101A" stroke="${c.primary}" stroke-width="3"/><text y="50" text-anchor="middle">${escapeHtml(s.nickname.slice(0, 10))}</text></g>`;
+          <g class="sc2-tag${me ? " me" : ""}"><rect x="${-TAG_W / 2}" y="${-TAG_H / 2}" width="${TAG_W}" height="${TAG_H}" fill="#10101A" stroke="${c.primary}" stroke-width="3"/><text y="9" text-anchor="middle">${escapeHtml(s.nickname.slice(0, 10))}</text></g>`;
         sp.rot = sp.el.querySelector<SVGGElement>(".sc2-rot")!;
+        sp.tag = sp.el.querySelector<SVGGElement>(".sc2-tag");
       }
     }
   }
@@ -335,8 +414,92 @@ export class SpaceChase2View implements GameView {
     this.syncShipSprites();
     for (const s of this.ships()) this.shown.set(s.id, s.position);
     this.placeAtRest();
+    for (const sp of this.sprites.values()) this.easeTag(sp, 1);
+    this.playedSeq = this.lastSeq;
+    this.takeSeen();
     this.banner = "";
     this.bannerLive = false;
+  }
+
+  /** The panels catch up with the real state (only when nothing is waiting to be shown). */
+  private takeSeen(): void {
+    const s = this.state;
+    this.seen = {
+      phase: s.gamePhase,
+      round: s.round,
+      current: s.currentPlayer,
+      deckCount: s.deckCount,
+      topDiscard: s.topDiscard,
+      reshufflesUsed: s.reshufflesUsed,
+      ships: new Map(
+        this.ships().map((p) => [p.id, { shield: p.shield, spaceSuit: p.spaceSuit, lostTurns: p.lostTurns, extraTurns: p.extraTurns, abilityUses: p.abilityUses }]),
+      ),
+    };
+  }
+
+  /** An event has played: the panels may now show what it did. */
+  private see(e: SC2Event): void {
+    this.playedSeq = Math.max(this.playedSeq, e.seq);
+    const seen = this.seen;
+    const p = seen.ships.get(e.player);
+    switch (e.type) {
+      case "TURN_ORDER":
+        seen.phase = "playing";
+        break;
+      case "ROUND_START":
+        seen.round = e.amount;
+        break;
+      case "TURN_START":
+        seen.current = e.player;
+        if (p && e.detail === "extra") p.extraTurns = Math.max(0, p.extraTurns - 1);
+        break;
+      case "TURN_SKIPPED":
+        seen.current = e.player;
+        if (p) p.lostTurns = e.amount;
+        break;
+      case "CARD_DRAWN":
+        seen.deckCount = Math.max(0, seen.deckCount - 1);
+        seen.topDiscard = e.card;
+        break;
+      case "CARD_KEPT":
+        if (p && SC2_CARD_KEY_BY_ID[e.card] === "shield_generator") p.shield = true;
+        else if (p) p.spaceSuit = true;
+        break;
+      case "SUIT_DOUBLED":
+        if (p) p.spaceSuit = false;
+        break;
+      case "BLOCK":
+        if (p) p.shield = false;
+        break;
+      case "LOSE_TURNS":
+        if (p) p.lostTurns += e.amount;
+        break;
+      case "EXTRA_TURNS":
+        if (p) p.extraTurns += e.amount;
+        break;
+      case "ABILITY":
+        if (p) p.abilityUses = e.amount;
+        break;
+      case "DECK_RESHUFFLED":
+        seen.deckCount = e.amount;
+        seen.topDiscard = 0;
+        seen.reshufflesUsed++;
+        break;
+    }
+  }
+
+  /** Slide a ship's name tag to the clear side of its space. */
+  private easeTag(sp: Sprite, k = 0.2): void {
+    const id = [...this.sprites].find(([, v]) => v === sp)?.[0] ?? "";
+    const space = this.shown.get(id) ?? 0;
+    let at = space <= 0 ? tagOffset(0, [], [...this.sprites.keys()].indexOf(id)) : this.tagSpots.get(space);
+    if (!at) this.tagSpots.set(space, (at = tagOffset(space, this.signs)));
+    // Ships sharing a space (after a swap, or at the finish) stack their tags.
+    const same = space > 0 ? [...this.shown].filter(([, n]) => n === space).map(([i]) => i).sort() : [id];
+    const y = at.y + Math.max(0, same.indexOf(id)) * (TAG_H + 4);
+    sp.tagAt.x += (at.x - sp.tagAt.x) * k;
+    sp.tagAt.y += (y - sp.tagAt.y) * k;
+    sp.tag?.setAttribute("transform", `translate(${sp.tagAt.x.toFixed(1)} ${sp.tagAt.y.toFixed(1)})`);
   }
 
   /** Move every idle sprite onto its shown space (spread out when ships share one). */
@@ -368,13 +531,14 @@ export class SpaceChase2View implements GameView {
   private frame = (): void => {
     if (this.destroyed) return;
     for (const sp of this.sprites.values()) {
+      this.easeTag(sp);
       sp.el.setAttribute("transform", `translate(${sp.x.toFixed(1)} ${sp.y.toFixed(1)}) scale(${sp.scale.toFixed(3)})`);
       sp.el.setAttribute("opacity", sp.opacity.toFixed(2));
       sp.rot.setAttribute("transform", `rotate(${((sp.angle * 180) / Math.PI).toFixed(1)})`);
     }
-    const now = performance.now();
-    this.fx.update(now);
-    this.groundFx.update(now);
+    this.fx.update();
+    this.groundFx.update();
+    this.paintCardTimer();
     this.moveCamera();
     this.paintRail();
     this.raf = requestAnimationFrame(this.frame);
@@ -385,14 +549,18 @@ export class SpaceChase2View implements GameView {
     if (rect.width < 10) return;
     const t = getTrack();
     const viewH = (WORLD_W * rect.height) / rect.width;
+    const look = this.look;
     const focus =
+      (look && "ship" in look ? this.sprites.get(look.ship) : undefined) ??
       this.sprites.get(this.focusId) ??
-      this.sprites.get(this.state.currentPlayer) ??
+      this.sprites.get(this.seen.current) ??
       this.sprites.get(this.myShip()?.id ?? "") ??
       [...this.sprites.values()][0];
     const fy = focus ? focus.y : t.height;
-    const target = Math.min(t.height - viewH, Math.max(0, fy - viewH * 0.55));
-    this.camY = this.camY < 0 ? target : this.camY + (target - this.camY) * 0.08;
+    const target = Math.min(t.height - viewH, Math.max(0, look && "y" in look ? look.y : fy - viewH * 0.55));
+    if (look && "y" in look) look.y = target; // stop at the ends of the board
+    this.camY = this.camY < 0 || this.drag ? target : this.camY + (target - this.camY) * (look && "y" in look ? 0.35 : 0.08);
+    this.stageEl.querySelector<HTMLElement>(".sc2-back")!.hidden = !look;
     this.svg.setAttribute("viewBox", `0 ${this.camY.toFixed(1)} ${WORLD_W} ${viewH.toFixed(1)}`);
     // Parallax: the nebula and debris layers drift against the camera for depth.
     this.svg.querySelector(".sc2-bg-mid")?.setAttribute("transform", `translate(0 ${(this.camY * PARALLAX.mid).toFixed(1)})`);
@@ -400,6 +568,39 @@ export class SpaceChase2View implements GameView {
     this.showBands(this.camY, this.camY + viewH);
     this.placeTurnArrow();
   }
+
+  // ---- looking around ------------------------------------------------------
+
+  /** World units per screen pixel. */
+  private zoom(): number {
+    return WORLD_W / Math.max(1, this.svg.getBoundingClientRect().width);
+  }
+  private onDragStart = (ev: PointerEvent): void => {
+    if (ev.button !== 0 || this.drag) return;
+    this.drag = { id: ev.pointerId, y: ev.clientY, cam: this.camY, moved: false };
+  };
+  private onDragMove = (ev: PointerEvent): void => {
+    const d = this.drag;
+    if (!d || ev.pointerId !== d.id) return;
+    const dy = ev.clientY - d.y;
+    if (!d.moved && Math.abs(dy) < 6) return;
+    if (!d.moved) {
+      d.moved = true;
+      this.svg.setPointerCapture(ev.pointerId);
+      this.svg.classList.add("dragging");
+    }
+    this.look = { y: d.cam - dy * this.zoom() };
+  };
+  private onDragEnd = (ev: PointerEvent): void => {
+    if (ev.pointerId !== this.drag?.id) return;
+    this.drag = null;
+    this.svg.classList.remove("dragging");
+  };
+  private onWheel = (ev: WheelEvent): void => {
+    ev.preventDefault();
+    const from = this.look && "y" in this.look ? this.look.y : this.camY;
+    this.look = { y: from + ev.deltaY * (ev.deltaMode === 1 ? 30 : 1) * this.zoom() };
+  };
 
   /** Draw only the parts of the board near the camera (the board is several screens tall). */
   private showBands(top: number, bottom: number): void {
@@ -423,7 +624,7 @@ export class SpaceChase2View implements GameView {
       arrow.innerHTML = `<g class="sc2-turnarrow-bob"><svg x="-22" y="-44" width="44" height="44" viewBox="0 0 64 64" overflow="hidden"><image class="sc2-turnarrow-strip" href="${ART}/ui/ui_turn_arrow_4f.png" width="256" height="64"/></svg></g>`;
       this.fxLayer.appendChild(arrow);
     }
-    const sp = this.sprites.get(this.state.currentPlayer);
+    const sp = this.sprites.get(this.seen.current);
     const show = !!sp && !this.busy() && this.state.gamePhase === "playing" && !this.state.result?.pending;
     arrow.setAttribute("visibility", show ? "visible" : "hidden");
     if (sp) arrow.setAttribute("transform", `translate(${sp.x.toFixed(1)} ${(sp.y - 46).toFixed(1)})`);
@@ -449,7 +650,7 @@ export class SpaceChase2View implements GameView {
       dot.style.borderColor = c.sub;
       // The bar's open channel runs from 5% to 95% of the art (metal caps at both ends).
       dot.style.bottom = `${(5 + (this.shown.get(s.id) ?? s.position) * 0.9).toFixed(1)}%`;
-      dot.classList.toggle("turn", s.id === this.state.currentPlayer);
+      dot.classList.toggle("turn", s.id === this.seen.current);
     }
   }
 
@@ -468,7 +669,10 @@ export class SpaceChase2View implements GameView {
       } catch {
         /* never let one animation stall the queue */
       }
+      if (epoch !== this.epoch || this.destroyed) return;
+      this.see(e);
       this.current = null;
+      this.renderAll();
     }
     if (epoch !== this.epoch || this.destroyed) return;
     this.running = false;
@@ -482,7 +686,15 @@ export class SpaceChase2View implements GameView {
 
   private async playEvent(e: SC2Event, epoch: number): Promise<void> {
     const stale = () => epoch !== this.epoch || this.destroyed;
-    if (!(e.type === "TURN_START" && e.detail === "normal")) this.setBanner(e.text);
+    const dice = e.type === "DICE" || e.type === "ROLLOFF_ROLL";
+    if (e.type === "TURN_START" || e.type === "ROUND_START") {
+      this.see(e); // whose turn it is comes before what they do
+      this.renderAll();
+    }
+    // A roll is only named once the dice have landed.
+    if (dice) this.setBanner(`${this.name(e.player)} rolls…`);
+    else if (!(e.type === "TURN_START" && e.detail === "normal")) this.setBanner(e.text);
+    const sleep = (ms: number) => this.clock.sleep(ms);
     const scene = sc2CutsceneFor(e, this.speed());
     const sceneMs = scene ? SC2_CUTSCENE_MS * (SC2_SPEED_FACTOR[this.speed() as SC2Speed] ?? 1) : 0;
     const budget = sc2EventMs(e, this.speed()) - sceneMs;
@@ -502,10 +714,8 @@ export class SpaceChase2View implements GameView {
       case "ROLLOFF_ROLL":
         if (e.type === "DICE") this.focusId = e.player;
         play("dice");
-        await this.rollDice([...e.dice], budget, stale);
+        await this.rollDice(e, budget, stale);
         this.burning = e.type === "DICE" && e.dice.length === 3 ? e.player : "";
-        // Only now (dice landed) does the side panel name the result.
-        this.lastDice = { who: e.player, dice: [...e.dice], total: e.amount };
         break;
       case "MOVE":
         await this.animateMove(e, budget, stale);
@@ -555,7 +765,6 @@ export class SpaceChase2View implements GameView {
       default:
         await sleep(budget);
     }
-    this.renderAll();
   }
 
   /** One of the artist's big title banners, slammed onto the board for a moment. */
@@ -570,7 +779,7 @@ export class SpaceChase2View implements GameView {
     el.setAttribute("aria-hidden", "true"); // the status line says it in words
     el.innerHTML = bannerImg(name);
     host.appendChild(el);
-    setTimeout(() => el.remove(), Math.max(500, ms));
+    void this.clock.sleep(Math.max(500, ms)).then(() => el.remove());
   }
 
   /** Play an effect strip centered on a ship, following it. */
@@ -588,10 +797,10 @@ export class SpaceChase2View implements GameView {
   /** Run fn(u) for u from 0 to 1 over ms (stops early on a snap). */
   private tween(ms: number, stale: () => boolean, fn: (u: number) => void): Promise<void> {
     return new Promise((resolve) => {
-      const t0 = performance.now();
+      const t0 = this.clock.now();
       const step = () => {
         if (stale()) return resolve();
-        const u = Math.min(1, (performance.now() - t0) / Math.max(1, ms));
+        const u = Math.min(1, (this.clock.now() - t0) / Math.max(1, ms));
         fn(u);
         if (u >= 1) resolve();
         else requestAnimationFrame(step);
@@ -612,6 +821,11 @@ export class SpaceChase2View implements GameView {
       this.shown.set(e.player, to);
       this.placeAtRest();
     };
+    if (calm()) {
+      await this.tween(budget / 2, stale, (u) => (sp.opacity = 1 - u));
+      done();
+      return this.tween(budget / 2, stale, (u) => (sp.opacity = u));
+    }
     if (reason === "tube" || reason === "black_hole" || reason === "black_hole_surfer") {
       const curve = linkCurve(from, to, reason === "tube" ? "tube" : "hole");
       if (reason === "tube") {
@@ -656,7 +870,7 @@ export class SpaceChase2View implements GameView {
     // Hop space by space (dice, cards, tube rider, tractor beam).
     const hops = Math.abs(to - from);
     if (hops === 0) {
-      await sleep(budget);
+      await this.clock.sleep(budget);
       return done();
     }
     if (reason === "tractor_beam") {
@@ -688,7 +902,7 @@ export class SpaceChase2View implements GameView {
     endMarker();
     endFire();
     if (!stale()) this.dust(sp);
-    await sleep(150);
+    await this.clock.sleep(150);
     done();
   }
 
@@ -721,10 +935,16 @@ export class SpaceChase2View implements GameView {
     this.focusId = id;
     // The scene (if there was one) already made the noise.
     if (this.speed() === "turbo") play("crash");
+    if (calm()) {
+      await this.tween(budget / 2, stale, (u) => (sp.opacity = 1 - u));
+      this.shown.set(id, 0);
+      this.placeAtRest();
+      return this.tween(budget / 2, stale, (u) => (sp.opacity = u));
+    }
     this.stageEl.classList.add("shake");
     this.fx.spawn("fx_explosion_8f", { x: sp.x, y: sp.y }, { size: 260, ms: 700 });
     this.groundFx.spawn("fx_smoke_6f", { x: sp.x, y: sp.y - 20 }, { size: 150, ms: 1100 });
-    await sleep(budget * 0.35);
+    await this.clock.sleep(budget * 0.35);
     const start: Pt = { x: sp.x, y: sp.y };
     const dock = this.homePad(id);
     const a0 = sp.angle;
@@ -750,7 +970,7 @@ export class SpaceChase2View implements GameView {
     const fade = (u: number) => {
       for (const s of [sa, sb]) {
         s.opacity = u;
-        s.scale = u;
+        if (!calm()) s.scale = u;
       }
     };
     await this.tween(budget / 2, stale, (u) => fade(1 - u));
@@ -763,16 +983,28 @@ export class SpaceChase2View implements GameView {
 
   // ---- dice tray -----------------------------------------------------------
 
-  private async rollDice(final: number[], budget: number, stale: () => boolean): Promise<void> {
+  /** Big dice in the middle of the board: tumble, land, then hold with the sum. */
+  private async rollDice(e: SC2Event, budget: number, stale: () => boolean): Promise<void> {
     const tray = this.stageEl.querySelector<HTMLElement>(".sc2-dicetray")!;
+    const final = [...e.dice];
+    const who = escapeHtml(this.name(e.player));
     tray.hidden = false;
-    const tumble = budget * 0.6;
+    const tumble = budget * SC2_TUMBLE_SHARE;
     // Each die plays the tumble strip (a little out of step), then lands on its face.
-    tray.innerHTML = final.map((_, i) => `<span class="sc2-dieroll" style="animation-delay:-${i * 110}ms" aria-hidden="true"></span>`).join("");
-    await sleep(tumble);
+    tray.innerHTML = `<div class="sc2-dicerow">${final.map((_, i) => `<span class="sc2-dieroll" style="animation-delay:-${i * 110}ms" aria-hidden="true"></span>`).join("")}</div><div class="sc2-dicewho">${who} rolls…</div>`;
+    await this.clock.sleep(tumble);
     if (stale()) return this.hideDice();
-    tray.innerHTML = final.map((d, i) => dieHtml(d, i)).join("") + `<span class="sc2-dicetotal">${final.reduce((a, b) => a + b, 0)}</span>`;
-    await sleep(budget - tumble);
+    const from = this.shown.get(e.player) ?? 0;
+    const to = from + e.amount;
+    // An ordinary roll says where it leads: "20 + 5 = 25".
+    const sum = e.detail === "move" ? `${who}: ${from <= 0 ? `Start to ${to}` : `${from} + ${e.amount} = ${to >= 100 ? "Finish!" : to}`}` : who;
+    tray.innerHTML = `<div class="sc2-dicerow landed">${final.map((d, i) => dieHtml(d, i)).join("")}<span class="sc2-dicetotal">${e.amount}</span></div><div class="sc2-dicewho">${sum}</div>`;
+    this.setBanner(e.text);
+    // Now (dice landed) the panels may name the result too.
+    this.see(e);
+    this.lastDice = { who: e.player, dice: final, total: e.amount };
+    this.renderAll();
+    await this.clock.sleep(budget - tumble);
     this.hideDice();
   }
 
@@ -785,7 +1017,7 @@ export class SpaceChase2View implements GameView {
 
   private async showCard(e: SC2Event, budget: number): Promise<void> {
     const info = cardInfo(e.card);
-    if (!info) return sleep(budget);
+    if (!info) return this.clock.sleep(budget);
     const mine = e.player === this.myShip()?.id;
     play("card");
     const key = SC2_CARD_KEY_BY_ID[e.card]!;
@@ -802,24 +1034,27 @@ export class SpaceChase2View implements GameView {
           </div>
         </div>
       </div>
-      ${mine ? `<button class="sc2-framebtn" data-act="card-ok">OK</button>` : ""}
+      <div class="sc2-card-foot">${mine ? `<button class="sc2-framebtn" data-act="card-ok">OK</button>` : e.amount > 0 ? `<span>${escapeHtml(this.name(e.player))} is reading…</span>` : ""}
+        ${e.amount > 0 ? `<span class="sc2-card-left" aria-hidden="true"></span>` : ""}</div>
     </div>`;
     this.fitCard();
     void document.fonts?.ready.then(() => this.fitCard());
-    if (mine) {
-      // The drawer studies it as long as they like (up to a safety limit).
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, CARD_SAFETY_MS);
-        this.cardOk = () => {
-          clearTimeout(timer);
-          resolve();
-        };
-      });
-      this.cardOk = null;
-    } else {
-      await sleep(budget);
-    }
+    // A person reads it at their own pace, for a short while; everyone else waits with them.
+    const wait = this.clock.wait(budget);
+    const now = this.clock.now();
+    const read = !mine && this.state.cardOkSeq >= e.seq;
+    this.card = { seq: e.seq, mine, due: now + budget, earliest: now + sc2CardMinMs(this.speed()), end: wait.end };
+    if (read) void this.clock.sleep(sc2CardMinMs(this.speed())).then(wait.end);
+    await wait.over;
     this.closeCard();
+  }
+
+  /** The seconds left on a card someone is reading. */
+  private paintCardTimer(): void {
+    const el = this.card && this.cardHost.querySelector<HTMLElement>(".sc2-card-left");
+    if (!el) return;
+    const text = String(Math.max(0, Math.ceil((this.card!.due - this.clock.now()) / 1000)));
+    if (el.textContent !== text) el.textContent = text;
   }
 
   /** Size the title, the big result and the rule to the frame's windows. */
@@ -832,9 +1067,9 @@ export class SpaceChase2View implements GameView {
 
   private closeCard(): void {
     if (this.cardHost) this.cardHost.innerHTML = "";
-    const ok = this.cardOk;
-    this.cardOk = null;
-    ok?.();
+    const card = this.card;
+    this.card = null;
+    card?.end();
   }
 
   // ---- input ---------------------------------------------------------------
@@ -842,8 +1077,9 @@ export class SpaceChase2View implements GameView {
   private onClick = (ev: Event): void => {
     const btn = (ev.target as HTMLElement).closest<HTMLElement>("[data-act]");
     if (!btn || (btn as HTMLButtonElement).disabled) return;
+    if ((ev.target as HTMLElement).closest(".fw-info")) return;
     const act = btn.dataset.act!;
-    const send = (payload: object) => this.room.send(SC2Msg.ACTION, payload);
+    const send = (payload: object) => this.send(payload);
     switch (act) {
       case "rolloff":
         return send({ type: "ROLLOFF" });
@@ -864,9 +1100,7 @@ export class SpaceChase2View implements GameView {
         return this.renderSide();
       }
       case "confirm-picks":
-        send({ type: "CHOOSE_PLAYERS", targetIds: [...this.picked] });
-        this.picked.clear();
-        return;
+        return send({ type: "CHOOSE_PLAYERS", targetIds: [...this.picked] });
       case "option":
         return send({ type: "CHOOSE_OPTION", option: btn.dataset.option });
       case "peek-up":
@@ -878,14 +1112,16 @@ export class SpaceChase2View implements GameView {
         return this.renderSide();
       }
       case "peek-done":
-        this.peek = null;
         return send({ type: "REORDER", order: this.peekOrder.slice() });
       case "shield":
         return send({ type: "SHIELD", answer: btn.dataset.answer });
       case "card-ok":
+        this.room.send(SC2Msg.CARD_OK, {});
         return this.closeCard();
       case "continue":
-        return this.room.send(SC2Msg.CONTINUE, {});
+        this.continued = true;
+        this.room.send(SC2Msg.CONTINUE, {});
+        return this.updateCountdown();
       case "howto":
         return openHowToPlay(btn);
       case "save":
@@ -905,14 +1141,56 @@ export class SpaceChase2View implements GameView {
       case "leave-yes":
         return this.leaveRoom();
       case "crew":
-        this.crewOpen = !this.crewOpen;
+      case "history":
+      case "close-panel":
+        this.panel = act === "close-panel" || this.panel === act ? "" : act;
+        play("tick");
+        this.renderSide();
+        if (this.panel) this.sideEl.querySelector(".sc2-details")!.scrollTop = 0;
+        return;
+      case "look":
+        this.look = { ship: btn.dataset.target! };
+        this.panel = "";
         play("tick");
         return this.renderSide();
+      case "follow":
+        this.look = null;
+        return play("tick");
     }
+  };
+
+  /** One choice at a time: a quick second tap must not spend the next roll. */
+  private send(payload: object): void {
+    if (this.locked()) return;
+    this.lock = { seq: this.maxSeq(), until: performance.now() + LOCK_MS };
+    this.room.send(SC2Msg.ACTION, payload);
+    this.renderSide();
+    setTimeout(() => !this.destroyed && this.renderSide(), LOCK_MS + 20);
+  }
+  private locked(): boolean {
+    if (this.lock && (performance.now() > this.lock.until || this.maxSeq() > this.lock.seq)) this.lock = null;
+    return !!this.lock;
+  }
+
+  /** Don't rebuild a button while a finger is on it, or the tap is lost. */
+  private onPress = (): void => {
+    this.pressed = true;
+  };
+  private onRelease = (): void => {
+    if (!this.pressed) return;
+    // After the click that follows this release.
+    setTimeout(() => {
+      this.pressed = false;
+      if (!this.destroyed) this.renderSide();
+    }, 0);
   };
 
   private onKey = (ev: KeyboardEvent): void => {
     if (isSettingsOpen() || document.querySelector(".sc2-howto-host")) return;
+    if (ev.key === "Escape" && this.panel) {
+      this.panel = "";
+      return this.renderSide();
+    }
     if (ev.key === "Escape" || ev.key === "p" || ev.key === "P") this.setPause(!this.isPaused());
   };
 
@@ -955,6 +1233,10 @@ export class SpaceChase2View implements GameView {
 
   private renderAll(): void {
     if (this.destroyed || !this.sideEl) return;
+    if (!this.busy()) {
+      this.playedSeq = this.lastSeq;
+      this.takeSeen();
+    }
     this.paintBanner();
     this.renderRolloff();
     this.renderSide();
@@ -965,17 +1247,21 @@ export class SpaceChase2View implements GameView {
   /** It's my decision AND everything before it has finished playing. */
   private isMyMove(): boolean {
     const mine = this.myShip();
-    if (!mine || this.busy() || this.state.result?.pending) return false;
-    if (this.state.gamePhase === "rolloff") return [...this.state.rolloffPending].includes(mine.id);
-    return this.state.prompt.kind !== "" && this.state.prompt.playerId === mine.id;
+    if (!mine || this.state.result?.pending) return false;
+    if (this.state.gamePhase === "rolloff") {
+      // Everyone rolls at once, so other people's dice don't hold mine up (a tie or my own roll does).
+      const mineToo = (e: SC2Event | null) => !!e && (e.type === "ROLLOFF_TIE" || (e.type === "ROLLOFF_ROLL" && e.player === mine.id));
+      return [...this.state.rolloffPending].includes(mine.id) && !mineToo(this.current) && !this.queue.some(mineToo);
+    }
+    return !this.busy() && this.state.prompt.kind !== "" && this.state.prompt.playerId === mine.id;
   }
 
   private statusLine(): string {
-    const s = this.state;
-    if (s.gamePhase === "rolloff") return "Who goes first? Highest roll starts.";
-    if (s.gamePhase === "over") return "Race over!";
-    const cur = this.ship(s.currentPlayer);
-    return cur ? `Round ${s.round} of ${s.config.turnLimit} · ${cur.nickname}'s turn` : "";
+    const s = this.seen;
+    if (s.phase === "rolloff") return "Who goes first? Highest roll starts.";
+    if (s.phase === "over") return "Race over!";
+    const cur = this.ship(s.current);
+    return cur ? `Round ${s.round} of ${this.state.config.turnLimit} · ${cur.nickname}'s turn` : "";
   }
 
   private paintBanner(): void {
@@ -988,7 +1274,7 @@ export class SpaceChase2View implements GameView {
   private renderRolloff(): void {
     const el = this.stageEl?.querySelector<HTMLElement>(".sc2-rolloff");
     if (!el) return;
-    const show = this.state.gamePhase === "rolloff" || this.showOrder;
+    const show = this.seen.phase === "rolloff" || this.showOrder;
     el.hidden = !show;
     if (!show) return;
     const order = [...this.state.turnOrder];
@@ -1007,7 +1293,7 @@ export class SpaceChase2View implements GameView {
         const status =
           place >= 0
             ? `<b class="sc2-place">${ordinal(place + 1)}</b>`
-            : pending.has(s.id) || unplayed > 0 || rolls.length === 0
+            : (!this.busy() && pending.has(s.id)) || unplayed > 0 || rolls.length === 0
               ? `<span class="muted">rolling…</span>`
               : `<b>${rolls[rolls.length - 1]}</b>`;
         return `<div class="sc2-baycell ${place === 0 ? "first" : ""}">
@@ -1018,56 +1304,92 @@ export class SpaceChase2View implements GameView {
         </div>`;
       })
       .join("");
-    el.innerHTML = `${this.showOrder ? `<div class="sc2-rolloff-title sc2-chrome">Turn order</div>` : bannerImg("who_goes_first")}<div class="sc2-bays">${bays}</div>`;
+    this.paint(el, `${this.showOrder ? `<div class="sc2-rolloff-title sc2-chrome">Turn order</div>` : bannerImg("who_goes_first")}<div class="sc2-bays">${bays}</div>`);
+  }
+
+  /** Change part of the page only if it differs, keeping the keyboard's place. */
+  private paint(el: HTMLElement, html: string): void {
+    if (this.painted.get(el) === html) return;
+    if (this.pressed && this.sideEl.contains(el)) return; // onRelease repaints
+    const focus = el.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset : null;
+    this.painted.set(el, html);
+    el.innerHTML = html;
+    wireInfoButtons(el);
+    if (focus?.act) {
+      const same = [...el.querySelectorAll<HTMLElement>("[data-act]")].find((b) => {
+        const d = b.dataset;
+        return d.act === focus.act && d.target === focus.target && d.index === focus.index && d.option === focus.option && d.answer === focus.answer;
+      });
+      same?.focus({ preventScroll: true });
+    }
+  }
+
+  /** The newest turn start: one YOUR TURN banner each, however many questions the turn asks. */
+  private turnSeq(): number {
+    let m = 0;
+    for (const e of this.state.events ?? []) if (e.type === "TURN_START") m = Math.max(m, e.seq);
+    return m;
+  }
+
+  private announce(): void {
+    turnChime();
+    // On a phone the panel may be covering the board: my move closes it.
+    this.look = null;
+    const s = this.state;
+    if (s.gamePhase !== "playing" || s.prompt.kind !== "action") return;
+    const turn = this.turnSeq();
+    if (turn === this.announced && turn) return;
+    this.announced = turn;
+    this.bigBanner(s.doublesStreak > 0 ? "roll_again" : "your_turn", 1500, true);
   }
 
   private renderSide(): void {
     if (!this.sideEl) return;
     const myMove = this.isMyMove();
-    if (myMove && !this.wasMyMove) {
-      turnChime();
-      // On the page, not the board: on a phone the board may be scrolled away.
-      const again = this.state.gamePhase === "playing" && this.state.doublesStreak > 0;
-      this.bigBanner(again ? "roll_again" : "your_turn", 1500, true);
-    }
+    if (myMove && !this.wasMyMove) this.announce();
     this.wasMyMove = myMove;
     if (this.state.prompt.kind !== "choose_players") this.picked.clear();
-    const scroll = this.sideEl.querySelector(".sc2-details")?.scrollTop ?? 0;
+    if (this.state.prompt.kind !== "reorder") this.peek = null;
     this.stageEl.querySelector<HTMLElement>(".sc2-topbtns")!.hidden = !!this.state.result?.pending;
-    this.sideEl.innerHTML = `
-      <div class="sc2-prompt ${myMove ? "mine" : ""}">${this.renderPrompt(myMove)}<div class="sc2-countdown"></div></div>
-      ${this.renderStrip()}
-      <div class="sc2-details ${this.crewOpen ? "open" : ""}">
-        ${this.renderShips()}
-        ${this.renderLastRoll()}
-        ${this.renderDeck()}
-        ${this.renderLog()}
-        <button class="sc2-framebtn" data-act="crew">Back to the race</button>
-      </div>`;
-    this.sideEl.querySelector(".sc2-details")!.scrollTop = scroll;
-    wireInfoButtons(this.sideEl);
+    const part = (sel: string) => this.sideEl.querySelector<HTMLElement>(sel)!;
+    const prompt = part(".sc2-prompt");
+    prompt.classList.toggle("mine", myMove);
+    prompt.classList.toggle("sent", myMove && this.locked());
+    this.paint(part(".sc2-prompt-body"), this.renderPrompt(myMove));
+    const roll = this.renderLastRoll();
+    for (const el of this.sideEl.querySelectorAll<HTMLElement>(".sc2-lastroll")) this.paint(el, roll);
+    this.paint(part(".sc2-strip"), this.renderStrip());
+    this.paint(part(".sc2-crew"), this.renderShips());
+    this.paint(part(".sc2-deck"), this.renderDeck());
+    this.paint(part(".sc2-history"), this.renderHistory());
+    const details = part(".sc2-details");
+    details.classList.toggle("open", this.panel !== "");
+    details.dataset.panel = this.panel;
+    part(".sc2-panelback").textContent = myMove ? "Your move! Back to the race" : "Back to the race";
     this.updateCountdown();
   }
 
   private renderLastRoll(): string {
     const d = this.lastDice;
-    if (!d) return "";
-    return `<div class="sc2-lastroll">${d.dice.map((x, i) => dieHtml(x, i, true)).join("")} <span>${escapeHtml(this.name(d.who))} rolled <b>${d.total}</b></span></div>`;
+    if (!d) return `<span class="muted">No rolls yet</span>`;
+    return `${this.thumb(d.who)}${d.dice.map((x, i) => dieHtml(x, i, true)).join("")}<b>${d.total}</b><span class="sc2-sr">${escapeHtml(this.name(d.who))} rolled ${d.total}</span>`;
   }
 
   private crewOrder(): string[] {
     return this.state.turnOrder.length ? [...this.state.turnOrder] : this.ships().map((s) => s.id);
   }
 
-  /** Everyone's ship and space on one line (phones). Tapping it opens the full list. */
+  /** Everyone's ship and space on one line (phones). Tapping one finds that ship on the board. */
   private renderStrip(): string {
     const cells = this.crewOrder().map((id) => {
       const s = this.ship(id);
       if (!s) return "";
-      const flag = s.lostTurns ? "status_lost_turn" : s.shield ? "status_shield" : s.spaceSuit ? "status_space_suit" : "";
-      return `<span class="sc2-mini ${id === this.state.currentPlayer ? "turn" : ""} ${s.sessionId === this.me ? "me" : ""}"><svg viewBox="-34 -34 68 68" aria-hidden="true">${shipSvg(s.shipDesign, s.colorScheme)}</svg>${this.shown.get(id) ?? s.position}${flag ? icon(flag, 16) : ""}</span>`;
+      const has = this.seen.ships.get(id) ?? s;
+      const flag = has.lostTurns ? "status_lost_turn" : has.shield ? "status_shield" : has.spaceSuit ? "status_space_suit" : "";
+      const at = this.shown.get(id) ?? s.position;
+      return `<button data-act="look" data-target="${escapeAttr(id)}" aria-label="${escapeAttr(`Find ${s.nickname}, ${spaceLabel(at)}`)}" class="sc2-mini ${id === this.seen.current ? "turn" : ""} ${s.sessionId === this.me ? "me" : ""}"><svg viewBox="-34 -34 68 68" aria-hidden="true">${shipSvg(s.shipDesign, s.colorScheme)}</svg><span>${at}</span>${flag ? icon(flag, 16) : ""}</button>`;
     });
-    return `<button class="sc2-strip" data-act="crew" aria-label="Show the crew, deck and log">${cells.join("")}</button>`;
+    return cells.join("");
   }
 
   private renderShips(): string {
@@ -1076,47 +1398,53 @@ export class SpaceChase2View implements GameView {
       const s = this.ship(id);
       if (!s) return "";
       const ab = s.ability ? SC2_ABILITY_INFO[s.ability as SC2AbilityId] : undefined;
+      const has = this.seen.ships.get(id) ?? s;
       const badges = [
-        s.shield ? `<span class="badge ok">${icon("status_shield")} Shield</span>` : "",
-        s.spaceSuit ? `<span class="badge ok">${icon("status_space_suit")} Suit</span>` : "",
-        s.lostTurns ? `<span class="badge warn">${icon("status_lost_turn")} ${s.lostTurns} lost</span>` : "",
-        s.extraTurns ? `<span class="badge">${icon("status_extra_turn")} ${s.extraTurns} extra</span>` : "",
-        s.isBot ? `<span class="badge">${icon("icon_cpu")} ${s.botLevel === "sneaky" ? "Sneaky" : "Easy"}</span>` : "",
-        s.autopilot ? `<span class="badge warn">${icon("icon_cpu")} Autopilot</span>` : "",
+        has.shield ? `<span class="badge ok">${icon("status_shield")} <i>Shield</i></span>` : "",
+        has.spaceSuit ? `<span class="badge ok">${icon("status_space_suit")} <i>Suit</i></span>` : "",
+        has.lostTurns ? `<span class="badge warn">${icon("status_lost_turn")} ${has.lostTurns} <i>lost</i></span>` : "",
+        has.extraTurns ? `<span class="badge">${icon("status_extra_turn")} ${has.extraTurns} <i>extra</i></span>` : "",
+        s.isBot ? `<span class="badge">${icon("icon_cpu")} <i>${s.botLevel === "sneaky" ? "Sneaky" : "Easy"}</i></span>` : "",
+        s.autopilot ? `<span class="badge warn">${icon("icon_cpu")} <i>Autopilot</i></span>` : "",
       ].join("");
       const pips =
         ab && ab.uses !== null
-          ? `<span class="sc2-pips" aria-label="${s.abilityUses} of ${ab.uses} uses left">${Array.from({ length: ab.uses }, (_, k) => `<img src="${ART}/ui/ui_charge_pip_${k < s.abilityUses ? "on" : "off"}.png" alt="" width="16" height="16">`).join("")}</span>`
+          ? `<span class="sc2-pips" aria-label="${has.abilityUses} of ${ab.uses} uses left">${Array.from({ length: ab.uses }, (_, k) => `<img src="${ART}/ui/ui_charge_pip_${k < has.abilityUses ? "on" : "off"}.png" alt="" width="16" height="16">`).join("")}</span>`
           : "";
       const pos = this.shown.get(s.id) ?? s.position;
-      return `<li class="sc2-shiprow ${s.id === this.state.currentPlayer ? "turn" : ""} ${s.sessionId === this.me ? "me" : ""}">
-        <div class="sc2-tagbar">
+      return `<li class="sc2-shiprow ${s.id === this.seen.current ? "turn" : ""} ${s.sessionId === this.me ? "me" : ""}">
+        <button class="sc2-tagbar" data-act="look" data-target="${escapeAttr(s.id)}" aria-label="${escapeAttr(`Find ${s.nickname}, ${spaceLabel(pos)}`)}">
           <svg viewBox="-34 -34 68 68" class="sc2-rowship" aria-hidden="true">${shipSvg(s.shipDesign, s.colorScheme)}</svg>
           <b class="sc2-shipname">${escapeHtml(s.nickname)}</b>
           <span class="sc2-pos">${posHtml(pos)}</span>
-        </div>
+        </button>
         <div class="sc2-tagsub">
-          ${ab ? `<span class="sc2-ability">${abilityIcon(s.ability, 28)}${escapeHtml(ab.label)}${pips}${infoButton(ab.desc, ab.label)}</span>` : ""}
+          ${ab ? `<span class="sc2-ability">${abilityIcon(s.ability, 28)}<i>${escapeHtml(ab.label)}</i>${pips}${infoButton(ab.desc, ab.label)}</span>` : ""}
           <span class="sc2-badges">${badges}</span>
         </div>
       </li>`;
     });
-    return `<ul class="sc2-ships">${rows.join("")}</ul>`;
+    // A full crew gets one line each, so the history always has room.
+    return `<ul class="sc2-ships ${order.length > 3 ? "compact" : ""}">${rows.join("")}</ul>`;
   }
 
   private renderDeck(): string {
-    const s = this.state;
+    const s = this.seen;
+    const reshuffles = this.state.config.deckReshuffles;
     const top = cardInfo(s.topDiscard);
-    const left = s.config.deckReshuffles < 0 ? "unlimited" : String(Math.max(0, s.config.deckReshuffles - s.reshufflesUsed));
-    return `<div class="sc2-deck">
-      <span class="sc2-deckpile"><img src="${ART}/cards/card_back.webp" alt="" width="40" height="60"><span><b>${s.deckCount}</b> card${s.deckCount === 1 ? "" : "s"} left${s.deckEmpty ? "<br>Dice only!" : `<br><span class="muted">Reshuffles: ${left}</span>`}</span></span>
-      ${top ? `<span class="sc2-deckpile"><img src="${cardArt(s.topDiscard)}" alt="" width="66" height="56"><span><span class="muted">Last card</span><br>${escapeHtml(top.name)}${infoButton(top.text, top.name)}</span></span>` : ""}
-    </div>`;
+    const left = reshuffles < 0 ? "unlimited" : String(Math.max(0, reshuffles - s.reshufflesUsed));
+    return `<span class="sc2-deckpile"><img src="${ART}/cards/card_back.webp" alt="" width="28" height="42"><span><b>${s.deckCount}</b> card${s.deckCount === 1 ? "" : "s"} left${s.deckCount === 0 ? "<br>Dice only!" : `<br><span class="muted">Reshuffles: ${left}</span>`}</span></span>
+      ${top ? `<span class="sc2-deckpile"><img src="${cardArt(s.topDiscard)}" alt="" width="50" height="42"><span><span class="muted">Last card</span><br>${escapeHtml(top.name)}${infoButton(top.text, top.name)}</span></span>` : ""}`;
   }
 
-  private renderLog(): string {
-    const lines = [...(this.state.log ?? [])].slice(-12).reverse();
-    return `<div class="sc2-log"><ol>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ol></div>`;
+  /** Everything that has happened so far, and nothing the board hasn't shown yet. */
+  private renderHistory(): string {
+    const lines = [...(this.state.history ?? [])].filter((h) => h.seq <= this.playedSeq);
+    return historyHtml(lines, this.myShip()?.id ?? "", this.seen.phase === "over" ? "" : this.seen.current, {
+      name: (id) => this.name(id),
+      ship: (id) => this.thumb(id),
+      die: (f, i) => dieHtml(f, i, true),
+    });
   }
 
   private renderPrompt(myMove: boolean): string {
@@ -1250,6 +1578,12 @@ export class SpaceChase2View implements GameView {
   private updateCountdown(): void {
     const el = this.sideEl?.querySelector<HTMLElement>(".sc2-countdown");
     if (!el) return;
+    const go = this.resultHost.querySelector<HTMLButtonElement>('[data-act="continue"]');
+    if (go && this.continued) {
+      const wait = Math.max(0, Math.ceil((this.state.result.deadline - Date.now()) / 1000));
+      go.disabled = true;
+      go.textContent = `Waiting for the others… ${wait}`;
+    }
     const d = this.state.actionDeadline;
     const left = d > 0 && !this.busy() ? Math.ceil((d - Date.now()) / 1000) : 0;
     el.innerHTML = left > 0 ? `${icon("icon_timer", 26)} ${left}s` : "";
@@ -1265,6 +1599,7 @@ export class SpaceChase2View implements GameView {
       if (!r?.pending && this.resultHost.dataset.key) {
         this.resultHost.innerHTML = "";
         delete this.resultHost.dataset.key;
+        this.continued = false;
       }
       return;
     }

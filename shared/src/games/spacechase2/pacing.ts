@@ -8,6 +8,15 @@ export type SC2Speed = "normal" | "fast" | "turbo";
 
 export const SC2_SPEED_FACTOR: Record<SC2Speed, number> = { normal: 1, fast: 0.6, turbo: 0.3 };
 
+/** How long the dice tumble before they land; the rest of the roll's time shows the result. */
+export const SC2_TUMBLE_SHARE = 0.4;
+
+/**
+ * The longest a card stays up for a person to read before the race moves on
+ * without their OK. Everyone waits together, so it is kept short.
+ */
+export const SC2_CARD_WAIT_MS: Record<SC2Speed, number> = { normal: 8000, fast: 6000, turbo: 4000 };
+
 /** Per-space hop time when a ship moves along the track (normal speed). */
 export const SC2_HOP_MS = 170;
 /** Longest a single hop-by-hop move may take (normal speed). */
@@ -20,19 +29,19 @@ export interface SC2PacedEvent {
   to: number;
   /** MOVE: the move reason ("dice", "card", "tube", "black_hole", ...). */
   detail: string;
-  /** LOSE_TURNS: how many. */
+  /** LOSE_TURNS: how many. CARD_DRAWN: the longest it may stay up (already at game speed). */
   amount?: number;
 }
 
 const FIXED_MS: Record<string, number> = {
-  ROLLOFF_ROLL: 1400,
+  ROLLOFF_ROLL: 1800,
   ROLLOFF_TIE: 1500,
   TURN_ORDER: 2000,
   ROUND_START: 900,
   FINAL_ROUND: 1600,
   TURN_START: 250,
   TURN_SKIPPED: 1300,
-  DICE: 1400,
+  DICE: 2100,
   DOUBLES: 1100,
   BUMP: 1600,
   SWAP: 1200,
@@ -105,6 +114,12 @@ export function sc2CutsceneFor(e: SC2PacedEvent, speed: string): SC2Cutscene | n
 /** On-screen time for one event at the given game speed (ms). */
 export function sc2EventMs(e: SC2PacedEvent, speed: string): number {
   const board = e.type === "MOVE" ? sc2MoveMs(e.from, e.to, e.detail) : (FIXED_MS[e.type] ?? 900);
+  if (e.type === "CARD_DRAWN" && (e.amount ?? 0) > 0) return Math.max(e.amount!, sc2CardMinMs(speed));
   const base = board + (sc2CutsceneFor(e, speed) ? SC2_CUTSCENE_MS : 0);
   return Math.round(base * (SC2_SPEED_FACTOR[speed as SC2Speed] ?? 1));
+}
+
+/** Every card stays up at least this long, however fast its drawer says OK. */
+export function sc2CardMinMs(speed: string): number {
+  return Math.round(FIXED_MS.CARD_DRAWN! * (SC2_SPEED_FACTOR[speed as SC2Speed] ?? 1));
 }

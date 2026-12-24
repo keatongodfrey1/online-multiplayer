@@ -21,6 +21,8 @@ import { ACTION_TYPES, parseAction, parsePick } from "../src/games/spacechase2/s
 import { parseSave, serializeSave } from "../src/games/spacechase2/save.js";
 import { sleep, until } from "./StubRoom.js";
 
+SpaceChase2Room.allowSeed = true; // scripted dice: tests only
+
 const { assertInvariants, chooseBotAction, createGame, mulberry32, playersToAct } = SpaceChase2Engine;
 type GameState = SpaceChase2Engine.GameState;
 
@@ -262,7 +264,7 @@ describe("space chase 2 room", () => {
     assert.strictEqual(room.engine.players[0]!.position, 3);
     assert.strictEqual(room.state.ships[0]!.position, 3);
     assert.strictEqual(room.state.currentPlayer, "p1", "no doubles: turn passes");
-    assert.ok(room.state.log.some((l) => l.includes("Player0 rolled 1 + 2 = 3")), "the log names the player");
+    assert.ok(room.state.events.some((e) => e.text.includes("Player0 rolled 1 + 2 = 3")), "the event names the player");
   });
 
   it("ROLL with Afterburner adds a third die", async () => {
@@ -299,7 +301,7 @@ describe("space chase 2 room", () => {
     await act(room, clients[1]!, { type: "SHIELD", answer: "block" });
     assert.strictEqual(room.engine.players[1]!.position, 30, "blocked");
     assert.strictEqual(room.engine.players[1]!.shield, false, "shield used up");
-    assert.ok(room.state.log.some((l) => l.includes("blocks it with the Shield Generator")));
+    assert.ok(room.state.events.some(({ text: l }) => l.includes("blocks it with the Shield Generator")));
   });
 
   it("CHOOSE_OPTION + CHOOSE_PLAYERS: Space Kraken spread", async () => {
@@ -372,7 +374,7 @@ describe("space chase 2 room", () => {
     assert.deepEqual(peeks.a[0].peek, next5);
     assert.strictEqual(peeks.b.length, 0, "the other player never sees the peek");
     const names = next5.map((id: number) => Object.values(SC2_CARD_INFO).find((c) => c.id === id)!.name);
-    for (const n of names) assert.ok(!room.state.log.some((l) => l.includes(n)), `peeked card ${n} stays out of the log`);
+    for (const n of names) assert.ok(!room.state.events.some(({ text: l }) => l.includes(n)), `peeked card ${n} stays out of the log`);
 
     // Refresh: the peek is re-sent privately.
     const token = a!.reconnectionToken;
@@ -452,7 +454,7 @@ describe("space chase 2 room", () => {
     await clients[2]!.leave(); // consented: gone for good
     await until(() => room.state.ships[2]!.sessionId === "");
     assert.strictEqual(room.state.ships[2]!.autopilot, true);
-    assert.ok(room.state.log.some((l) => l.includes("A computer flies their ship")));
+    assert.ok(room.state.events.some(({ text: l }) => l.includes("A computer flies their ship")));
     room.engine.forcedDice.push(1, 2);
     await act(room, clients[0]!, { type: "ROLL" });
     room.engine.forcedDice.push(1, 3);
@@ -570,6 +572,9 @@ describe("space chase 2 room", () => {
     assert.strictEqual(room.state.result.reason, "finish");
     assert.deepEqual([...room.state.result.standings], ["p0", "p1"]);
     clients[1]!.send(SC2Msg.CONTINUE, {});
+    await sleep(120);
+    assert.strictEqual(room.state.phase, Phase.PLAYING, "one player moving on doesn't end it for the winner");
+    clients[0]!.send(SC2Msg.CONTINUE, {});
     await until(() => room.state.phase === Phase.ENDED);
     assert.strictEqual(room.state.endReason, `${EndReason.WIN_PREFIX}0`);
 

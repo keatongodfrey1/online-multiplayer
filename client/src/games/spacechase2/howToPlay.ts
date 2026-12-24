@@ -91,5 +91,6 @@ function paint(): void {
         ${last ? `<button class="sc2-framebtn" data-howto="close">Got it!</button>` : `<button class="sc2-arrow" data-howto="next" aria-label="Next"></button>`}
       </div>
     </div></div>`;
-  host.querySelector<HTMLElement>(last ? ".sc2-framebtn" : '[data-howto="next"]')?.focus();
+  host.querySelector<HTMLElement>(last ? ".sc2-framebtn" : '[data-howto="next"]')?.focus({ preventScroll: true });
+  host.querySelector(".sc2-modal-backdrop")!.scrollTop = 0;
 }

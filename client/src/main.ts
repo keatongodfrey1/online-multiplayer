@@ -9,7 +9,7 @@ import type { BaseState } from "@backbone/shared";
 import { NameProblem, openArcade } from "./arcade/arcadeScreen.js";
 import { GameClient, friendlyJoinError, isNameProblem } from "./framework/GameClient.js";
 import type { GameDefinition } from "./framework/GameView.js";
-import { clearSession, loadNickname, saveNickname } from "./framework/session.js";
+import { clearSession, loadNickname, loadSession, saveNickname } from "./framework/session.js";
 import { installWakeUpHandler } from "./framework/wakeUp.js";
 import { getGame } from "./games/registry.js";
 import { RoomScreen } from "./lobby/RoomScreen.js";
@@ -119,8 +119,22 @@ function enterRoom(room: Room<any, BaseState>, gameType: string): void {
       if (game.openTitleScreen) showTitle(game, "menu", notice);
       else showHome({ notice, from: gameType });
     },
+    async rejoin() {
+      try {
+        const back = await client.rejoin();
+        return () => enterRoom(back.room, back.gameType);
+      } catch (error) {
+        throw new Error(friendlyJoinError(error));
+      }
+    },
   });
   screen.mount(app);
+}
+
+/** The page was refreshed (or reloaded itself after a sleep), rather than opened fresh. */
+function isReload(): boolean {
+  const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  return nav?.type === "reload";
 }
 
 async function boot(): Promise<void> {
@@ -128,9 +142,13 @@ async function boot(): Promise<void> {
   // Consume + strip any invite ?code= up front: a refresh resumes the live session,
   // so the param must never re-trigger a join. Resume wins over the invite code.
   const inviteCode = takeInviteCode();
+  const before = loadSession();
   const resumed = await client.tryResume();
   if (resumed) {
     enterRoom(resumed.room, resumed.gameType);
+  } else if (before && !inviteCode && isReload()) {
+    // They were in a game a moment ago: say what happened, with the code ready.
+    showHome({ code: before.code, notice: `You lost the connection to game ${before.code}. Join again to get back in, if it's still going.` });
   } else {
     showHome({ code: inviteCode || undefined });
   }

@@ -145,6 +145,19 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     return this.state.players.size - humans.length === requiredBots;
   }
 
+  /** Fewest players a start needs. A game may let a loaded save start with fewer. */
+  protected playersToStart(): number {
+    return this.minPlayers;
+  }
+  /**
+   * Someone left for good mid-game: is that the end of it? By default a game
+   * below minPlayers is over. A game that flies on without them (a computer
+   * takes the seat) can override this.
+   */
+  protected endsWhenPlayerLeaves(): boolean {
+    return this.state.players.size < this.minPlayers;
+  }
+
   // ---- save/resume hooks (reached only when supportsSaves) ---------------
   /** Build the save blob for the host to store (null = not saveable now). */
   protected serializeSave(): object | null {
@@ -373,7 +386,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   private handleStart(client: Client): void {
     if (this.state.phase !== Phase.LOBBY) return;
     if (client.sessionId !== this.state.hostSessionId) return;
-    if (this.state.players.size < this.minPlayers) return;
+    if (this.state.players.size < this.playersToStart()) return;
     if (!this.canStartGame()) return;
     this.startGame();
   }
@@ -517,10 +530,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
     this.onPlayerLeftForGood(player);
 
-    if (
-      this.state.phase === Phase.PLAYING &&
-      this.state.players.size < this.minPlayers
-    ) {
+    if (this.state.phase === Phase.PLAYING && this.endsWhenPlayerLeaves()) {
       this.endGame(EndReason.ABANDONED);
     }
     // A pending rematch may now be unanimous among the remaining players.

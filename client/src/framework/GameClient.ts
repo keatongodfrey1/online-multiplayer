@@ -31,6 +31,13 @@ export function defaultServerUrl(): string {
   return location.origin;
 }
 
+/**
+ * How hard the page tries to get back after a drop. The server holds a seat for
+ * 180 seconds (reconnectionGraceSeconds), so keep trying for a little longer
+ * than that: tries come 0.2 s, 0.4 s, 0.8 s... then 5 s apart.
+ */
+export const RECONNECT = { maxRetries: 42, delay: 100, minDelay: 100, maxDelay: 5000 };
+
 export class GameClient {
   readonly sdk: ColyseusSDK;
 
@@ -73,7 +80,26 @@ export class GameClient {
     }
   }
 
+  /**
+   * Back into the game after the page gave up reconnecting: the held seat if it
+   * is still there, else by code and name (games that let you reclaim a seat).
+   */
+  async rejoin(): Promise<{ room: Room<any, BaseState>; gameType: string }> {
+    const session = loadSession();
+    if (!session) throw new Error("That game is over.");
+    let room: Room<any, BaseState>;
+    try {
+      room = await this.sdk.reconnect<BaseState>(session.reconnectionToken);
+    } catch {
+      room = await this.sdk.joinById<BaseState>(session.code, { nickname: session.nickname });
+    }
+    this.persist(room, session.gameType, session.nickname);
+    return { room, gameType: session.gameType };
+  }
+
   private persist(room: Room<any, BaseState>, gameType: string, nickname: string): void {
+    // minUptime 0: a drop in the first seconds is a drop like any other.
+    Object.assign(room.reconnection, RECONNECT, { minUptime: 0 });
     saveNickname(nickname);
     saveSession({
       reconnectionToken: room.reconnectionToken,

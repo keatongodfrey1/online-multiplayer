@@ -19,14 +19,18 @@ import {
   Phase,
   SC2_ABILITIES,
   SC2_COLOR_SCHEMES,
+  SC2_CARD_WAIT_MS,
+  SC2_HISTORY_TYPES,
   SC2_SHIP_DESIGNS,
   SC2Event,
+  SC2HistoryEntry,
   SC2Link,
   SC2Msg,
   SC2Player,
   SC2Ship,
   SC2State,
   SpaceChase2Engine as SC2,
+  sc2CardMinMs,
   sc2EventMs,
   type SC2AbilityId,
   type SC2ColorScheme,
@@ -36,7 +40,7 @@ import {
 import { BaseGameRoom, type FrameworkSaveSeat } from "../../framework/BaseGameRoom.js";
 import { describeEvent } from "./eventText.js";
 import { parseAction, parseConfig, parsePick } from "./sanitize.js";
-import { type ParsedSave, parseSave, serializeSave } from "./save.js";
+import { HISTORY_CAP, type ParsedSave, parseSave, serializeSave } from "./save.js";
 
 type GameState = SC2.GameState;
 type GameEvent = SC2.GameEvent;
@@ -44,7 +48,7 @@ type Action = SC2.Action;
 
 /** Cap on the synced event stream (enough for a reconnect catch-up). */
 const EVENTS_CAP = 40;
-const LOG_CAP = 80;
+const HISTORY_TYPES = new Set<string>(SC2_HISTORY_TYPES);
 /** How long a computer "thinks" after the animations finish, by game speed. */
 const BOT_DELAY_MS: Record<string, number> = { normal: 900, fast: 500, turbo: 200 };
 
@@ -73,6 +77,8 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
   /** Scales the on-screen time the room waits for (tests set 0). */
   public animationScale = 1;
 
+  /** Tests only: let the room's creator choose the dice. Never on for real players. */
+  static allowSeed = false;
   private seedOption?: number;
   private botRng: () => number = Math.random;
   private autoTimer?: Delayed;
@@ -84,6 +90,14 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
   /** When the game was paused (epoch ms), 0 = running. The game's own clock stops here. */
   private pausedAt = 0;
   private eventSeq = 0;
+  /** Where the history is up to (see SC2HistoryEntry). */
+  private histRound = 0;
+  private histTurn = 0;
+  private histOwner = "";
+  /** The card a person is reading: everyone waits for their OK until `end` (game clock). */
+  private reading: { seq: number; id: string; earliest: number; end: number } | null = null;
+  /** Players who have moved on from the winner's screen. */
+  private continued = new Set<string>();
   /** The Satellite peek last sent to each session (re-sent on reconnect). */
   private lastPeek = new Map<string, { card: number; peek: number[] }>();
 
@@ -98,11 +112,12 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
 
   protected override onRoomCreate(options: unknown): void {
     const seed = (options as { seed?: unknown } | null)?.seed;
-    if (typeof seed === "number" && Number.isFinite(seed)) this.seedOption = seed >>> 0;
+    if (SpaceChase2Room.allowSeed && typeof seed === "number" && Number.isFinite(seed)) this.seedOption = seed >>> 0;
     this.onMessage(SC2Msg.ACTION, (client, payload) => this.handleAction(client, payload));
     this.onMessage(SC2Msg.CONFIG, (client, payload) => this.handleConfig(client, payload));
     this.onMessage(SC2Msg.PICK, (client, payload) => this.handlePick(client, payload));
     this.onMessage(SC2Msg.CONTINUE, (client) => this.handleContinue(client));
+    this.onMessage(SC2Msg.CARD_OK, (client) => this.handleCardOk(client));
     this.onMessage(SC2Msg.PAUSE, (client, payload) => this.handlePause(client, payload));
   }
 
@@ -201,8 +216,14 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
   protected onGameStart(): void {
     // The State (events, log, result) is reused across rematches: reset it all.
     this.state.events.clear();
-    this.state.log.clear();
+    this.state.history.clear();
+    this.state.cardOkSeq = 0;
     this.eventSeq = 0;
+    this.histRound = 0;
+    this.histTurn = 0;
+    this.histOwner = "";
+    this.reading = null;
+    this.continued.clear();
     this.dueAt.clear();
     this.busyUntil = 0;
     this.clearPause();
@@ -215,6 +236,16 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
 
     if (load) {
       this.engine = load.engine;
+      for (const h of load.history) {
+        const { dice, ...rest } = h;
+        const entry = Object.assign(new SC2HistoryEntry(), rest);
+        entry.dice.push(...dice);
+        this.state.history.push(entry);
+      }
+      const last = load.history[load.history.length - 1];
+      this.histRound = load.engine.round;
+      this.histTurn = last?.turn ?? 0;
+      this.histOwner = load.engine.turn?.playerId ?? "";
       this.seatOrder = load.seats.map((s) =>
         s.gone
           ? ""
@@ -285,13 +316,29 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
   }
 
   protected override parseSave(raw: unknown): ParsedSave | null {
-    return parseSave(raw);
+    const parsed = parseSave(raw);
+    if (!parsed) this.clients.getById(this.state.hostSessionId)?.send(SC2Msg.LOAD_FAILED, {});
+    return parsed;
   }
 
   protected override serializeSave(): object | null {
     if (!this.engine || this.state.result.pending) return null;
     return serializeSave({
       engine: this.engine,
+      history: [...this.state.history].map((h) => ({
+        round: h.round,
+        turn: h.turn,
+        owner: h.owner,
+        type: h.type,
+        player: h.player,
+        target: h.target,
+        card: h.card,
+        from: h.from,
+        to: h.to,
+        amount: h.amount,
+        dice: [...h.dice],
+        detail: h.detail,
+      })),
       seats: this.engine.players.map((p, i) => {
         const sid = this.seatOrder[i] ?? "";
         const lp = sid ? (this.state.players.get(sid) as SC2Player | undefined) : undefined;
@@ -361,8 +408,20 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     for (const e of events) {
       const row = describeEvent(e, (id) => this.shipName(id));
       if (!row) continue;
+      const speed = this.engine.settings.gameSpeed;
+      const reader = row.type === "CARD_DRAWN" && this.isHere(row.player);
+      if (reader) row.amount = SC2_CARD_WAIT_MS[speed] ?? SC2_CARD_WAIT_MS.normal;
       this.pushEvent(row);
-      ms += sc2EventMs(row, this.engine.settings.gameSpeed);
+      if (reader) {
+        const start = Math.max(this.gameNow(), this.busyUntil) + ms * this.animationScale;
+        this.reading = {
+          seq: this.eventSeq,
+          id: row.player,
+          earliest: start + sc2CardMinMs(speed) * this.animationScale,
+          end: start + sc2EventMs(row, speed) * this.animationScale,
+        };
+      }
+      ms += sc2EventMs(row, speed);
     }
     if (ms > 0) this.busyUntil = Math.max(this.gameNow(), this.busyUntil) + ms * this.animationScale;
   }
@@ -382,8 +441,51 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     ev.text = row.text;
     this.state.events.push(ev);
     while (this.state.events.length > EVENTS_CAP) this.state.events.shift();
-    this.state.log.push(row.text);
-    while (this.state.log.length > LOG_CAP) this.state.log.shift();
+    this.addHistory(row);
+  }
+
+  private addHistory(row: ReturnType<typeof describeEvent> & object): void {
+    if (row.type === "ROUND_START") this.histRound = row.amount;
+    if (row.type === "TURN_SKIPPED" || (row.type === "TURN_START" && row.detail !== "doubles")) {
+      this.histTurn++;
+      this.histOwner = row.player;
+    }
+    if (!HISTORY_TYPES.has(row.type)) return;
+    const h = new SC2HistoryEntry();
+    h.seq = this.eventSeq;
+    h.round = this.histRound;
+    h.turn = this.histTurn;
+    h.owner = this.histOwner;
+    h.type = row.type;
+    h.player = row.player;
+    h.target = row.target;
+    h.card = row.card;
+    h.from = row.from;
+    h.to = row.to;
+    h.amount = row.type === "CARD_DRAWN" ? 0 : row.amount;
+    for (const d of row.dice) h.dice.push(d);
+    h.detail = row.detail;
+    this.state.history.push(h);
+    while (this.state.history.length > HISTORY_CAP) this.state.history.shift();
+  }
+
+  /** A connected person (not a computer) is flying this ship. */
+  private isHere(id: string): boolean {
+    return !this.isComputer(id) && !!this.state.players.get(this.sessionOfId(id))?.connected;
+  }
+
+  /** The drawer has read their card: nobody waits any longer than the card's shortest showing. */
+  private handleCardOk(client: Client): void {
+    const r = this.reading;
+    if (!r || this.pausedAt || this.idOfSession(client.sessionId) !== r.id) return;
+    this.reading = null;
+    this.state.cardOkSeq = r.seq;
+    const saved = r.end - Math.max(this.gameNow(), r.earliest);
+    if (saved <= 0) return;
+    this.busyUntil -= saved;
+    for (const [k, t] of this.dueAt) this.dueAt.set(k, t - saved);
+    if (this.state.result.pending) this.scheduleResultEnd();
+    else this.scheduleAuto(null);
   }
 
   /** The Satellite peek goes ONLY to the drawer (never into synced state or the log). */
@@ -428,6 +530,10 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
       // Push every clock back by the length of the pause, so nobody loses time to it.
       const late = Date.now() - this.pausedAt;
       this.busyUntil += late;
+      if (this.reading) {
+        this.reading.earliest += late;
+        this.reading.end += late;
+      }
       for (const [k, t] of this.dueAt) this.dueAt.set(k, t + late);
       this.clearPause();
     }
@@ -508,7 +614,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     const action =
       this.isComputer(id) || !lp?.connected
         ? SC2.chooseBotAction(this.engine, id, this.botRng)
-        : SC2.defaultAction(this.engine, id);
+        : SC2.defaultAction(this.engine, id, this.botRng);
     if (!action) {
       this.scheduleAuto(null);
       return;
@@ -528,14 +634,33 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     r.reason = this.engine.winReason ?? "";
     r.standings.clear();
     for (const id of SC2.standings(this.engine)) r.standings.push(id);
-    r.deadline = Date.now() + this.revealHoldMs;
-    this.resultTimer = this.clock.setTimeout(() => this.finishGame(), this.revealHoldMs);
+    this.continued.clear();
+    this.scheduleResultEnd();
+  }
+
+  /** The winner's screen gets its full time, counted from when the last move has finished showing. */
+  private scheduleResultEnd(): void {
+    this.resultTimer?.clear();
+    const now = Date.now();
+    this.state.result.deadline = Math.max(now, this.busyUntil) + this.revealHoldMs;
+    this.resultTimer = this.clock.setTimeout(() => this.finishGame(), this.state.result.deadline - now);
+  }
+
+  /** Everyone still here has seen the winner: no need to wait out the clock. */
+  private finishIfAllContinued(): void {
+    if (!this.state.result.pending) return;
+    const here = this.seatOrder.filter((sid) => {
+      const p = sid ? this.state.players.get(sid) : undefined;
+      return !!p && !p.isBot && p.connected;
+    });
+    if (here.every((sid) => this.continued.has(sid))) this.finishGame();
   }
 
   private handleContinue(client: Client): void {
     if (this.state.phase !== Phase.PLAYING || !this.state.result.pending) return;
     if (!this.idOfSession(client.sessionId)) return; // seated players only
-    this.finishGame();
+    this.continued.add(client.sessionId);
+    this.finishIfAllContinued();
   }
 
   private finishGame(): void {
@@ -600,7 +725,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     this.state.discardCount = e.discard.length;
     this.state.topDiscard = e.discard[e.discard.length - 1] ?? 0;
     this.state.reshufflesUsed = e.reshufflesUsed;
-    this.state.deckEmpty = e.deckEmpty;
+    this.state.deckEmpty = e.deck.length === 0;
 
     // The prompt: every field written every sync (reset when it doesn't apply).
     const aw = e.phase === "playing" ? e.awaiting : null;
@@ -626,6 +751,8 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
 
   protected override onPlayerDropped(player: SC2Player): void {
     if (this.state.phase !== Phase.PLAYING || !this.engine) return;
+    this.finishIfAllContinued();
+    if (this.engine.phase === "over") return;
     const id = this.idOfSession(player.sessionId);
     // A dropped player's pending choice is flown for them after a short grace.
     const base = Math.max(this.gameNow(), this.busyUntil);
@@ -648,14 +775,25 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     if (payload) client.send(SC2Msg.PEEK, payload);
   }
 
+  /** The race flies on with a computer in the empty ship, as long as one person is still here. */
+  protected override endsWhenPlayerLeaves(): boolean {
+    return ![...this.state.players.values()].some((p) => !p.isBot);
+  }
+
+  /** A saved race can have ships whose players left: those need nobody in the lobby. */
+  protected override playersToStart(): number {
+    return this.pendingLoad ? 1 : this.minPlayers;
+  }
+
   protected override onPlayerLeftForGood(player: SC2Player): void {
+    if (this.state.phase === Phase.PLAYING) this.finishIfAllContinued();
     if (this.state.phase !== Phase.PLAYING || !this.engine || this.engine.phase === "over") return;
     const i = this.seatOrder.indexOf(player.sessionId);
     if (i < 0) return;
     this.seatOrder[i] = ""; // a computer (Easy) flies the ship from here
     if (this.state.pausedBy === `p${i}`) this.setPaused(""); // nobody is left waiting on their pause
     this.lastPeek.delete(player.sessionId);
-    if (this.state.players.size < this.minPlayers) return; // the framework ends it "abandoned"
+    if (this.endsWhenPlayerLeaves()) return; // nobody left: the framework ends it "abandoned"
     this.pushEvent({
       type: "PLAYER_LEFT",
       player: `p${i}`,
