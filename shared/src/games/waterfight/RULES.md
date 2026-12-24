@@ -40,7 +40,7 @@ Fighters are on by default and can be turned off.
 ## Shop
 
 - Two cards from each of the three stalls are face up for everyone. A bought card is replaced.
-- Pay by selling cards from your hand: Treasure 2 coins, Balloon 1, Wild 3. You choose what to sell
+- Pay by selling cards from your hand: Treasure 2 coins, Balloon 1, Wild 5. You choose what to sell
   and there is no change.
 
 ## Storm Clouds

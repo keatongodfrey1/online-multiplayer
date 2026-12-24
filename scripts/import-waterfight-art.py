@@ -1,6 +1,6 @@
 """Bring Water Fight art into the game. Run from anywhere:  npm run art:waterfight
 
-Reads spacechase-art-incoming/ (loose PNGs and water_fight_*.zip, never changed), trims, resizes
+Reads spacechase-art-incoming/ (loose PNGs, water_fight_*.zip and water_fight_* folders, never changed), trims, resizes
 and converts to WebP in client/public/games/waterfight/, and rewrites the list of what exists in
 client/src/games/waterfight/artManifest.ts. When the same picture was uploaded more than once,
 the newest upload wins. A fighter with no poses yet is cut out of design/waterfight/references/.
@@ -55,8 +55,8 @@ def collect():
             for n in pack.namelist():
                 if n.lower().endswith((".png", ".webp")) and "__MACOSX" not in n:
                     add(clean(n), uploaded(z), pack.read(n), f"{z.name}:{n}")
-    for f in sorted(SRC.glob("*.png")):
-        add(clean(f.name), uploaded(f), f.read_bytes(), f.name)
+    for f in [*sorted(SRC.glob("*.png")), *sorted(SRC.glob("water_fight_*/*.png"))]:
+        add(clean(f.name), uploaded(f), f.read_bytes(), str(f.relative_to(SRC)))
     return found
 
 

@@ -1,7 +1,7 @@
 # Water Fight: art still needed
 
 Everything here has a clean inked stand-in today, so nothing is broken without it. Upload to
-`spacechase-art-incoming/` on main (loose files, or a zip named `water_fight_<anything>.zip`), then run
+`spacechase-art-incoming/` on main (loose files, or a zip or folder named `water_fight_<anything>`), then run
 `npm run art:waterfight`. The names below are the ones the game looks for, so no code changes are needed.
 If a picture is uploaded twice, the newest wins.
 

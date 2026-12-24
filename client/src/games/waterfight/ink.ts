@@ -174,10 +174,13 @@ export function balloon(g: G, x: number, y: number, r: number, frame: number, di
   g.rotate(dir + (frame % 4) * 0.07);
   g.scale(sq * 1.1, (Math.cos(dir) < 0 ? -1 : 1) / sq); // the shine stays on top either way
   if (art) {
-    // The painting flies left with its knot behind it; its body is the front two thirds.
-    const k = (r * 2) / (art.width * 0.67);
+    // The painting flies down and to the left, its water trailing behind: turn it level, centered on
+    // the balloon itself. A new card_balloon painting may need these four numbers changed.
+    const [cx, cy, wide, tilt] = [0.32, 0.67, 0.54, 0.62];
+    const k = (r * 2) / (art.width * wide);
     g.scale(-1, 1);
-    g.drawImage(art, -r * 1.02, -art.height * k * 0.5, art.width * k, art.height * k);
+    g.rotate(tilt);
+    g.drawImage(art, -art.width * k * cx, -art.height * k * cy, art.width * k, art.height * k);
     g.restore();
     return;
   }

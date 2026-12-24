@@ -593,7 +593,7 @@ export const MANIFEST: {
   ],
   "card_balloon": [
    440,
-   277
+   413
   ],
   "card_cardswap": [
    440,
@@ -604,7 +604,7 @@ export const MANIFEST: {
    428
   ],
   "card_event": [
-   357,
+   381,
    440
   ],
   "card_firstaid": [
