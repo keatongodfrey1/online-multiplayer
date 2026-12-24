@@ -14,6 +14,15 @@
  */
 import type { Client, Room } from "colyseus";
 
+/** How often the room clock ticks once the loop has stopped. */
+const IDLE_INTERVAL_MS = 50;
+/**
+ * Messages a second allowed in a room with streamed input. After a wifi stall
+ * everything that piled up (about 20 a second) arrives at once, and only the
+ * latest counts, so leave room for that; it still stops a flood.
+ */
+const STREAM_BURST = 600;
+
 export interface TickLoopOptions {
   /** Ticks per second (e.g. 20). */
   tickRate: number;
@@ -45,8 +54,10 @@ export class TickLoop<TInput = unknown> {
   stop(): void {
     if (!this.running) return;
     this.running = false;
-    // Calling without a callback clears the existing interval.
-    this.room.setSimulationInterval(undefined);
+    // An idle interval, not none: without a callback Colyseus stops the room
+    // clock, and its messages-per-second count then adds up keepalives until
+    // everyone still looking at the results is thrown out.
+    this.room.setSimulationInterval(() => {}, IDLE_INTERVAL_MS);
   }
 
   /**
@@ -54,6 +65,7 @@ export class TickLoop<TInput = unknown> {
    * Return null from validate to discard a malformed/cheating payload.
    */
   bindInput(messageType: string, validate: (raw: unknown) => TInput | null): void {
+    this.room.maxMessagesPerSecond = Math.max(this.room.maxMessagesPerSecond, STREAM_BURST);
     this.room.onMessage(messageType, (client: Client, raw: unknown) => {
       const input = validate(raw);
       if (input !== null) {
