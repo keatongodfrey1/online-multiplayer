@@ -41,7 +41,7 @@ const padBox = (n: number): Box => {
   return { x: p.x, y: p.y, w: size, h: size };
 };
 
-/** The clearest place for a w x h box that touches pad n without covering it. */
+/** The clearest place for a w x h box beside pad n that doesn't cover it. */
 function bestSpot(n: number, w: number, h: number, avoid: Box[], curves: Pt[]): Pt {
   const p = padBox(n);
   const sideX = p.w / 2 + w / 2 + 4;
@@ -49,6 +49,16 @@ function bestSpot(n: number, w: number, h: number, avoid: Box[], curves: Pt[]): 
   const spots: Pt[] = [];
   for (const dy of [0, -12, 12, -24, 24, -36, 36]) spots.push({ x: p.x + sideX, y: p.y + dy }, { x: p.x - sideX, y: p.y + dy });
   for (const dx of [0, -20, 20, -40, 40, -60, 60]) spots.push({ x: p.x + dx, y: p.y - sideY }, { x: p.x + dx, y: p.y + sideY });
+  // Further out, for when every close spot is taken (shuffled boards crowd some corners).
+  const close = spots.length;
+  for (const out of [16, 34, 56, 80])
+    for (const d of [0, -24, 24, -48, 48, -72, 72])
+      spots.push(
+        { x: p.x + sideX + out, y: p.y + d },
+        { x: p.x - sideX - out, y: p.y + d },
+        { x: p.x + d, y: p.y - sideY - out },
+        { x: p.x + d, y: p.y + sideY + out },
+      );
   const near: Box[] = [...avoid];
   for (let k = Math.max(1, n - 25); k <= Math.min(PAD_COUNT - 1, n + 25); k++) if (k !== n) near.push(padBox(k));
   let best = spots[0]!;
@@ -57,10 +67,10 @@ function bestSpot(n: number, w: number, h: number, avoid: Box[], curves: Pt[]): 
     const box = { ...s, w, h };
     let clear = 24;
     for (const o of near) clear = Math.min(clear, gap(box, o));
-    let score = clear < 0 ? clear * 20 : clear;
+    let score = clear < 0 ? clear * 20 - 60 : clear;
     for (const c of curves) if (Math.abs(c.x - s.x) < w / 2 && Math.abs(c.y - s.y) < h / 2) score -= 4;
     if (s.x + w / 2 > RIGHT || s.x - w / 2 < 6) score -= 200;
-    score -= i * 0.05;
+    score -= i < close ? i * 0.05 : 30 + (i - close) * 0.05; // only when nothing close fits
     if (score > bestScore) {
       bestScore = score;
       best = s;

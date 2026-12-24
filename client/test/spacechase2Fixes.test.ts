@@ -2,6 +2,7 @@
 // clock and the reconnect plan (December 2026 fixes).
 import assert from "node:assert/strict";
 import { SC2_CLASSIC_BOARD, SC2_CARD_INFO } from "@backbone/shared/games/spacechase2/constants";
+import { generateRandomBoard } from "@backbone/shared/games/spacechase2/engine/index";
 import { GameClock } from "../src/games/spacechase2/clock.js";
 import { type HistoryLine, historyHtml, historySections } from "../src/games/spacechase2/history.js";
 import { gap, placeSigns, SIGN_H, SIGN_W, TAG_H, TAG_W, tagOffset } from "../src/games/spacechase2/signs.js";
@@ -11,7 +12,25 @@ const line = (o: Partial<HistoryLine>): HistoryLine => ({ round: 1, turn: 1, own
 const look = { name: (id: string) => ({ p0: "Ava", p1: "Nova", p2: "<b>" })[id] ?? id, ship: (id: string) => `[${id}]`, die: (f: number) => `(${f})` };
 const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
+// escapeHtml() needs a document; this is all it uses.
+const g = globalThis as { document?: unknown };
+class TextOnly {
+  innerHTML = "";
+  set textContent(t: string) {
+    this.innerHTML = t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+}
+
 describe("space chase 2 history", () => {
+  let real: unknown;
+  before(() => {
+    real = g.document;
+    g.document = { createElement: () => new TextOnly() };
+  });
+  after(() => {
+    g.document = real;
+  });
+
   const race = [
     line({ owner: "", round: 0, turn: 0, type: "ROLLOFF_ROLL", dice: [6, 5], amount: 11 }),
     line({ turn: 1, dice: [2, 3], amount: 5, detail: "move" }),
@@ -65,6 +84,30 @@ describe("space chase 2 board signs", () => {
       for (const q of pads) assert.ok(gap(tag, q) >= 0, `tag on ${p.n} covers space ${q.n}`);
       for (const s of signs) assert.ok(gap(tag, box(s)) >= 0, `tag on ${p.n} covers sign ${s.from}`);
     }
+  });
+});
+
+describe("space chase 2 signs on shuffled boards", () => {
+  it("never cover a space, each other, or a name tag", function () {
+    this.timeout(15000);
+    const pads = getTrack().pads.map((p, n) => ({ n, x: p.x, y: p.y, w: 56, h: 56 })).slice(1, 100);
+    const bad: string[] = [];
+    for (let seed = 1; seed <= 40; seed++) {
+      const board = generateRandomBoard({ rngState: seed * 7919 });
+      const signs = placeSigns(board.tubes, board.holes).map((s) => ({ ...s, w: SIGN_W, h: SIGN_H }));
+      signs.forEach((s, i) => {
+        if (s.x - s.w / 2 < 0 || s.x + s.w / 2 > WORLD_W) bad.push(`${seed}: sign ${s.from} off screen`);
+        for (const p of pads) if (gap(s, p) < 0) bad.push(`${seed}: sign ${s.from} covers space ${p.n}`);
+        for (const o of signs.slice(i + 1)) if (gap(s, o) < 0) bad.push(`${seed}: signs ${s.from} and ${o.from}`);
+      });
+      for (const p of pads) {
+        const o = tagOffset(p.n, signs);
+        const tag = { x: p.x + o.x, y: p.y + o.y, w: TAG_W, h: TAG_H };
+        for (const q of pads) if (gap(tag, q) < 0) bad.push(`${seed}: tag on ${p.n} covers space ${q.n}`);
+        for (const s of signs) if (gap(tag, s) < 0) bad.push(`${seed}: tag on ${p.n} covers sign ${s.from}`);
+      }
+    }
+    assert.deepEqual(bad, []);
   });
 });
 
