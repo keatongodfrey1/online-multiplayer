@@ -320,11 +320,13 @@ export class PaperIoWorld {
   /** Aim a (human) actor toward a heading in radians; first input starts it. */
   steer(seat: number, angle: number): void {
     const a = this.bySeatArr[seat];
-    if (!a || !a.alive || a.dead) return;
-    a.targetHeading = angle;
+    if (!a || !a.alive || a.dead || !Number.isFinite(angle)) return;
+    // Keep the requested heading within one turn (-PI..PI), whatever the caller sends.
+    const heading = Math.atan2(Math.sin(angle), Math.cos(angle));
+    a.targetHeading = heading;
     if (!a.moving) {
       a.moving = true;
-      a.heading = angle;
+      a.heading = heading;
     }
   }
 

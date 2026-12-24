@@ -31,6 +31,16 @@ data older than that will suggest wrong code. In particular:
 | `state = new MyState()` property | `this.setState(new MyState())` |
 | `defineServer({ rooms: { name: defineRoom(Room) } })` | `gameServer.define("name", Room)` |
 
+Four traps already paid for (tests: `server/test/reconnection.test.ts`, `arena.test.ts`):
+- Never `await` the reconnection inside `onDrop`. Colyseus closes the old
+  connection only after `onDrop` returns, and by then that closes the new one.
+- `setSimulationInterval(undefined)` also stops the room clock, and with it the
+  messages-per-second count. `TickLoop.stop()` leaves an idle interval instead.
+- A page reconnecting by itself skips `checkReconnectionToken`; if its old
+  connection still looks open, Colyseus waits 15 s and fails. `hasReservedSeat`
+  in `BaseGameRoom` lets the old one go.
+- In the SDK's `onReconnect`, `room.reconnectionToken` is still the old token.
+
 Versions: `colyseus ^0.17.10`, `@colyseus/sdk ^0.17.42`,
 `@colyseus/schema ^4.0.26`, `@colyseus/tools ^0.17.19`,
 `@colyseus/testing ^0.17.11`, Node 22, Vite 8, TypeScript 5.x,

@@ -309,37 +309,38 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   }
 
   /**
-   * Someone is coming back while their old connection still looks open: a second
-   * tab, or Wi-Fi that vanished without a goodbye. Colyseus 0.17 drops the old
-   * client, waits for the new one, then closes the old one, but by then the old
-   * client's `ref` points at the NEW socket, so it throws out the player who just
-   * got back. Pin the old client's leave() to its own socket.
+   * Colyseus asks this when somebody comes back with a token. If the old
+   * connection still looks alive (a second tab, or a phone that changed
+   * networks) it closes that one, so say why first.
    */
-  override checkReconnectionToken(reconnectionToken: string) {
-    const stale = this.clients.find((c) => c.reconnectionToken === reconnectionToken);
-    if (stale) {
-      const socket = stale.ref as unknown as { close(code?: number, reason?: string): void };
-      stale.leave = (code?: number, reason?: string) => socket.close(code, reason);
-    }
-    return super.checkReconnectionToken(reconnectionToken);
+  override checkReconnectionToken(token: string) {
+    this.clients.find((c) => c.reconnectionToken === token)?.send(ServerMsg.MOVED, {});
+    return super.checkReconnectionToken(token);
   }
 
   /**
-   * The page's own automatic reconnect lands here without the check above, and
-   * Colyseus would wait (then fail) for an old connection that never says goodbye.
-   * The token proves it is the same player, so let the old one go now.
+   * The page's own automatic reconnect (Wi-Fi that vanished without a goodbye)
+   * comes straight here, without the check above, and Colyseus would wait, then
+   * fail, for the old connection to close. The token proves it is the same
+   * player, so let the old one go now. Its leave() is pinned to its own socket,
+   * because the new connection takes over the old client's `ref` right away.
    */
   override hasReservedSeat(sessionId: string, reconnectionToken?: string): boolean {
-    if (
-      reconnectionToken &&
-      this.clients.getById(sessionId)?.reconnectionToken === reconnectionToken
-    ) {
-      this.checkReconnectionToken(reconnectionToken);
+    const stale = reconnectionToken ? this.clients.getById(sessionId) : undefined;
+    if (stale && stale.reconnectionToken === reconnectionToken) {
+      const socket = stale.ref as unknown as { close(code?: number, reason?: string): void };
+      stale.leave = (code?: number, reason?: string) => socket.close(code, reason);
+      super.checkReconnectionToken(reconnectionToken!);
     }
     return super.hasReservedSeat(sessionId, reconnectionToken);
   }
 
-  async onDrop(client: Client, code?: number) {
+  /**
+   * Don't wait here for the player to come back. When Colyseus closes a
+   * connection itself, it does so only once this returns, and by then the old
+   * client object would point at the player's NEW connection and close that.
+   */
+  onDrop(client: Client, code?: number) {
     const player = this.state.players.get(client.sessionId);
     if (!player) return;
 
@@ -352,17 +353,19 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
         : this.lobbyGraceSeconds;
     const reconnection = this.allowReconnection(client, grace);
     this.pendingReconnections.set(client.sessionId, reconnection);
-    try {
-      await reconnection;
-      // Success path is handled by onReconnect().
-    } catch {
+    const settled = () => {
+      if (this.pendingReconnections.get(client.sessionId) === reconnection) {
+        this.pendingReconnections.delete(client.sessionId);
+      }
+    };
+    reconnection.then(settled, () => {
       // Grace period expired, the player was kicked, or the room is
       // disposing. onLeave performs the permanent removal too;
       // removePlayerForGood is idempotent either way.
+      settled();
       this.removePlayerForGood(client.sessionId);
-    } finally {
-      this.pendingReconnections.delete(client.sessionId);
-    }
+    });
+    // Success is handled by onReconnect().
   }
 
   onReconnect(client: Client) {
