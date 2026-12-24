@@ -139,7 +139,12 @@ describe("spacechase2 review fixes - room", () => {
     clients[0]!.send(LobbyMsg.START, {});
     await until(() => room.state.phase === Phase.PLAYING && !!room.engine);
     room.engine.forcedDice.push(...[6, 6, 5, 5, 4, 4].slice(0, humans * 2));
-    for (const c of clients) c.send(SC2Msg.ACTION, { type: "ROLLOFF" });
+    // One at a time: messages from different connections can arrive in any order.
+    for (const c of clients) {
+      const before = room.engine;
+      c.send(SC2Msg.ACTION, { type: "ROLLOFF" });
+      await until(() => room.engine !== before);
+    }
     await until(() => room.engine.phase === "playing");
     return { room, clients };
   }
