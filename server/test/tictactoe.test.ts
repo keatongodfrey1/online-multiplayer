@@ -5,8 +5,11 @@ import {
   EndReason,
   LobbyMsg,
   Phase,
+  RoundResult,
   TICTACTOE,
   TicTacToeMsg,
+  type FadeRound,
+  type TicTacToePlayer,
 } from "@backbone/shared";
 import { TicTacToeRoom } from "../src/games/tictactoe/TicTacToeRoom.js";
 import { sleep, until } from "./StubRoom.js";
@@ -17,6 +20,19 @@ function makeConfig() {
   });
 }
 
+/** The room's private parts the tests reach into: the round, and the pacing. */
+interface Inside {
+  fade: FadeRound;
+  turnSeconds: number;
+  secondMs: number;
+  roundPauseMs: number;
+  botThinkMs: number;
+  scrambleMs: number;
+  awayBudgetSeconds?: number;
+  minGraceSeconds: number;
+}
+const inside = (room: TicTacToeRoom) => room as unknown as Inside;
+
 describe("tic-tac-toe", () => {
   let colyseus: ColyseusTestServer<ReturnType<typeof makeConfig>>;
 
@@ -26,109 +42,154 @@ describe("tic-tac-toe", () => {
   after(async () => colyseus.shutdown());
   beforeEach(async () => await colyseus.cleanup());
 
-  async function startedGame() {
+  /** Ann is X (seat 0), Ben is O. Pauses are short unless a test says otherwise. */
+  async function startedGame(pacing: Partial<Inside> = {}) {
     const room = (await colyseus.createRoom(TICTACTOE, {})) as unknown as TicTacToeRoom;
-    const x = await colyseus.connectTo(room, { nickname: "Xena" }); // seat 0 = X
-    const o = await colyseus.connectTo(room, { nickname: "Omar" }); // seat 1 = O
+    Object.assign(room, { roundPauseMs: 60, scrambleMs: 0, ...pacing });
+    const x = await colyseus.connectTo(room, { nickname: "Ann" });
+    const o = await colyseus.connectTo(room, { nickname: "Ben" });
     x.send(LobbyMsg.START, {});
     await until(() => room.state.phase === Phase.PLAYING);
     return { room, x, o };
   }
+  type Seat = Awaited<ReturnType<typeof startedGame>>["x"];
+  const score = (room: TicTacToeRoom, who: Seat) =>
+    (room.state.players.get(who.sessionId) as TicTacToePlayer).score;
 
-  it("plays a full game to a win", async () => {
+  async function move(room: TicTacToeRoom, who: Seat, cell: number) {
+    const left = room.state.marksLeft;
+    await until(() => room.state.currentTurn === who.sessionId);
+    who.send(TicTacToeMsg.MOVE, { cell });
+    await until(() => room.state.marksLeft < left);
+  }
+
+  /** Set the board so that `who` wins the round with their next mark, and play it. */
+  async function winRound(room: TicTacToeRoom, who: Seat) {
+    const seat = room.state.players.get(who.sessionId)!.seat;
+    const nearly = [0, 1];
+    const other = [3, 7];
+    inside(room).fade = { marks: seat === 0 ? [nearly, other] : [other, nearly], turn: seat as 0 | 1, placed: 4 };
+    room.state.currentTurn = who.sessionId;
+    who.send(TicTacToeMsg.MOVE, { cell: 2 });
+    await until(() => room.state.roundResult !== RoundResult.PLAYING);
+  }
+
+  it("plays a round over the wire: marks vanish in order, a line scores, the next round opens scrambled", async () => {
     const { room, x, o } = await startedGame();
-    assert.strictEqual(room.state.currentTurn, x.sessionId, "seat 0 goes first");
+    assert.strictEqual(room.state.currentTurn, x.sessionId, "the host goes first");
+    await move(room, x, 0);
+    await move(room, o, 1);
+    await move(room, x, 4);
+    await move(room, o, 8);
+    await move(room, x, 7);
+    await move(room, o, 2);
+    assert.strictEqual(room.state.xMarks as string, "047");
+    await move(room, x, 6);
+    assert.strictEqual(room.state.xMarks as string, "476");
+    assert.strictEqual(room.state.goneCell, "0");
+    assert.strictEqual(room.state.lastCell, "6");
+    await move(room, o, 5); // 8, 2, 5: a column
+    assert.strictEqual(room.state.roundResult, RoundResult.O as string);
+    assert.strictEqual(score(room, o), 1);
+    assert.strictEqual(room.state.currentTurn, "", "nobody moves between rounds");
 
-    // X: 0, O: 3, X: 1, O: 4, X: 2 -> X wins the top row.
-    const script: Array<[typeof x, number]> = [
-      [x, 0],
-      [o, 3],
-      [x, 1],
-      [o, 4],
-      [x, 2],
-    ];
-    for (const [player, cell] of script) {
-      player.send(TicTacToeMsg.MOVE, { cell });
-      await until(() => room.state.board[cell] !== 0);
+    await until(() => room.state.round === 2);
+    assert.strictEqual(room.state.xMarks.length, 2);
+    assert.strictEqual(room.state.oMarks.length, 2);
+    assert.strictEqual(room.state.currentTurn, o.sessionId, "players take turns starting");
+  });
+
+  it("ignores moves out of turn, on taken squares, on a barred opening, and junk", async () => {
+    const { room, x, o } = await startedGame();
+    o.send(TicTacToeMsg.MOVE, { cell: 0 });
+    for (const bad of [{ cell: 1 }, { cell: 99 }, { cell: -1 }, { cell: 1.5 }, { cell: "0" }, { cell: NaN }, {}, null, "x", []]) {
+      x.send(TicTacToeMsg.MOVE, bad as never);
     }
+    await sleep(100);
+    assert.strictEqual(room.state.xMarks + room.state.oMarks, "", "board untouched");
 
+    await move(room, x, 4);
+    o.send(TicTacToeMsg.MOVE, { cell: 4 });
+    x.send(TicTacToeMsg.MOVE, { cell: 0 });
+    await sleep(100);
+    assert.strictEqual(room.state.xMarks, "4");
+    assert.strictEqual(room.state.oMarks, "");
+    assert.strictEqual(room.state.currentTurn, o.sessionId);
+  });
+
+  it("the first to three rounds wins the match, and a rematch starts clean with the other player first", async () => {
+    const { room, x, o } = await startedGame();
+    for (const [who, round] of [[x, 1], [o, 2], [x, 3], [x, 4]] as const) {
+      await until(() => room.state.round === round && room.state.roundResult === RoundResult.PLAYING);
+      await winRound(room, who);
+    }
     await until(() => room.state.phase === Phase.ENDED);
     assert.strictEqual(room.state.endReason, `${EndReason.WIN_PREFIX}0`);
-  });
-
-  it("detects a draw", async () => {
-    const { room, x, o } = await startedGame();
-    // X O X / X O O / O X X is a known draw line-up; play in turn order:
-    // X:0 O:1 X:2 O:4 X:3 O:5 X:7 O:6 X:8
-    const script: Array<[typeof x, number]> = [
-      [x, 0],
-      [o, 1],
-      [x, 2],
-      [o, 4],
-      [x, 3],
-      [o, 5],
-      [x, 7],
-      [o, 6],
-      [x, 8],
-    ];
-    for (const [player, cell] of script) {
-      player.send(TicTacToeMsg.MOVE, { cell });
-      await until(() => room.state.board[cell] !== 0);
-    }
-    await until(() => room.state.phase === Phase.ENDED);
-    assert.strictEqual(room.state.endReason, EndReason.DRAW);
-  });
-
-  it("ignores out-of-turn and invalid moves", async () => {
-    const { room, x, o } = await startedGame();
-
-    o.send(TicTacToeMsg.MOVE, { cell: 0 }); // not O's turn
-    x.send(TicTacToeMsg.MOVE, { cell: 99 }); // out of range
-    x.send(TicTacToeMsg.MOVE, { cell: -1 }); // out of range
-    x.send(TicTacToeMsg.MOVE, { cell: 1.5 }); // not an integer
-    x.send(TicTacToeMsg.MOVE, {} as never); // malformed
-    await sleep(100);
-    assert.ok([...room.state.board].every((v) => v === 0), "board untouched");
-    assert.strictEqual(room.state.currentTurn, x.sessionId);
-
-    x.send(TicTacToeMsg.MOVE, { cell: 4 });
-    await until(() => room.state.board[4] === 1);
-
-    o.send(TicTacToeMsg.MOVE, { cell: 4 }); // occupied
-    await sleep(100);
-    assert.strictEqual(room.state.board[4], 1);
-    assert.strictEqual(room.state.currentTurn, o.sessionId, "O still to move");
-  });
-
-  it("resets the board on rematch once both players agree", async () => {
-    const { room, x, o } = await startedGame();
-    const moves: Array<[typeof x, number]> = [
-      [x, 0],
-      [o, 3],
-      [x, 1],
-      [o, 4],
-      [x, 2],
-    ];
-    for (const [player, cell] of moves) {
-      player.send(TicTacToeMsg.MOVE, { cell });
-      await until(() => room.state.board[cell] !== 0);
-    }
-    await until(() => room.state.phase === Phase.ENDED);
+    assert.strictEqual(score(room, x), 3);
+    assert.strictEqual(room.state.xMarks, "012", "the winning board stays for everyone to see");
 
     x.send(LobbyMsg.REMATCH, {});
     await sleep(80);
     assert.strictEqual(room.state.phase, Phase.ENDED, "one vote is not enough");
-
     o.send(LobbyMsg.REMATCH, {});
     await until(() => room.state.phase === Phase.PLAYING);
-    assert.ok([...room.state.board].every((v) => v === 0), "fresh board");
-    assert.strictEqual(room.state.currentTurn, x.sessionId, "seat 0 starts again");
-    for (const p of room.state.players.values()) {
-      assert.strictEqual(p.wantsRematch, false, "votes cleared");
-    }
+    assert.strictEqual(room.state.round, 1);
+    assert.strictEqual(room.state.xMarks + room.state.oMarks + room.state.roundResult, "");
+    assert.strictEqual(score(room, x) + score(room, o), 0);
+    assert.strictEqual(room.state.currentTurn, o.sessionId);
   });
 
-  it("gives the win to the player who stays when someone quits mid-game", async () => {
+  it("nobody scores a round that runs out of marks, and seven rounds level is a draw", async () => {
+    const { room, x, o } = await startedGame({ roundPauseMs: 80 });
+    for (let round = 1; round <= 7; round++) {
+      await until(() => room.state.round === round && room.state.roundResult === RoundResult.PLAYING);
+      if (round < 3) {
+        await winRound(room, round === 1 ? x : o);
+        continue;
+      }
+      inside(room).fade = { marks: [[0, 1, 5], [3, 4, 8]], turn: 0, placed: 29 };
+      room.state.currentTurn = x.sessionId;
+      x.send(TicTacToeMsg.MOVE, { cell: 7 });
+      await until(() => room.state.roundResult === RoundResult.DUD);
+    }
+    await until(() => room.state.phase === Phase.ENDED);
+    assert.strictEqual(room.state.endReason, EndReason.DRAW);
+    assert.strictEqual(score(room, x), 1);
+  });
+
+  it("places a mark for a player who runs out of time", async () => {
+    const { room, o } = await startedGame({ turnSeconds: 3, secondMs: 60 });
+    assert.strictEqual(room.state.secondsLeft, 3);
+    await until(() => room.state.xMarks.length === 1);
+    assert.strictEqual(room.state.currentTurn, o.sessionId);
+    assert.strictEqual(Number(room.state.xMarks) % 2, 0, "a legal opening");
+  });
+
+  it("stops the clock for a player who is away, including one who dropped before their turn", async () => {
+    const { room, x, o } = await startedGame({ turnSeconds: 4, secondMs: 60 });
+    const token = o.reconnectionToken;
+    await o.leave(false);
+    await until(() => room.state.players.get(o.sessionId)?.connected === false);
+    await move(room, x, 0);
+    await sleep(500);
+    assert.strictEqual(room.state.currentTurn, o.sessionId, "still waiting for them");
+    assert.strictEqual(room.state.secondsLeft, 4);
+
+    await colyseus.sdk.reconnect(token);
+    await until(() => room.state.oMarks.length === 1); // now it runs, and runs out
+  });
+
+  it("refreshing doesn't refill the clock", async () => {
+    const { room, x } = await startedGame({ turnSeconds: 15, secondMs: 50 });
+    await until(() => room.state.secondsLeft <= 10);
+    const token = x.reconnectionToken;
+    await x.leave(false);
+    await colyseus.sdk.reconnect(token);
+    await sleep(60);
+    assert.ok(room.state.secondsLeft <= 10);
+  });
+
+  it("gives the match to the player who stays when someone quits", async () => {
     const { room, o } = await startedGame();
     await o.leave(true); // consented quit
     await until(() => room.state.phase === Phase.ENDED);
@@ -136,50 +197,14 @@ describe("tic-tac-toe", () => {
     assert.strictEqual(room.state.currentTurn, "", "turn cleared after game end");
   });
 
-  /** Shorten the 60 s turn so the clock can be tested. Call before the turn starts. */
-  const setTurnSeconds = (room: TicTacToeRoom, seconds: number) => {
-    (room as unknown as { turns: { opts: { turnSeconds: number } } }).turns.opts.turnSeconds = seconds;
-  };
-
-  it("doesn't run the clock on a player who dropped before their turn came", async () => {
-    const { room, x, o } = await startedGame();
-    setTurnSeconds(room, 0.4);
-    const token = o.reconnectionToken;
-    await o.leave(false);
-    await until(() => room.state.players.get(o.sessionId)?.connected === false);
-    x.send(TicTacToeMsg.MOVE, { cell: 0 });
-    await until(() => room.state.currentTurn === o.sessionId);
-    await sleep(600); // past one turn, short of two (which would come back round)
-    assert.strictEqual(room.state.currentTurn, o.sessionId, "still waiting for them");
-
-    await colyseus.sdk.reconnect(token);
-    await until(() => room.state.currentTurn === x.sessionId, 1500); // now it runs, and runs out
-  });
-
-  it("moving to a second tab is not quitting and costs no away time", async () => {
-    const { room, x, o } = await startedGame();
-    Object.assign(room, { awayBudgetSeconds: 0.3, minGraceSeconds: 0.1 });
-    let tab = o;
-    for (let i = 0; i < 3; i++) {
-      // The old tab is still connected, as when the site is opened again.
-      tab.reconnection.enabled = false;
-      tab = (await colyseus.sdk.reconnect(tab.reconnectionToken)) as typeof o;
-      await sleep(250);
-      assert.strictEqual(room.state.phase, Phase.PLAYING);
-      assert.strictEqual(room.state.players.get(o.sessionId)?.connected, true);
-    }
-    x.send(TicTacToeMsg.MOVE, { cell: 0 });
-    await until(() => room.state.currentTurn === o.sessionId);
-    tab.send(TicTacToeMsg.MOVE, { cell: 4 });
-    await until(() => room.state.board[4] === 2);
-  });
-
-  it("skips a connected player who takes too long", async () => {
-    const { room, x, o } = await startedGame();
-    setTurnSeconds(room, 0.3);
-    x.send(TicTacToeMsg.MOVE, { cell: 0 });
-    await until(() => room.state.currentTurn === o.sessionId);
-    await until(() => room.state.currentTurn === x.sessionId, 1500);
+  it("quitting between rounds ends it too, and no new round starts", async () => {
+    const { room, x, o } = await startedGame({ roundPauseMs: 150 });
+    await winRound(room, x);
+    await x.leave(true);
+    await until(() => room.state.phase === Phase.ENDED);
+    assert.strictEqual(room.state.endReason, `${EndReason.WIN_PREFIX}${room.state.players.get(o.sessionId)!.seat}`);
+    await sleep(250);
+    assert.strictEqual(room.state.round, 1);
   });
 
   it("ends a game stalled by dropping over and over", async () => {
@@ -198,11 +223,48 @@ describe("tic-tac-toe", () => {
     assert.strictEqual(room.state.endReason, `${EndReason.WIN_PREFIX}${room.state.players.get(o.sessionId)!.seat}`);
   });
 
-  it("ignores add-bot requests (bots not supported here)", async () => {
+  it("moving to a second tab is not quitting and costs no away time", async () => {
+    const { room, x, o } = await startedGame();
+    Object.assign(room, { awayBudgetSeconds: 0.3, minGraceSeconds: 0.1 });
+    let tab = o;
+    for (let i = 0; i < 3; i++) {
+      // The old tab is still connected, as when the site is opened again.
+      tab.reconnection.enabled = false;
+      tab = (await colyseus.sdk.reconnect(tab.reconnectionToken)) as typeof o;
+      await sleep(250);
+      assert.strictEqual(room.state.phase, Phase.PLAYING);
+      assert.strictEqual(room.state.players.get(o.sessionId)?.connected, true);
+    }
+    await move(room, x, 0);
+    await move(room, tab, 4);
+    assert.strictEqual(room.state.oMarks, "4");
+  });
+
+  it("plays whole matches against a computer, which is always up for another", async () => {
     const room = (await colyseus.createRoom(TICTACTOE, {})) as unknown as TicTacToeRoom;
-    const host = await colyseus.connectTo(room, { nickname: "Xena" });
-    host.send(LobbyMsg.ADD_BOT, {});
-    await sleep(100);
-    assert.strictEqual(room.state.players.size, 1, "no bot was seated");
+    // The person never taps, so the clock plays for them.
+    Object.assign(room, { roundPauseMs: 5, scrambleMs: 0, botThinkMs: 5, turnSeconds: 1, secondMs: 5 });
+    const ann = await colyseus.connectTo(room, { nickname: "Ann" });
+    ann.send(LobbyMsg.ADD_BOT, { level: "hard" });
+    await until(() => room.state.players.size === 2);
+    ann.send(LobbyMsg.START, {});
+    for (let match = 0; match < 2; match++) {
+      await until(() => room.state.phase === Phase.ENDED, 10_000);
+      assert.match(room.state.endReason, /^(win:[01]|draw)$/);
+      assert.strictEqual(inside(room).awayBudgetSeconds, undefined, "a computer doesn't mind waiting");
+      ann.send(LobbyMsg.REMATCH, {});
+      await until(() => room.state.phase === Phase.PLAYING);
+    }
+  });
+
+  it("takes a computer's level from the host, and falls back to easy", async () => {
+    for (const [asked, given] of [[{ level: "medium" }, "medium"], [{ level: "genius" }, "easy"], [null, "easy"]] as const) {
+      const room = (await colyseus.createRoom(TICTACTOE, {})) as unknown as TicTacToeRoom;
+      const host = await colyseus.connectTo(room, { nickname: "Ann" });
+      host.send(LobbyMsg.ADD_BOT, asked);
+      await until(() => room.state.players.size === 2);
+      const bot = [...room.state.players.values()].find((p) => p.isBot) as TicTacToePlayer;
+      assert.strictEqual(bot.level, given);
+    }
   });
 });

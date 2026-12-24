@@ -32,7 +32,7 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 | Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs, none of which crash or freeze a race. **Waiting for the owner to choose what gets fixed.** |
 | Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64. Five art runs are left. |
 | The Perfect Palace (`perfectpalace`) | Gameplay review in progress. Likely the next overhaul. |
-| Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. The owner chose a new version, **Fade**. Shared bugs first, then its rules. Look not chosen yet. |
+| Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. Now plays **Fade**, with computer players. Look: Temple of Embers. The board is a stand-in; the style test, art and full-screen screens are next. |
 | Catan, Splendor, Paper.io, Arena | Not started. They open Game Night's old lobby after START. |
 | Old Space Chase (`spacechase`) | Kept on purpose, with no arcade cabinet. Don't delete it until the owner asks. |
 
@@ -54,8 +54,9 @@ Later ideas: three zones on the board (needs new art), faster races with 5 or 6 
 - **From round 2** each round opens with two X and two O already on the board, picked only from layouts the solver proved fair.
 - **Quitting** gives the other player the win. Losing signal pauses your clock, up to two minutes in total per match.
 - **Computer opponents:** easy, medium and hard, starting on easy.
-- **Order:** the shared bugs from the review, then the rules and computer players, then the look.
-- **Still open:** the look. Mockups of Reactor, Monster Lockers and Temple of Embers are with the owner.
+- **Look:** Temple of Embers. X is two crossed fire swords, O is a water serpent biting its tail, and the oldest mark cracks and crumbles. The owner wants really good generated images. The style test prompts are in `art-prompts/fade-style-tests.md`.
+- **Chosen while building, easy to change:** 15 seconds a turn (then the game places a mark for you), at most 30 marks a round, at most 7 rounds.
+- **Next:** pick the painting style, write the art list, then Fade's own full-screen title, waiting, match and results screens. The arcade cabinet still shows neon machinery and will need a new picture.
 
 ## Water Fight: open items
 
