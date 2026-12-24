@@ -10,6 +10,7 @@ import {
   ARENA_WIDTH,
   ArenaMsg,
   type ArenaPlayer,
+  ConnectionMsg,
   LobbyMsg,
   Phase,
 } from "@backbone/shared";
@@ -160,5 +161,52 @@ describe("dot arena", () => {
 
     await until(() => room.state.phase === Phase.ENDED, 5000);
     assert.strictEqual(room.state.endReason, `win:${me.seat}`);
+  });
+
+  it("keeps everyone on the results screen, however long they stay", async () => {
+    const { room, a, b } = await startedGame();
+    playerOf(room, a.sessionId).score = 9;
+    const pellet = room.state.pellets.values().next().value!;
+    pellet.x = playerOf(room, a.sessionId).x;
+    pellet.y = playerOf(room, a.sessionId).y;
+    a.send(ArenaMsg.INPUT, { dx: 1, dy: 0 });
+    await until(() => room.state.phase === Phase.ENDED);
+
+    // The room clock has to keep running: the messages-per-second count needs it.
+    const before = room.clock.currentTime;
+    await sleep(300);
+    assert.ok(room.clock.currentTime - before > 150, "the room clock runs after the game");
+
+    // Four and a half minutes of keepalives (one every 4 s), sent in two seconds.
+    let dropped = false;
+    a.onLeave(() => (dropped = true));
+    for (let n = 0; n < 68; n++) {
+      a.send(ConnectionMsg.HEARTBEAT);
+      await sleep(30);
+    }
+    assert.ok(!dropped && playerOf(room, a.sessionId).connected, "still there");
+
+    // And the loop starts again for a rematch.
+    a.send(LobbyMsg.REMATCH, {});
+    b.send(LobbyMsg.REMATCH, {});
+    await until(() => room.state.phase === Phase.PLAYING);
+    const me = playerOf(room, a.sessionId);
+    me.x = ARENA_WIDTH / 2;
+    a.send(ArenaMsg.INPUT, { dx: 1, dy: 0 });
+    await until(() => me.x > ARENA_WIDTH / 2 + 10);
+  });
+
+  it("survives a wifi stall: steering that piled up arrives all at once", async () => {
+    const { room, a } = await startedGame();
+    let dropped = false;
+    a.onLeave(() => (dropped = true));
+    // Ten seconds of steering at 20 a second.
+    for (let n = 0; n < 200; n++) a.send(ArenaMsg.INPUT, { dx: Math.cos(n), dy: Math.sin(n) });
+    await sleep(300);
+    assert.ok(!dropped && playerOf(room, a.sessionId).connected, "still in the game");
+
+    // A flood is still a flood.
+    for (let n = 0; n < 2000; n++) a.send(ArenaMsg.INPUT, { dx: 1, dy: 0 });
+    await until(() => dropped);
   });
 });

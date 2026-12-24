@@ -156,6 +156,24 @@ describe("tic-tac-toe", () => {
     await until(() => room.state.currentTurn === x.sessionId, 1500); // now it runs, and runs out
   });
 
+  it("moving to a second tab is not quitting and costs no away time", async () => {
+    const { room, x, o } = await startedGame();
+    Object.assign(room, { awayBudgetSeconds: 0.3, minGraceSeconds: 0.1 });
+    let tab = o;
+    for (let i = 0; i < 3; i++) {
+      // The old tab is still connected, as when the site is opened again.
+      tab.reconnection.enabled = false;
+      tab = (await colyseus.sdk.reconnect(tab.reconnectionToken)) as typeof o;
+      await sleep(250);
+      assert.strictEqual(room.state.phase, Phase.PLAYING);
+      assert.strictEqual(room.state.players.get(o.sessionId)?.connected, true);
+    }
+    x.send(TicTacToeMsg.MOVE, { cell: 0 });
+    await until(() => room.state.currentTurn === o.sessionId);
+    tab.send(TicTacToeMsg.MOVE, { cell: 4 });
+    await until(() => room.state.board[4] === 2);
+  });
+
   it("skips a connected player who takes too long", async () => {
     const { room, x, o } = await startedGame();
     setTurnSeconds(room, 0.3);

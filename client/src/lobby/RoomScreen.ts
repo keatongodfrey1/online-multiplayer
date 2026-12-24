@@ -83,6 +83,11 @@ export class RoomScreen {
       this.render();
     });
 
+    // The same player opened the game somewhere else in this browser.
+    this.room.onMessage(ServerMsg.MOVED, () =>
+      this.exitToHome("You're playing this game in another tab. To play here instead, refresh this page.")
+    );
+
     // Kicked by the host. The KICKED message is reliable, but the socket close
     // that follows is not: hosting proxies can turn the server's clean close
     // into an abnormal one, which the SDK would treat as a dropped connection

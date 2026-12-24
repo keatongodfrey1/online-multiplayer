@@ -313,7 +313,22 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     }
   }
 
-  async onDrop(client: Client, code?: number) {
+  /**
+   * Colyseus asks this when somebody comes back with a token. If the old
+   * connection still looks alive (a second tab, or a phone that changed
+   * networks) it closes that one, so say why first.
+   */
+  override checkReconnectionToken(token: string) {
+    this.clients.find((c) => c.reconnectionToken === token)?.send(ServerMsg.MOVED, {});
+    return super.checkReconnectionToken(token);
+  }
+
+  /**
+   * Don't wait here for the player to come back. When Colyseus closes a
+   * connection itself, it does so only once this returns, and by then the old
+   * client object would point at the player's NEW connection and close that.
+   */
+  onDrop(client: Client, code?: number) {
     const player = this.state.players.get(client.sessionId);
     if (!player) return;
 
@@ -322,25 +337,28 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
     // "manual": we time the grace period ourselves, so that a game starting
     // while someone is away can give them the in-game grace instead.
+    const { sessionId } = client;
     const reconnection = this.allowReconnection(client, "manual");
-    this.pendingReconnections.set(client.sessionId, reconnection);
-    this.armGraceTimer(client.sessionId);
+    this.pendingReconnections.set(sessionId, reconnection);
+    this.armGraceTimer(sessionId);
     const droppedAt = Date.now();
-    try {
-      await reconnection;
-      // Success path is handled by onReconnect().
-    } catch {
+    const settled = () => {
+      const away = Date.now() - Math.max(droppedAt, this.startedAt);
+      this.awayMs.set(sessionId, (this.awayMs.get(sessionId) ?? 0) + away);
+      // They may have dropped again already: that drop has its own timer.
+      if (this.pendingReconnections.get(sessionId) !== reconnection) return;
+      clearTimeout(this.graceTimers.get(sessionId));
+      this.graceTimers.delete(sessionId);
+      this.pendingReconnections.delete(sessionId);
+    };
+    reconnection.then(settled, () => {
       // Grace period expired, the player was kicked, or the room is
       // disposing. onLeave performs the permanent removal too;
       // removePlayerForGood is idempotent either way.
-      this.removePlayerForGood(client.sessionId);
-    } finally {
-      clearTimeout(this.graceTimers.get(client.sessionId));
-      this.graceTimers.delete(client.sessionId);
-      this.pendingReconnections.delete(client.sessionId);
-      const away = Date.now() - Math.max(droppedAt, this.startedAt);
-      this.awayMs.set(client.sessionId, (this.awayMs.get(client.sessionId) ?? 0) + away);
-    }
+      settled();
+      this.removePlayerForGood(sessionId);
+    });
+    // Success is handled by onReconnect().
   }
 
   /** (Re)start the countdown on a disconnected player's held seat. */

@@ -51,6 +51,8 @@ export const LobbyMsg = {
 export const ServerMsg = {
   /** Sent when the player was kicked by the host. */
   KICKED: "lobby/kicked",
+  /** Sent to the old connection when the same player opens the game in another tab. */
+  MOVED: "lobby/moved",
   /** Reply to LobbyMsg.SAVE: the save blob, for the host to store locally. */
   SAVE_DATA: "lobby/saveData",
 } as const;
