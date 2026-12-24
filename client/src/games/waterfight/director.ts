@@ -13,7 +13,7 @@ import { inTheAir, lookOf, type Seat, type Table } from "./table.js";
 /** The words and cards that go over the pictures. The view draws them. */
 export interface Captions {
   /** A card, event or move with its name and effect, for this long on the stage clock. */
-  banner(kind: string, who: string, seconds: number, tone?: "event" | "played" | "move"): void;
+  banner(kind: string, who: string, seconds: number, tone?: "event" | "played" | "move", fighter?: string): void;
   flip(verdict: string): void;
   rolled(seat: number, total: number): void;
   hearts(seat: number, change: number): void;
@@ -218,6 +218,8 @@ export class Director {
         if (a.act && a.act.dur > 1e8) relax(a);
         const how = b.detail === "umbrella" ? "umbrella" : b.detail === "guardian" ? "wall" : "miss";
         play(how === "miss" ? "dodge" : "block");
+        // The game keeps it secret when the card was really a Wild, which works as a Dodge: same card for both.
+        if (how === "miss") cap.banner("miss", name(b.seat), sec, "played", next.seats.find((p) => p.seat === b.seat)?.fighter);
         return block(s, a, this.incoming(b.seat, "basic"), how);
       }
       case "react": {

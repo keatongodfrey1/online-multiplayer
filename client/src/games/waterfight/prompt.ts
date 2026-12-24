@@ -204,7 +204,7 @@ export class Prompt {
       const does = { MOVE: "is choosing", SPLASH_DRAW: "is drawing the splash", POWER_SAVE: "missed" }[t.waiting] ?? "is reacting";
       return { say: this.strip(`${name(who)} ${does}…`, "", "quiet"), acts: "" };
     }
-    const use = (kind: string, label: string, payload: object, cls = ""): string => btn(`${icon(kind)}${label}`, "answer", { value: JSON.stringify(payload), cls });
+    const use = (kind: string, label: string, payload: object, cls = ""): string => btn(`${icon(kind, "", this.me()?.fighter)}${label}`, "answer", { value: JSON.stringify(payload), cls });
     if (this.pickIsCard() && t.waiting !== "MOVE") {
       const m = this.answers(use, name);
       return { say: this.strip(e(cardName(this.pick)), e(cardDesc(this.pick))), acts: m.acts };
@@ -354,7 +354,7 @@ export class Prompt {
       if (!e.dataset.v) {
         (e as HTMLButtonElement).type = "button";
         e.dataset.v = kind;
-        e.innerHTML = `${cardFace(kind)}<i class="many"></i>`;
+        e.innerHTML = `${cardFace(kind, this.me()?.fighter)}<i class="many"></i>`;
       }
       e.dataset.go = loose ? "drop" : "card";
       e.className = `wf-card${on ? " sel" : ""}${dim ? " dim" : ""}`;
@@ -400,7 +400,7 @@ export class Prompt {
     const sell = open && this.buying.size
       ? `<div class="sell"><span>You pay with</span>${piles(t.hand).filter((p) => coinValue(p.kind) > 0).map(({ kind, ids }) => {
           const n = ids.filter((id) => this.selling.has(id)).length;
-          return `<button type="button" class="wf-card ${n ? "sel" : "dim"}" data-go="sell" data-v="${kind}" aria-pressed="${n > 0}" aria-label="${escapeHtml(cardName(kind))}, ${coinValue(kind)} coins each, paying with ${n} of ${ids.length}">${cardFace(kind)}<i class="many">${n}/${ids.length}</i></button>`;
+          return `<button type="button" class="wf-card ${n ? "sel" : "dim"}" data-go="sell" data-v="${kind}" aria-pressed="${n > 0}" aria-label="${escapeHtml(cardName(kind))}, ${coinValue(kind)} coins each, paying with ${n} of ${ids.length}">${cardFace(kind, this.me()?.fighter)}<i class="many">${n}/${ids.length}</i></button>`;
         }).join("")}</div>` : "";
     const extra = paying - cost;
     const act = this.vip

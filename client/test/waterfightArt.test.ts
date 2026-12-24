@@ -41,6 +41,14 @@ describe("water fight art", () => {
     assert.ok(cardFace("umbrella").includes(cardFace("umbrella").includes("<img") ? "card_umbrella.webp" : "<svg"));
   });
 
+  it("puts each fighter on their own Dodge card, and nobody's on it when fighters are off", () => {
+    for (const f of FIGHTER_IDS) {
+      assert.ok(cardFace("miss", f).includes(`card_dodge_${f}.webp`), f);
+      assert.equal(cardFace("balloon", f), cardFace("balloon"), "only the Dodge card is personal");
+    }
+    assert.ok(cardFace("miss", "").includes("card_dodge.webp"));
+  });
+
   it("draws and explains every card and event without emoji", () => {
     for (const k of [...ORDER, ...EVENT_KINDS]) {
       const face = ORDER.includes(k) ? cardFace(k) : icon(k);

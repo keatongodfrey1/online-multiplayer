@@ -139,13 +139,14 @@ export interface BalloonLook {
   main: string;
   dark: string;
   dots: string;
+  /** Steel bands around it, for the ones that need holding together. */
+  bands?: string;
 }
 /** The basic balloon is blue, like its painted card. */
 export const BASIC: BalloonLook = { main: "#2f9dff", dark: "#1550b8", dots: "#8fdcff" };
-const RED: BalloonLook = { main: "#ff3b3b", dark: "#b5123a", dots: "#ff8b5e" };
 export const BALLOONS: Record<string, BalloonLook> = {
   basic: BASIC,
-  mega: RED,
+  mega: { main: "#2c6fd6", dark: "#12306f", dots: "#8fc0ff", bands: "#39404f" },
   giant: { main: "#a24bff", dark: "#5a17a8", dots: "#d79bff" },
   golden: { main: "#ffc21a", dark: "#c46a00", dots: "#fff19a" },
   flashflood: { main: "#19c8e8", dark: "#0a5fae", dots: "#a9f4ff" },
@@ -210,6 +211,24 @@ export function balloon(g: G, x: number, y: number, r: number, frame: number, di
       g.arc(-r * 0.75 + i * r * 0.17 + (j % 2) * r * 0.085, -r * 0.75 + j * r * 0.15, r * 0.05 * (1 - j * 0.13), 0, 7);
       g.fill();
     }
+  if (look.bands) {
+    for (const [x, w] of [[-0.42, 0.26], [0.42, 0.26]] as const) {
+      g.beginPath();
+      g.ellipse(x * r, 0, r * w, r * 1.02, 0, -Math.PI / 2, Math.PI / 2, x < 0);
+      g.strokeStyle = INK;
+      g.lineWidth = r * 0.27;
+      g.stroke();
+      g.strokeStyle = look.bands;
+      g.lineWidth = r * 0.17;
+      g.stroke();
+      g.fillStyle = "#c9d3e6";
+      for (const a of [-1, -0.4, 0.2, 0.8]) {
+        g.beginPath();
+        g.arc(x * r + Math.sign(x) * Math.cos(a) * r * w, Math.sin(a) * r * 1.02, r * 0.045, 0, 7);
+        g.fill();
+      }
+    }
+  }
   g.restore();
   g.beginPath();
   g.ellipse(r * 0.34, -r * 0.46, r * 0.26, r * 0.11, 0.6, 0, 7);

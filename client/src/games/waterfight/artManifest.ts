@@ -601,7 +601,31 @@ export const MANIFEST: {
   ],
   "card_dodge": [
    440,
-   428
+   419
+  ],
+  "card_dodge_guardian": [
+   376,
+   440
+  ],
+  "card_dodge_speedster": [
+   440,
+   401
+  ],
+  "card_dodge_striker": [
+   320,
+   440
+  ],
+  "card_dodge_survivor": [
+   298,
+   440
+  ],
+  "card_dodge_trickster": [
+   426,
+   440
+  ],
+  "card_dodge_tycoon": [
+   303,
+   440
   ],
   "card_event": [
    381,
@@ -619,6 +643,10 @@ export const MANIFEST: {
    440,
    402
   ],
+  "card_golden": [
+   432,
+   440
+  ],
   "card_hiddenstash": [
    437,
    440
@@ -634,6 +662,10 @@ export const MANIFEST: {
   "card_lifeguard": [
    440,
    431
+  ],
+  "card_mega": [
+   440,
+   416
   ],
   "card_needle": [
    440,
@@ -674,6 +706,10 @@ export const MANIFEST: {
   "card_treasure": [
    434,
    440
+  ],
+  "card_triplesplash": [
+   440,
+   428
   ],
   "card_umbrella": [
    440,

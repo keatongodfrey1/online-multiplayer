@@ -6,28 +6,28 @@ Everything here has a clean inked stand-in today, so nothing is broken without i
 If a picture is uploaded twice, the newest wins.
 
 Already in and used: all six fighters with every pose, the logo, fighter names, moves, modes, STORM CLOUD,
-ten action words, the arena, the main-deck cards, every Defense and Mischief card, two Attack cards, hearts, the coin and the Storm Cloud.
+ten action words, the arena, the main-deck cards, every Defense and Mischief card, five Attack cards, hearts, the coin and the Storm Cloud.
 
-## 1. Seven Attack cards to upload again
+## 1. Four Attack cards
 
-The pictures in `water_fight_cards_attack.zip` look saved under the wrong names, so these seven still use inked
-stand-ins. `card_launcher` and `card_rapidfire` are in and look right. Every Defense and Mischief card is in.
-
-| File | What is in the zip under that name |
+| File | Card |
 |---|---|
-| `card_mega` | Three balloons on a splash (looks like Triple Splash) |
-| `card_triplesplash` | Two orange balloons with lightning (looks like a second Rapid Fire) |
-| `card_golden` | The Storm Cloud (an exact copy of `storm_cloud`) |
-| `card_soaker` | A golden balloon (looks like Golden) |
-| `card_splashzone` | An exact copy of `card_wild` |
-| `card_giant` | An exact copy of `card_power_throw` |
-| `card_flashflood` | A big blue balloon in iron bands and a chain (this is the Mega picture) |
+| `card_splashzone` | Splash Zone |
+| `card_giant` | Giant |
+| `card_soaker` | Soaker |
+| `card_flashflood` | Flash Flood |
 
 PNG, transparent, 1024 x 1024 or larger, one object, no frame, no words. Shown in the hand, in the shop, when
 somebody plays the card, and in How to play. Upload the corrected files under these names and they go in by
 themselves.
 
-The balloons in the air match their cards: the basic one is blue (painted), Mega is red, Giant is purple and
+The importer already knows that some files in `water_fight_cards_attack.zip` have the wrong names: it uses the
+Mega, Triple Splash and Golden paintings where they belong and ignores the copies. A corrected upload wins.
+
+**Dodge cards** are personal. The importer builds one for each fighter from their `<fighter>_dodge` pose and the
+balloon in `dodge_a3_slide_under`. A painting named `card_dodge_<fighter>` replaces the built one.
+
+The balloons in the air match their cards: the basic one is blue (painted), Mega is blue with steel bands, Giant is purple and
 Golden is gold. Keep those colors, or tell the code session which changed.
 
 ## 2. Events

@@ -27,11 +27,15 @@ LETTER_WIDTH = 1000
 # A few poses were drawn bigger or smaller than the rest of their fighter. 1 = as drawn.
 FIT = {"survivor_soaked": 0.8, "survivor_dodge": 0.86, "trickster_win": 1.16, "trickster_throw": 1.08}
 
-# Pictures saved under another card's name (first letters of the file's md5). A corrected upload is a
-# different file, so it goes straight in; nothing needs changing here.
-MIXED_UP = {"card_mega": "925e1ce91289", "card_triplesplash": "86a53f5413f9", "card_golden": "56cf8e69abaa",
-            "card_splashzone": "6a7c8e1f371a", "card_giant": "8322a8f8ae70", "card_soaker": "c176fe3e5cc5",
-            "card_flashflood": "c936c96fc2f9"}
+# Pictures that were saved under another card's name (first letters of the file's md5): what each one really
+# is, or None when it is only a copy. A corrected upload is a different file and newer, so it simply wins.
+REALLY = {"c936c96fc2f9": "card_mega", "925e1ce91289": "card_triplesplash", "c176fe3e5cc5": "card_golden",
+          "86a53f5413f9": None, "56cf8e69abaa": None, "6a7c8e1f371a": None, "8322a8f8ae70": None}
+COPIES = {"card_triplesplash", "card_golden", "card_splashzone", "card_giant"}  # the names those copies have
+# The Dodge card everybody has when fighters are off. Its balloon also flies over each fighter's own Dodge card.
+DODGE = "dodge_a3_slide_under"
+# Which way each fighter slides, so their afterimages trail behind them.
+TRAILS_LEFT = {"striker", "trickster", "tycoon"}
 
 
 def clean(name):
@@ -48,6 +52,13 @@ def uploaded(path):
 def collect():
     found = {}
     def add(name, when, data, where):
+        md5 = hashlib.md5(data).hexdigest()[:12]
+        if name.startswith("card_") and md5 in REALLY and (REALLY[md5] or name in COPIES):
+            name = REALLY[md5]
+            if not name:
+                return
+        if name == DODGE:
+            add("card_dodge", when, data, where)  # the owner's pick; a newer card_dodge would replace it
         if name not in found or when >= found[name][0]:
             found[name] = (when, data, where)
     for z in sorted(SRC.glob("water_fight_*.zip")):
@@ -121,8 +132,57 @@ def cut_out(img):
     return out
 
 
+def blob(alpha, seed):
+    """The connected shape around a point, worked out at a quarter of the size."""
+    small = alpha.resize((alpha.width // 4, alpha.height // 4), Image.BOX).point(lambda v: 255 if v > 70 else 0)
+    ImageDraw.floodfill(small, (seed[0] // 4, seed[1] // 4), 128)
+    return small.point(lambda v: 255 if v == 128 else 0).filter(ImageFilter.MaxFilter(5)).resize(alpha.size, Image.BILINEAR)
+
+
+def dodge_balloon(img):
+    """The red balloon and its water from the Dodge picture, without the figure sliding under it."""
+    alpha = img.getchannel("A")
+    balloon, figure = np.asarray(blob(alpha, (1150, 430))), np.asarray(blob(alpha, (1400, 1150)))
+    a = np.asarray(alpha).copy()
+    rows = np.arange(a.shape[0])[:, None]
+    a[(balloon < 100) & ((rows > 860) | (figure > 100))] = 0
+    out = img.copy()
+    out.putalpha(Image.fromarray(a))
+    return trim(out, 40)
+
+
+def dodge_card(f, pose, balloon):
+    """A fighter's own Dodge card: them sliding clear, two afterimages, and the balloon that missed."""
+    size, side = 2000, -1 if f in TRAILS_LEFT else 1
+    k = min(1000 / pose.height, 1150 / pose.width)
+    pose = pose.resize((round(pose.width * k), round(pose.height * k)), Image.LANCZOS)
+    x, y = (size - pose.width) // 2, size - pose.height - 100
+    card = Image.new("RGBA", (size, size))
+    for step, color, see in ((2, (176, 92, 255), 0.62), (1, (0, 229, 255), 0.74)):
+        ghost = Image.blend(pose.convert("RGB"), Image.new("RGB", pose.size, color), 0.62).convert("RGBA")
+        ghost.putalpha(pose.getchannel("A").point(lambda v: round(v * see)))
+        card.alpha_composite(ghost, (x + side * 130 * step, y - 70 * step))
+    card.alpha_composite(pose, (x, y))
+    # The balloon comes down as low as it can, a little left or right, without touching the fighter.
+    b = balloon.resize((680, round(balloon.height * 680 / balloon.width)), Image.LANCZOS)
+    solid = Image.new("L", (size, size))
+    solid.paste(pose.getchannel("A").point(lambda v: 255 if v > 60 else 0), (x, y))
+    body = np.asarray(solid.filter(ImageFilter.MaxFilter(9)).resize((250, 250), Image.BOX)) > 100
+    shot = np.asarray(b.getchannel("A").resize((b.width // 8, b.height // 8), Image.BOX)) > 60
+    best = (0, (size - b.width) // 2)
+    middle = (size - b.width) // 2
+    for bx in range(middle - 280, middle + 281, 40):
+        by = 0
+        while by + b.height + 8 < size - 500 and not (body[by // 8 + 1:][: shot.shape[0], bx // 8 : bx // 8 + shot.shape[1]] & shot).any():
+            by += 8
+        best = max(best, (by, bx))
+    card.alpha_composite(b, (best[1], best[0]))
+    return trim(card, 40)
+
+
 def main():
     art, poses, letters, pictures, notes = collect(), {}, {}, {}, []
+    dodges = {}
     for f in FIGHTERS:
         have, sheet = {}, {}
         for p in POSES:
@@ -141,6 +201,8 @@ def main():
         for p, img in have.items():
             k = 900 / img.width if p == "portrait" else scale * FIT.get(f"{f}_{p}", 1) * sheet.get("ready", 1) / sheet.get(p, sheet.get("ready", 1))
             img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
+            if p == "dodge":
+                dodges[f] = img
             save(img, f"fighters/{f}_{p}")
             mx, my = muzzle(img)
             poses[f]["poses"][p] = {
@@ -158,9 +220,6 @@ def main():
             save(img, f"letters/{name}")
             letters[name] = [img.width, img.height]
         elif PICTURE.match(name):
-            if hashlib.md5(data).hexdigest().startswith(MIXED_UP.get(name, "-")):
-                notes.append(f"{name}: skipped, it looks like another card's picture")
-                continue
             img = Image.open(io.BytesIO(data))
             if "A" not in img.getbands() and name != "card_back" and not name.startswith("event_"):
                 notes.append(f"{name}: skipped, its background is not transparent")
@@ -174,6 +233,16 @@ def main():
             to, width = SCENES[name]
             img = Image.open(io.BytesIO(data)).convert("RGB")
             save(img.resize((width, round(img.height * width / img.width)), Image.LANCZOS), to, 80)
+    if DODGE in art:
+        balloon = dodge_balloon(Image.open(io.BytesIO(art[DODGE][1])).convert("RGBA"))
+        for f, pose in dodges.items():
+            if f"card_dodge_{f}" in pictures:
+                continue  # painted by hand
+            img = dodge_card(f, pose, balloon)
+            img.thumbnail((440, 440), Image.LANCZOS)
+            save(img, f"pictures/card_dodge_{f}")
+            pictures[f"card_dodge_{f}"] = [img.width, img.height]
+        pictures = dict(sorted(pictures.items()))
     body = json.dumps({"fighters": poses, "letters": letters, "pictures": pictures}, indent=1)
     MANIFEST.write_text(
         "/** Written by scripts/import-waterfight-art.py (npm run art:waterfight). Don't edit by hand. */\n"

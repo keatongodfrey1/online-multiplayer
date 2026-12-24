@@ -261,7 +261,7 @@ export class FightView implements GameView, Captions {
     }
     // The room sends the last one again after a refresh.
     if (!p.cards.length || (seen === key && Date.now() - this.mountedAt < 5000)) return;
-    const faces = p.cards.map((c) => cardFace(c.kind)).join("");
+    const faces = p.cards.map((c) => cardFace(c.kind, this.fighterOf(p.kind === "hand" ? p.ofSeat : this.shown.me))).join("");
     const peek = p.kind === "deck-top" || p.kind === "hand";
     const title = p.kind === "deck-top" ? "Next in the draw pile" : p.kind === "hand" ? `${escapeHtml(this.nameOf(p.ofSeat))}'s hand` : p.kind === "lost" ? "You lost" : "You got";
     const el = document.createElement("div");
@@ -291,12 +291,15 @@ export class FightView implements GameView, Captions {
     this.over.appendChild(el);
     void this.s.wait(seconds).then(() => el.remove());
   }
-  banner(kind: string, who: string, seconds: number, tone: "event" | "played" | "move" = "played"): void {
+  private fighterOf(seat: number): string {
+    return seatOf(this.shown, seat)?.fighter ?? "";
+  }
+  banner(kind: string, who: string, seconds: number, tone: "event" | "played" | "move" = "played", fighter = ""): void {
     const x = explain(kind);
     if (!x) return;
     // "Chip attacks You" reads wrong.
     const line = who.replace(/^You (\w+)s\b/, "You $1").replace(/ on You$/, " on you").replace(/attacks You$/, "attacks you").replace(/^You play/, "You play");
-    const pic = tone === "played" ? cardFace(kind) : tone === "move" ? "" : `<span class="big-ico">${icon(kind)}</span>`;
+    const pic = tone === "played" ? cardFace(kind, fighter) : tone === "move" ? "" : `<span class="big-ico">${icon(kind)}</span>`;
     this.overlay(`wf-banner ${tone}`, `${pic}<div class="wf-strip"><small>${escapeHtml(line)}${tone === "event" ? ` ${who === "You" ? "draw" : "draws"} an event` : ""}</small>${tone === "move" ? "" : `<b>${escapeHtml(x.name)}</b>`}<span>${escapeHtml(x.desc)}</span></div>`, Math.max(seconds, 1.4));
   }
   private note(text: string, seconds: number): void {

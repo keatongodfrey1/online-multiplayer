@@ -145,8 +145,9 @@ const paintingName = (kind: string): string => {
 const drawn = (name: string, cls: string): string =>
   `<svg class="wf-ico ${cls}" viewBox="-4 -4 108 108" aria-hidden="true"><g stroke="${K}" stroke-width="5.500" stroke-linejoin="round" stroke-linecap="round">${ICONS[name] ?? ICONS.wild}</g></svg>`;
 /** A picture of a card, event or button: painted when there is one, inked by hand until then. */
-export const icon = (name: string, cls = ""): string => {
-  const art = painting(paintingName(name));
+export const icon = (name: string, cls = "", fighter = ""): string => {
+  // A Dodge shows whoever is dodging, when they have a fighter.
+  const art = (name === "miss" && fighter && painting(`card_dodge_${fighter}`)) || painting(paintingName(name));
   return art ? `<img class="wf-ico ${art.includes("/event_") ? "scene" : ""} ${cls}" src="${art}" alt="" draggable="false">` : drawn(name, cls);
 };
 export const hasIcon = (name: string): boolean => name in ICONS;
@@ -162,6 +163,6 @@ export function family(kind: string): Family {
 }
 
 /** The printed front of a card (no text to read except its name; one tap explains it). */
-export const cardFace = (kind: string): string =>
-  `<span class="wf-face ${family(kind)}"><span class="wf-face-in">${icon(kind)}<b>${cardName(kind)}</b></span></span>`;
+export const cardFace = (kind: string, fighter = ""): string =>
+  `<span class="wf-face ${family(kind)}"><span class="wf-face-in">${icon(kind, "", fighter)}<b>${cardName(kind)}</b></span></span>`;
 export const cardBackFace = (): string => `<span class="wf-face back"><span class="wf-face-in">${drawn("balloon", "")}</span></span>`;
