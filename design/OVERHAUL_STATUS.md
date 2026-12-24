@@ -32,7 +32,8 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 | Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs, none of which crash or freeze a race. **Waiting for the owner to choose what gets fixed.** |
 | Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64. Five art runs are left. |
 | The Perfect Palace (`perfectpalace`) | Gameplay review in progress. Likely the next overhaul. |
-| Catan, Splendor, Paper.io, Tic Tac Toe, Arena | Not started. They open Game Night's old lobby after START. |
+| Catan, Splendor, Paper.io, Tic Tac Toe | Not started. They open Game Night's old lobby after START. |
+| Dot Arena (`arena`) | **Retired Dec 24, 2026** by the owner after its review. No arcade cabinet. The code, tests and cabinet art stay, because it is the framework's real-time example. Don't rebuild it unless the owner asks. |
 | Old Space Chase (`spacechase`) | Kept on purpose, with no arcade cabinet. Don't delete it until the owner asks. |
 
 ## Space Chase: suggested next round
