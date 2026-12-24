@@ -82,14 +82,18 @@ export class GameClient {
       nickname,
     });
     // The SDK's automatic reconnection refreshes the token after each
-    // successful in-page reconnect; keep the stored copy current.
+    // successful in-page reconnect; keep the stored copy current. It sets the
+    // new token just after calling this, so save a moment later: the old token
+    // no longer works, and a refresh with it would lose the seat.
     room.onReconnect(() => {
-      saveSession({
-        reconnectionToken: room.reconnectionToken,
-        code: room.roomId,
-        gameType,
-        nickname,
-      });
+      queueMicrotask(() =>
+        saveSession({
+          reconnectionToken: room.reconnectionToken,
+          code: room.roomId,
+          gameType,
+          nickname,
+        })
+      );
     });
     this.startHeartbeat(room);
   }
@@ -122,6 +126,8 @@ export function isNameProblem(error: unknown): boolean {
 
 export function friendlyJoinError(error: unknown): string {
   const e = error as { code?: number; message?: string };
+  // Colyseus says this before the room can give its own, friendlier reason.
+  if (/ is locked$/i.test(e?.message ?? "")) return "That game is full or has already started.";
   switch (e?.code) {
     case JoinError.INVALID_NICKNAME:
     case JoinError.DUPLICATE_NICKNAME:

@@ -32,6 +32,7 @@ import {
   Phase,
   ServerMsg,
 } from "@backbone/shared";
+import { cleanNickname, nicknameKey } from "./nickname.js";
 import { generateUniqueRoomCode, releaseRoomCode } from "./roomCodes.js";
 import "./encoderConfig.js"; // side effect: raise the schema encode buffer (see file)
 
@@ -88,6 +89,17 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   reconnectionGraceSeconds = 180;
   /** Seconds a disconnected player's seat is held in the lobby. */
   lobbyGraceSeconds = 30;
+  /**
+   * Total seconds each player may be disconnected per game, across all their
+   * drops. Leave undefined for no total (each drop then gets the full grace
+   * period): long games on tablets that fall asleep want that. Set it for short
+   * games, where dropping on purpose would otherwise stall the turn clock.
+   */
+  protected awayBudgetSeconds?: number;
+  /** A drop is always held at least this long, so a page refresh never costs the seat. */
+  protected minGraceSeconds = 10;
+  /** When a leaver ends the game and one player is left, does that player win? */
+  protected lastPlayerWins = false;
 
   // ---- per-game hooks ----------------------------------------------------
   /** Create this game's player object (a BasePlayer subclass instance). */
@@ -185,6 +197,12 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
   /** Pending reconnection handles, so a kick can cancel one. */
   private pendingReconnections = new Map<string, { reject: Function }>();
+  /** When each held seat is given up; restarted if a game starts meanwhile. */
+  private graceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Milliseconds each player has been away this game (see awayBudgetSeconds). */
+  private awayMs = new Map<string, number>();
+  /** When the current game started. */
+  private startedAt = 0;
 
   /** Server->client keepalive timer (see ConnectionMsg); stopped on dispose. */
   private keepAlive?: ReturnType<typeof setInterval>;
@@ -270,7 +288,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       throw new ServerError(JoinError.ROOM_FULL, "This game is full.");
     }
     for (const existing of this.state.players.values()) {
-      if (existing.nickname.toLowerCase() === nickname.toLowerCase()) {
+      if (nicknameKey(existing.nickname) === nicknameKey(nickname)) {
         throw new ServerError(
           JoinError.DUPLICATE_NICKNAME,
           `Someone here is already called "${existing.nickname}". Pick another name.`
@@ -295,30 +313,95 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     }
   }
 
-  async onDrop(client: Client, code?: number) {
+  /**
+   * Colyseus asks this when somebody comes back with a token. If the old
+   * connection still looks alive (a second tab, or a refresh the server hasn't
+   * noticed) it closes that one, so say why first.
+   */
+  override checkReconnectionToken(token: string) {
+    this.clients.find((c) => c.reconnectionToken === token)?.send(ServerMsg.MOVED, {});
+    return this.replaceConnection(token);
+  }
+
+  /**
+   * The page's own automatic reconnect comes here without the check above. If the
+   * signal vanished without a goodbye, the old connection still looks open (we
+   * can't ping it, see app.config.ts), and Colyseus would wait 15 seconds for it
+   * to close and then give up. The token proves it's the same player, so let the
+   * old one go now. No MOVED message: this is the same page coming back.
+   */
+  override hasReservedSeat(sessionId: string, token?: string): boolean {
+    if (token && this.clients.getById(sessionId)?.reconnectionToken === token) this.replaceConnection(token);
+    return super.hasReservedSeat(sessionId, token);
+  }
+
+  /**
+   * Let go of the connection that holds this token, to make room for a new one.
+   * Colyseus closes the old client a moment later, and by then its `ref` may
+   * already be the NEW socket, so tie its leave() to the socket it has now.
+   */
+  private replaceConnection(token: string) {
+    const old = this.clients.find((c) => c.reconnectionToken === token);
+    if (old) {
+      const socket = old.ref as unknown as { close(code?: number, reason?: string): void };
+      old.leave = (code?: number, reason?: string) => socket.close(code, reason);
+    }
+    return super.checkReconnectionToken(token);
+  }
+
+  /**
+   * Don't wait here for the player to come back. When Colyseus closes a
+   * connection itself, it does so only once this returns, and by then the old
+   * client object would point at the player's NEW connection and close that.
+   */
+  onDrop(client: Client, code?: number) {
     const player = this.state.players.get(client.sessionId);
     if (!player) return;
 
     player.connected = false;
     this.onPlayerDropped(player);
 
-    const grace =
-      this.state.phase === Phase.PLAYING
-        ? this.reconnectionGraceSeconds
-        : this.lobbyGraceSeconds;
-    const reconnection = this.allowReconnection(client, grace);
-    this.pendingReconnections.set(client.sessionId, reconnection);
-    try {
-      await reconnection;
-      // Success path is handled by onReconnect().
-    } catch {
+    // "manual": we time the grace period ourselves, so that a game starting
+    // while someone is away can give them the in-game grace instead.
+    const { sessionId } = client;
+    const reconnection = this.allowReconnection(client, "manual");
+    this.pendingReconnections.set(sessionId, reconnection);
+    this.armGraceTimer(sessionId);
+    const droppedAt = Date.now();
+    const settled = () => {
+      const away = Date.now() - Math.max(droppedAt, this.startedAt);
+      this.awayMs.set(sessionId, (this.awayMs.get(sessionId) ?? 0) + away);
+      // They may have dropped again already: that drop has its own timer.
+      if (this.pendingReconnections.get(sessionId) !== reconnection) return;
+      clearTimeout(this.graceTimers.get(sessionId));
+      this.graceTimers.delete(sessionId);
+      this.pendingReconnections.delete(sessionId);
+    };
+    reconnection.then(settled, () => {
       // Grace period expired, the player was kicked, or the room is
       // disposing. onLeave performs the permanent removal too;
       // removePlayerForGood is idempotent either way.
-      this.removePlayerForGood(client.sessionId);
-    } finally {
-      this.pendingReconnections.delete(client.sessionId);
+      settled();
+      this.removePlayerForGood(sessionId);
+    });
+    // Success is handled by onReconnect().
+  }
+
+  /** (Re)start the countdown on a disconnected player's held seat. */
+  private armGraceTimer(sessionId: string): void {
+    clearTimeout(this.graceTimers.get(sessionId));
+    let seconds = this.lobbyGraceSeconds;
+    if (this.state.phase === Phase.PLAYING) {
+      seconds = this.reconnectionGraceSeconds;
+      if (this.awayBudgetSeconds !== undefined) {
+        const left = this.awayBudgetSeconds - (this.awayMs.get(sessionId) ?? 0) / 1000;
+        seconds = Math.min(seconds, Math.max(this.minGraceSeconds, left));
+      }
     }
+    this.graceTimers.set(
+      sessionId,
+      setTimeout(() => this.pendingReconnections.get(sessionId)?.reject(new Error("grace over")), seconds * 1000)
+    );
   }
 
   onReconnect(client: Client) {
@@ -335,6 +418,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
   async onDispose() {
     if (this.keepAlive) clearInterval(this.keepAlive);
+    for (const timer of this.graceTimers.values()) clearTimeout(timer);
     await releaseRoomCode(this.presence, this.roomId);
   }
 
@@ -344,7 +428,9 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   protected endGame(reason: string): void {
     if (this.state.phase !== Phase.PLAYING) return;
     this.state.phase = Phase.ENDED;
-    this.state.endReason = reason;
+    const [last] = [...this.state.players.values()];
+    const lastStanding = this.lastPlayerWins && this.state.players.size === 1 && last;
+    this.state.endReason = reason === EndReason.ABANDONED && lastStanding ? this.winBySeat(last.seat) : reason;
     this.onGameEnded();
   }
 
@@ -364,6 +450,11 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       player.wantsRematch = false;
     }
     this.state.phase = Phase.PLAYING;
+    this.startedAt = Date.now();
+    this.awayMs.clear();
+    // Someone may have dropped in the lobby or on the results: their seat now
+    // gets the in-game grace period, not what was left of the short one.
+    for (const sessionId of this.graceTimers.keys()) this.armGraceTimer(sessionId);
     if (!this.allowLateJoin) {
       void this.lock();
     }
@@ -559,7 +650,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   }
 
   private validateNickname(raw: unknown): string {
-    const nickname = typeof raw === "string" ? raw.trim() : "";
+    const nickname = typeof raw === "string" ? cleanNickname(raw) : "";
     if (
       nickname.length < NICKNAME_MIN_LENGTH ||
       nickname.length > NICKNAME_MAX_LENGTH

@@ -221,6 +221,10 @@ button.subtle {
 .ttt-cell.mine {
   color: var(--accent);
 }
+.ttt-cell.won {
+  background: var(--ok);
+  color: #10131c;
+}
 
 /* Dot Arena */
 #arena-canvas {
@@ -2581,6 +2585,25 @@ button.spl-gem.selected {
   color: var(--muted);
   cursor: default;
   box-shadow: none;
+}
+/* A phone held sideways: keep Start in reach however long the lobby is. */
+@media (max-height: 480px) and (min-width: 640px) {
+  .lobby-screen:not(.results-screen) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+  .lobby-screen:not(.results-screen) .lobby-card {
+    margin: 0;
+  }
+  .lobby-screen:not(.results-screen) > :is(.lobby-start, .lobby-wait, .lobby-card:nth-child(3)) {
+    grid-column: 1 / -1;
+  }
+  .lobby-screen:not(.results-screen) .lobby-start {
+    position: sticky;
+    bottom: 8px;
+  }
 }
 .lobby-wait {
   text-align: center;

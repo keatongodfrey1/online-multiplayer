@@ -38,8 +38,14 @@ export function loadSession(): StoredSession | null {
   }
 }
 
-export function clearSession(): void {
+/**
+ * Forget the stored game. Tabs share the storage, so a tab that is leaving
+ * passes its own token: if the game has moved to another tab, that tab's
+ * session stays.
+ */
+export function clearSession(onlyToken?: string): void {
   try {
+    if (onlyToken && (loadSession()?.reconnectionToken ?? onlyToken) !== onlyToken) return;
     localStorage.removeItem(SESSION_KEY);
   } catch {
     /* ignore */

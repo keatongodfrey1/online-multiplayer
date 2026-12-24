@@ -31,6 +31,16 @@ data older than that will suggest wrong code. In particular:
 | `state = new MyState()` property | `this.setState(new MyState())` |
 | `defineServer({ rooms: { name: defineRoom(Room) } })` | `gameServer.define("name", Room)` |
 
+Three traps already paid for (tests: `server/test/reconnection.test.ts`, `arena.test.ts`):
+- Never `await` the reconnection inside `onDrop`. Colyseus closes the old
+  connection only after `onDrop` returns, and by then that closes the new one.
+- A phone that loses signal often never says goodbye, and hosting proxies stop us
+  pinging, so its old connection looks open for good. `BaseGameRoom` lets the old
+  one go as soon as the same player comes back (`replaceConnection`).
+- `setSimulationInterval(undefined)` also stops the room clock, and with it the
+  messages-per-second count. `TickLoop.stop()` leaves an idle interval instead.
+- In the SDK's `onReconnect`, `room.reconnectionToken` is still the old token.
+
 Versions: `colyseus ^0.17.10`, `@colyseus/sdk ^0.17.42`,
 `@colyseus/schema ^4.0.26`, `@colyseus/tools ^0.17.19`,
 `@colyseus/testing ^0.17.11`, Node 22, Vite 8, TypeScript 5.x,
@@ -131,6 +141,18 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
 - **Turn alerts** (client, `framework/turnAlert.ts`) and **slept-tablet
   recovery** (`framework/wakeUp.ts`): see ADDING_A_GAME.md - turn alerts are
   a default for any turn-based game, not an extra.
+- **Away when a game starts** (always on): their seat gets the in-game grace, not
+  the rest of the lobby's 30 s.
+- **Leaving and stalling** (opt in, for short 2-player games):
+  `lastPlayerWins = true` gives the win to whoever stays instead of ending
+  "abandoned"; `awayBudgetSeconds` caps the total time a player can be
+  disconnected per game, so dropping on purpose can't stall a turn clock. Don't
+  set it on long games: tablets fall asleep. A turn can also pass TO someone who
+  is away, so re-check the clock after every turn change (see
+  `TicTacToeRoom.syncClock`).
+- **Showing how it was won** (client, games without `ownScreens`):
+  `endingHoldMs` in the registry keeps the game's view up that long before the
+  results; the view must draw the ended phase.
 - **Crash-safety** (always on): `BaseGameRoom.onUncaughtException` is defined,
   so Colyseus wraps every message handler, the simulation tick, and clock
   timers - an uncaught throw is logged and swallowed instead of tearing the
