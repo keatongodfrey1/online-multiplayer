@@ -128,12 +128,74 @@ describe("tic-tac-toe", () => {
     }
   });
 
-  it("passes the turn to the remaining player flow when someone quits mid-game", async () => {
+  it("gives the win to the player who stays when someone quits mid-game", async () => {
     const { room, o } = await startedGame();
     await o.leave(true); // consented quit
     await until(() => room.state.phase === Phase.ENDED);
-    assert.strictEqual(room.state.endReason, EndReason.ABANDONED);
+    assert.strictEqual(room.state.endReason, `${EndReason.WIN_PREFIX}0`);
     assert.strictEqual(room.state.currentTurn, "", "turn cleared after game end");
+  });
+
+  /** Shorten the 60 s turn so the clock can be tested. Call before the turn starts. */
+  const setTurnSeconds = (room: TicTacToeRoom, seconds: number) => {
+    (room as unknown as { turns: { opts: { turnSeconds: number } } }).turns.opts.turnSeconds = seconds;
+  };
+
+  it("doesn't run the clock on a player who dropped before their turn came", async () => {
+    const { room, x, o } = await startedGame();
+    setTurnSeconds(room, 0.4);
+    const token = o.reconnectionToken;
+    await o.leave(false);
+    await until(() => room.state.players.get(o.sessionId)?.connected === false);
+    x.send(TicTacToeMsg.MOVE, { cell: 0 });
+    await until(() => room.state.currentTurn === o.sessionId);
+    await sleep(600); // past one turn, short of two (which would come back round)
+    assert.strictEqual(room.state.currentTurn, o.sessionId, "still waiting for them");
+
+    await colyseus.sdk.reconnect(token);
+    await until(() => room.state.currentTurn === x.sessionId, 1500); // now it runs, and runs out
+  });
+
+  it("moving to a second tab is not quitting and costs no away time", async () => {
+    const { room, x, o } = await startedGame();
+    Object.assign(room, { awayBudgetSeconds: 0.3, minGraceSeconds: 0.1 });
+    let tab = o;
+    for (let i = 0; i < 3; i++) {
+      // The old tab is still connected, as when the site is opened again.
+      tab.reconnection.enabled = false;
+      tab = (await colyseus.sdk.reconnect(tab.reconnectionToken)) as typeof o;
+      await sleep(250);
+      assert.strictEqual(room.state.phase, Phase.PLAYING);
+      assert.strictEqual(room.state.players.get(o.sessionId)?.connected, true);
+    }
+    x.send(TicTacToeMsg.MOVE, { cell: 0 });
+    await until(() => room.state.currentTurn === o.sessionId);
+    tab.send(TicTacToeMsg.MOVE, { cell: 4 });
+    await until(() => room.state.board[4] === 2);
+  });
+
+  it("skips a connected player who takes too long", async () => {
+    const { room, x, o } = await startedGame();
+    setTurnSeconds(room, 0.3);
+    x.send(TicTacToeMsg.MOVE, { cell: 0 });
+    await until(() => room.state.currentTurn === o.sessionId);
+    await until(() => room.state.currentTurn === x.sessionId, 1500);
+  });
+
+  it("ends a game stalled by dropping over and over", async () => {
+    const { room, x, o } = await startedGame();
+    Object.assign(room, { awayBudgetSeconds: 0.6, minGraceSeconds: 0.1 });
+    const token = x.reconnectionToken;
+    await x.leave(false);
+    await sleep(400); // within the budget
+    const back = await colyseus.sdk.reconnect(token);
+    await until(() => room.state.players.get(x.sessionId)?.connected === true);
+    assert.strictEqual(room.state.phase, Phase.PLAYING);
+    const dropped = Date.now();
+    await back.leave(false);
+    await until(() => room.state.phase === Phase.ENDED);
+    assert.ok(Date.now() - dropped < 500, "only what was left of the budget");
+    assert.strictEqual(room.state.endReason, `${EndReason.WIN_PREFIX}${room.state.players.get(o.sessionId)!.seat}`);
   });
 
   it("ignores add-bot requests (bots not supported here)", async () => {

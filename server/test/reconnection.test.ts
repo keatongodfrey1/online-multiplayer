@@ -89,6 +89,38 @@ describe("reconnection", () => {
     await assert.rejects(colyseus.sdk.reconnect(token));
   });
 
+  it("gives a player who dropped in the lobby the in-game grace once the game starts", async () => {
+    const room = (await colyseus.createRoom("stub", {})) as unknown as StubRoom;
+    room.lobbyGraceSeconds = 0.4;
+    room.reconnectionGraceSeconds = 5;
+    const host = await colyseus.connectTo(room, { nickname: "Alice" });
+    const guest = await colyseus.connectTo(room, { nickname: "Bob" });
+    const token = guest.reconnectionToken;
+    await guest.leave(false);
+    await until(() => room.state.players.get(guest.sessionId)?.connected === false);
+    host.send(LobbyMsg.START, {});
+    await until(() => room.state.phase === Phase.PLAYING);
+    await sleep(800);
+    assert.strictEqual(room.state.phase, Phase.PLAYING, "the lobby's short grace no longer applies");
+    await colyseus.sdk.reconnect(token);
+    await until(() => room.state.players.get(guest.sessionId)?.connected === true);
+  });
+
+  it("does the same for a player who voted for a rematch and then dropped", async () => {
+    const { room, host, guest } = await startedGame();
+    room.lobbyGraceSeconds = 0.4;
+    room.reconnectionGraceSeconds = 5;
+    (room as unknown as { endGame(reason: string): void }).endGame("draw");
+    guest.send(LobbyMsg.REMATCH, {});
+    await until(() => room.state.players.get(guest.sessionId)?.wantsRematch === true);
+    await guest.leave(false);
+    await until(() => room.state.players.get(guest.sessionId)?.connected === false);
+    host.send(LobbyMsg.REMATCH, {});
+    await until(() => room.state.phase === Phase.PLAYING);
+    await sleep(800);
+    assert.strictEqual(room.state.phase, Phase.PLAYING);
+  });
+
   it("a consented leave does not hold the seat", async () => {
     const { room, guest } = await startedGame();
     const guestSessionId = guest.sessionId;
@@ -156,5 +188,30 @@ describe("reconnection", () => {
     await until(() => room.state.players.get(guest.sessionId)?.connected === false);
     await until(() => !room.state.players.has(guest.sessionId)); // StubRoom grace is 1 second
     assert.strictEqual(room.state.endReason, "abandoned");
+  });
+
+  it("a page whose signal vanished comes back by itself, though the old connection never closed", async () => {
+    const { room, guest } = await startedGame();
+    const seat = room.state.players.get(guest.sessionId)?.seat;
+    let moved = false;
+    let back = false;
+    guest.onMessage(ServerMsg.MOVED, () => (moved = true));
+    guest.onReconnect(() => (back = true));
+    guest.reconnection.minUptime = 0;
+
+    // The page sees the drop; the server hears nothing and keeps the old socket.
+    const { ws } = (guest.connection as unknown as { transport: { ws: { onclose: ((e: object) => void) | null } } }).transport;
+    const dropped = ws.onclose!;
+    ws.onclose = null;
+    dropped({ code: 1006, reason: "" });
+    await until(() => back, 4000);
+    await sleep(300);
+
+    const player = room.state.players.get(guest.sessionId);
+    assert.strictEqual(player?.connected, true);
+    assert.strictEqual(player?.seat, seat, "same seat");
+    assert.strictEqual(room.clients.length, 2, "the old connection is gone");
+    assert.ok(!moved, "it isn't told that the game is in another tab");
+    assert.strictEqual(room.state.phase, Phase.PLAYING);
   });
 });

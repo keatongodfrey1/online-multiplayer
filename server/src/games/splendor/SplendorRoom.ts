@@ -540,14 +540,6 @@ export class SplendorRoom extends BaseGameRoom<SplendorState> {
     return [...this.state.seats].findIndex((seat) => seat.gone);
   }
 
-  protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
-    this.turns?.replace(oldSessionId, newSessionId);
-    // Still the same turn: its clock resumes (syncClock), it doesn't restart.
-    if (this.state.currentTurn === oldSessionId) this.state.currentTurn = newSessionId;
-    this.grantedReserved.delete(oldSessionId);
-    return this.seatOrder.indexOf(oldSessionId);
-  }
-
   protected override reclaimSeat(i: number, player: BasePlayer): void {
     const seat = this.state.seats[i]!;
     this.seatOrder[i] = player.sessionId;

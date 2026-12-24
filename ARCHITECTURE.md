@@ -34,6 +34,9 @@ data older than that will suggest wrong code. In particular:
 Three traps already paid for (tests: `server/test/reconnection.test.ts`, `arena.test.ts`):
 - Never `await` the reconnection inside `onDrop`. Colyseus closes the old
   connection only after `onDrop` returns, and by then that closes the new one.
+- A phone that loses signal often never says goodbye, and hosting proxies stop us
+  pinging, so its old connection looks open for good. `BaseGameRoom` lets the old
+  one go as soon as the same player comes back (`replaceConnection`).
 - `setSimulationInterval(undefined)` also stops the room clock, and with it the
   messages-per-second count. `TickLoop.stop()` leaves an idle interval instead.
 - In the SDK's `onReconnect`, `room.reconnectionToken` is still the old token.
@@ -137,16 +140,23 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
   newcomer with the room code takes over a seat that has fallen to autopilot.
   The framework owns the join policy and the clean "no open seat" rejection;
   the game implements `findReclaimableSeat`/`reclaimSeat`.
-- **Same-name return** (with `supportsReclaim`): a dropped player who joins
-  under their own name from another device gets their own seat back at once.
-  The game implements `seatForHandover` (return the seat index and move
-  anything keyed by the old sessionId); `reclaimSeat` and
-  `onPlayerReconnected` then run as usual.
 - **Winner's name**: `state.winnerName` is stamped by `endGame`. Show it
   instead of looking the seat up - the winner may have left the results.
 - **Turn alerts** (client, `framework/turnAlert.ts`) and **slept-tablet
   recovery** (`framework/wakeUp.ts`): see ADDING_A_GAME.md - turn alerts are
   a default for any turn-based game, not an extra.
+- **Away when a game starts** (always on): their seat gets the in-game grace, not
+  the rest of the lobby's 30 s.
+- **Leaving and stalling** (opt in, for short 2-player games):
+  `lastPlayerWins = true` gives the win to whoever stays instead of ending
+  "abandoned"; `awayBudgetSeconds` caps the total time a player can be
+  disconnected per game, so dropping on purpose can't stall a turn clock. Don't
+  set it on long games: tablets fall asleep. A turn can also pass TO someone who
+  is away, so re-check the clock after every turn change (see
+  `TicTacToeRoom.syncClock`).
+- **Showing how it was won** (client, games without `ownScreens`):
+  `endingHoldMs` in the registry keeps the game's view up that long before the
+  results; the view must draw the ended phase.
 - **Crash-safety** (always on): `BaseGameRoom.onUncaughtException` is defined,
   so Colyseus wraps every message handler, the simulation tick, and clock
   timers - an uncaught throw is logged and swallowed instead of tearing the
@@ -193,8 +203,8 @@ ticks/second; `onTick(dt)` always gets a constant dt). Input pattern:
 player; the tick consumes `loop.inputs`. Clients send inputs only when
 they change, and no faster than the tick rate - the server keeps only the
 latest input per tick, and flooding (e.g. one message per touch-move on a
-phone) trips the room's `maxMessagesPerSecond` cap and drops the
-player into a reconnect, so throttle the send (see `ArenaView.sendInput`). Disconnected
+phone) trips the room's `maxMessagesPerSecond` cap and force-disconnects the
+player, so throttle the send (see `ArenaView.sendInput`). Disconnected
 players: skip them in the tick (freeze) rather than removing them - their
 seat is held for the grace period.
 
@@ -346,7 +356,7 @@ conditional on what the game has:
 - Concurrent room cap (`MAX_CONCURRENT_ROOMS` in roomCodes.ts).
 - `maxMessagesPerSecond = 60` per client; `TickLoop.bindInput` raises it for
   games with streamed input, since a wifi stall delivers a whole backlog at
-  once. A client that trips it is told to reconnect (see `onDrop`).
+  once. A client that trips it is disconnected.
 - The counter runs on `room.clock`. Stop a simulation only through
   `TickLoop.stop()`: a bare `setSimulationInterval(undefined)` freezes the
   clock, and keepalives then add up until everyone is dropped.

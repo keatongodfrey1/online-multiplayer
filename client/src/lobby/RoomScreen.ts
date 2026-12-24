@@ -34,6 +34,10 @@ export class RoomScreen {
   private view?: GameView;
   private mountedPhase = "";
   private leaving = false;
+  /** Running while a finished game's board stays up (GameDefinition.endingHoldMs). */
+  private holdTimer?: ReturnType<typeof setTimeout>;
+  /** Everyone seen here, by seat, so the results can still name someone who has left. */
+  private names = new Map<number, string>();
 
   constructor(
     private room: Room<any, BaseState>,
@@ -128,6 +132,8 @@ export class RoomScreen {
     if (!this.root) return;
     const state = this.room.state;
     if (!state || !state.players) return; // first state not arrived yet
+    if (state.phase === Phase.LOBBY) this.names.clear(); // only people who were in the game count
+    state.players.forEach((p: BasePlayer) => this.names.set(p.seat, p.nickname));
     const phaseRoot = this.root.querySelector<HTMLElement>("#phase-root")!;
 
     const own = this.game.ownScreens;
@@ -143,6 +149,8 @@ export class RoomScreen {
       });
       return;
     }
+
+    if (this.holdingEnding(state)) return;
 
     if (state.phase === Phase.PLAYING) {
       if (this.mountedPhase !== Phase.PLAYING) {
@@ -166,6 +174,29 @@ export class RoomScreen {
     } else if (state.phase === Phase.ENDED) {
       this.renderEnded(phaseRoot);
     }
+  }
+
+  /** The game just ended in front of this player: leave the board up for a moment. */
+  private holdingEnding(state: BaseState): boolean {
+    if (state.phase !== Phase.ENDED) {
+      if (this.holdTimer !== undefined) this.mountedPhase = Phase.ENDED; // a rematch needs a fresh view
+      this.stopHold();
+      return false;
+    }
+    if (this.holdTimer !== undefined) return true;
+    const ms = this.game.endingHoldMs;
+    if (!ms || this.mountedPhase !== Phase.PLAYING || state.players.size < state.minPlayers) return false;
+    this.holdTimer = setTimeout(() => {
+      this.stopHold();
+      this.mountedPhase = Phase.ENDED;
+      this.render();
+    }, ms);
+    return true;
+  }
+
+  private stopHold(): void {
+    clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
   }
 
   private renderLobby(phaseRoot: HTMLElement): void {
@@ -304,13 +335,18 @@ export class RoomScreen {
     const votes = players.filter((p) => p.wantsRematch).length;
     const iVoted = !!state.players.get(this.room.sessionId)?.wantsRematch;
 
-    const enough = players.length >= state.minPlayers;
     const missing = players.filter((p) => !p.isBot && !p.wantsRematch).map((p) => p.nickname);
     const canSkip = iVoted && state.rematchSkippable && missing.length > 0;
 
     const reason = state.endReason;
+    // Below the minimum nobody can vote a new game in, so don't offer one.
+    const enough = players.length >= state.minPlayers;
+    const here = new Set(players.map((p) => p.seat));
+    const gone = [...this.names].filter(([seat]) => !here.has(seat)).map(([, name]) => name);
     const icon = reason.startsWith(EndReason.WIN_PREFIX)
-      ? "🏆"
+      ? this.iWon()
+        ? "🏆"
+        : "🏁"
       : reason === EndReason.DRAW
         ? "🤝"
         : "🏁";
@@ -333,8 +369,8 @@ export class RoomScreen {
                    }
                  </button>
                  <p class="results-votes">${votes}/${players.length} want a rematch</p>`
-              : `<button id="home-btn" class="lobby-start">Back to the arcade</button>
-                 <p class="results-votes">Everyone else has left.</p>`
+              : `<p class="results-votes">${gone.length ? `${escapeHtml(gone.join(" and "))} left the game.` : "Not enough players left to play again."}</p>
+          <button id="done-btn" class="lobby-start">Back to the arcade</button>`
           }
         </div>
       </div>
@@ -347,9 +383,7 @@ export class RoomScreen {
     phaseRoot.querySelector<HTMLButtonElement>("#rematch-btn")?.addEventListener("click", () => {
       this.room.send(canSkip ? LobbyMsg.REMATCH_SKIP : LobbyMsg.REMATCH, {});
     });
-    phaseRoot
-      .querySelector<HTMLButtonElement>("#home-btn")
-      ?.addEventListener("click", () => this.exitToHome());
+    phaseRoot.querySelector<HTMLButtonElement>("#done-btn")?.addEventListener("click", () => this.exitToHome());
   }
 
   /** Connection badges shown under the game while playing. */
@@ -366,13 +400,21 @@ export class RoomScreen {
       : "";
   }
 
+  private winningSeat(): number {
+    const reason = this.room.state.endReason;
+    return reason.startsWith(EndReason.WIN_PREFIX) ? Number(reason.slice(EndReason.WIN_PREFIX.length)) : -1;
+  }
+
+  private iWon(): boolean {
+    return this.room.state.players.get(this.room.sessionId)?.seat === this.winningSeat();
+  }
+
   private endReasonText(): string {
     const reason = this.room.state.endReason;
     if (reason.startsWith(EndReason.WIN_PREFIX)) {
-      const seat = Number(reason.slice(EndReason.WIN_PREFIX.length));
-      const name =
-        this.room.state.winnerName || this.sortedPlayers().find((p) => p.seat === seat)?.nickname;
-      return name ? `${name} wins!` : "Game over";
+      if (this.iWon()) return "You win!";
+      const winner = this.room.state.winnerName || this.names.get(this.winningSeat());
+      return winner ? `${winner} wins!` : "Game over";
     }
     if (reason === EndReason.DRAW) return "It's a draw!";
     if (reason === EndReason.ABANDONED) return "Game over - not enough players left.";
@@ -394,6 +436,7 @@ export class RoomScreen {
     // Covers phase changes (LOBBY→PLAYING) and leaving: drop any open hint popover
     // so it can't linger over the game or the arcade.
     closeInfoPopover();
+    this.stopHold();
     this.view?.unmount();
     this.view = undefined;
   }
