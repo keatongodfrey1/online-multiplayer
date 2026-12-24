@@ -334,6 +334,10 @@ button.who::after { content: ""; position: absolute; inset: -8px 0; }
 .wf-dice b { animation: wf-landed 0.4s steps(1); } @keyframes wf-landed { 0%, 99% { opacity: 0; } }
 img.wf-ico { object-fit: contain; } .wf-face img.wf-ico { left: 3%; top: 1%; width: 94%; height: 64%; filter: drop-shadow(2cqw 2.5cqw 0 rgb(21 6 40 / 0.55)); }
 .wf-face-in img.full { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.wf-tag.aim .wf-hearts img, .wf-tag.turn .wf-hearts img { filter: drop-shadow(0 0 1px var(--ink)) drop-shadow(0 0 1px var(--ink)); }
+/* An empty heart is nearly black, so it gets a light edge to show on dark tags. */
+.wf-hearts i:not(.on) img { filter: drop-shadow(0 0 1px #d9cdf2) drop-shadow(0 0 1px #d9cdf2); }
+.wf-tag.aim .wf-hearts i.on img, .wf-tag.turn .wf-hearts i.on img { filter: drop-shadow(0 0 1px var(--ink)) drop-shadow(0 0 1px var(--ink)); }
 .wf-fight:has(.wf-hand .wf-card.sel) .wf-peek:not(.hold) { display: none; }
 @media (orientation: landscape) { .wf-shop section > div { margin-top: 12px; } }
+/* Events are painted as little wide scenes, shown as a comic panel. */
+img.wf-ico.scene { width: 1.5em; object-fit: cover; box-sizing: border-box; border: 4px solid var(--ink); }

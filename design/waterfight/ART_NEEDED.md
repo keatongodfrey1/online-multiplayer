@@ -21,7 +21,7 @@ stand-ins. `card_launcher` and `card_rapidfire` are in and look right. Every Def
 | `card_soaker` | A golden balloon (looks like Golden) |
 | `card_splashzone` | An exact copy of `card_wild` |
 | `card_giant` | An exact copy of `card_power_throw` |
-| `card_flashflood` | A big blue balloon in iron bands and a chain (perhaps Mega or Giant) |
+| `card_flashflood` | A big blue balloon in iron bands and a chain (this is the Mega picture) |
 
 PNG, transparent, 1024 x 1024 or larger, one object, no frame, no words. Shown in the hand, in the shop, when
 somebody plays the card, and in How to play. Upload the corrected files under these names and they go in by
@@ -32,10 +32,11 @@ Golden is gold. Keep those colors, or tell the code session which changed.
 
 ## 2. Events
 
-PNG, transparent, 1024 x 1024 or larger, one object or little scene each. Shown next to the event's name at the
-top of the screen.
+Wide 3:2, 1536 x 1024 or larger, a full painted background (not transparent). Shown as a small comic panel next to
+the event's name at the top of the screen, so one clear subject reads best. Names work with or without the
+underscores between words.
 
-`event_mudslide`, `event_storm_surge`, `event_heatwave`, `event_downpour`, `event_tidal_wave`, `event_lightning`, `event_targeted_storm`, `event_sunbreak`, `event_rainbow`, `event_water_park_pass`, `event_treasure_chest`, `event_supply_cache`, `event_supply_drop`, `event_leaky_bucket`, `event_spring_cleaning`, `event_lost_found`, `event_calm_waters`, `event_false_alarm`, `event_gentle_breeze`
+`event_mudslide`, `event_storm_surge`, `event_heatwave`, `event_downpour`, `event_tidal_wave`, `event_lightning`, `event_targeted_storm`, `event_sunbreak`, `event_rainbow`, `event_water_park_pass`, `event_treasure_chest`, `event_supply_cache`, `event_supply_drop`, `event_leaky_bucket`, `event_spring_cleaning`, `event_lost_and_found`, `event_calm_waters`, `event_false_alarm`, `event_gentle_breeze`
 
 ## 3. Action words
 

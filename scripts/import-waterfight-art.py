@@ -162,11 +162,11 @@ def main():
                 notes.append(f"{name}: skipped, it looks like another card's picture")
                 continue
             img = Image.open(io.BytesIO(data))
-            if "A" not in img.getbands() and name != "card_back":
+            if "A" not in img.getbands() and name != "card_back" and not name.startswith("event_"):
                 notes.append(f"{name}: skipped, its background is not transparent")
                 continue
             img = trim(img.convert("RGBA"), 70)
-            k = min(1, PICTURE_SIZE.get(name, 440) / max(img.size))
+            k = min(1, PICTURE_SIZE.get(name, 560 if name.startswith("event_") else 440) / max(img.size))
             img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
             save(img, f"pictures/{name}")
             pictures[name] = [img.width, img.height]

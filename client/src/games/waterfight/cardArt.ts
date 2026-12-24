@@ -139,7 +139,7 @@ const ICONS: Record<string, string> = {
 const paintingName = (kind: string): string => {
   const fixed: Record<string, string> = { heart: "heart_full", heartless: "heart_empty", coin: "coin", skull: "storm_cloud", hit: "card_power_throw", striker: "", splashhit: "splash_hit", splashmiss: "splash_miss" };
   if (kind in fixed) return fixed[kind]!;
-  const slug = (explain(kind)?.name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  const slug = (explain(kind)?.name ?? "").toLowerCase().replace("&", "and").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
   return kind in EVENT_NAMES ? `event_${slug}` : `card_${slug}`;
 };
 const drawn = (name: string, cls: string): string =>
@@ -147,7 +147,7 @@ const drawn = (name: string, cls: string): string =>
 /** A picture of a card, event or button: painted when there is one, inked by hand until then. */
 export const icon = (name: string, cls = ""): string => {
   const art = painting(paintingName(name));
-  return art ? `<img class="wf-ico ${cls}" src="${art}" alt="" draggable="false">` : drawn(name, cls);
+  return art ? `<img class="wf-ico ${art.includes("/event_") ? "scene" : ""} ${cls}" src="${art}" alt="" draggable="false">` : drawn(name, cls);
 };
 export const hasIcon = (name: string): boolean => name in ICONS;
 
