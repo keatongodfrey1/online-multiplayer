@@ -45,6 +45,52 @@ describe("reconnection", () => {
     assert.strictEqual(room.state.phase, Phase.PLAYING, "game still running");
   });
 
+  it("lets a player back in while their old connection still looks open", async () => {
+    const { room, guest } = await startedGame();
+    guest.reconnection.enabled = false;
+    let oldClosed = false;
+    guest.onLeave(() => (oldClosed = true));
+
+    const again = await colyseus.sdk.reconnect(guest.reconnectionToken);
+    let newClosed = false;
+    again.reconnection.enabled = false;
+    again.onLeave(() => (newClosed = true));
+    await until(() => oldClosed);
+    await sleep(300);
+
+    assert.strictEqual(newClosed, false, "the new connection stays");
+    assert.strictEqual(again.sessionId, guest.sessionId);
+    assert.strictEqual(room.state.players.get(again.sessionId)?.connected, true);
+    assert.strictEqual(room.state.phase, Phase.PLAYING);
+    assert.strictEqual(room.clients.length, 2);
+
+    // And it can be done again from there (the first tab taking the seat back).
+    const third = await colyseus.sdk.reconnect(again.reconnectionToken);
+    await until(() => newClosed);
+    await sleep(300);
+    assert.strictEqual(room.state.players.get(third.sessionId)?.connected, true);
+    assert.strictEqual(room.state.phase, Phase.PLAYING);
+  });
+
+  it("reconnects by itself after Wi-Fi vanished without a goodbye", async () => {
+    const { room, guest } = await startedGame();
+    guest.reconnection.minUptime = 0;
+    let back = false;
+    let gone = false;
+    guest.onReconnect(() => (back = true));
+    guest.onLeave(() => (gone = true));
+    // The page thinks it dropped; the server never heard its old socket close.
+    const events = (guest.connection as any).transport.ws;
+    events.onclose({ code: 1006, reason: "" });
+    events.onclose = null;
+    await until(() => back, 5000);
+    await sleep(300);
+    assert.strictEqual(gone, false);
+    assert.strictEqual(room.clients.length, 2);
+    assert.strictEqual(room.state.players.get(guest.sessionId)?.connected, true);
+    assert.strictEqual(room.state.phase, Phase.PLAYING);
+  });
+
   it("removes the player for good when the grace period expires", async () => {
     const { room, guest } = await startedGame();
     const guestSessionId = guest.sessionId;

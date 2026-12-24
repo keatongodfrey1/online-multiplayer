@@ -171,7 +171,12 @@ describe("space chase 2 room", () => {
   async function rollOff(room: SpaceChase2Room, clients: SdkRoom[]) {
     const n = room.engine.players.length;
     room.engine.forcedDice.push(...[6, 6, 6, 5, 5, 5, 5, 4, 4, 4, 4, 3].slice(0, n * 2));
-    for (const c of clients) c.send(SC2Msg.ACTION, { type: "ROLLOFF" });
+    // One at a time: messages from different connections can arrive in any order.
+    for (const c of clients) {
+      const before = room.engine;
+      c.send(SC2Msg.ACTION, { type: "ROLLOFF" });
+      await until(() => room.engine !== before);
+    }
     await until(() => room.engine.phase === "playing");
     assert.strictEqual(room.engine.turn!.playerId, "p0");
   }

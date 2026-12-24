@@ -993,15 +993,17 @@ export class SpaceChase2View implements GameView {
     const who = escapeHtml(this.name(e.player));
     tray.hidden = false;
     const tumble = budget * SC2_TUMBLE_SHARE;
+    // Holds the panel at its widest, so it doesn't jump when the total appears.
+    const room = `<div class="sc2-dicewho sc2-diceroom" aria-hidden="true">${who}: 88 + 12 = Finish!</div>`;
     // Each die plays the tumble strip (a little out of step), then lands on its face.
-    tray.innerHTML = `<div class="sc2-dicerow">${final.map((_, i) => `<span class="sc2-dieroll" style="animation-delay:-${i * 110}ms" aria-hidden="true"></span>`).join("")}</div><div class="sc2-dicewho">${who} rolls…</div>`;
+    tray.innerHTML = `<div class="sc2-dicerow">${final.map((_, i) => `<span class="sc2-dieroll" style="animation-delay:-${i * 110}ms" aria-hidden="true"></span>`).join("")}<span class="sc2-dicetotal" aria-hidden="true"></span></div><div class="sc2-dicewho">${who} rolls…</div>${room}`;
     await this.clock.sleep(tumble);
     if (stale()) return this.hideDice();
     const from = this.shown.get(e.player) ?? 0;
     const to = from + e.amount;
     // An ordinary roll says where it leads: "20 + 5 = 25".
     const sum = e.detail === "move" ? `${who}: ${from <= 0 ? `Start to ${to}` : `${from} + ${e.amount} = ${to >= 100 ? "Finish!" : to}`}` : who;
-    tray.innerHTML = `<div class="sc2-dicerow landed">${final.map((d, i) => dieHtml(d, i)).join("")}<span class="sc2-dicetotal">${e.amount}</span></div><div class="sc2-dicewho">${sum}</div>`;
+    tray.innerHTML = `<div class="sc2-dicerow landed">${final.map((d, i) => dieHtml(d, i)).join("")}<span class="sc2-dicetotal">${e.amount}</span></div><div class="sc2-dicewho">${sum}</div>${room}`;
     this.setBanner(e.text);
     // Now (dice landed) the panels may name the result too.
     this.see(e);

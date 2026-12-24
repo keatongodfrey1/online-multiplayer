@@ -165,7 +165,8 @@ function turnHtml(t: HistoryTurn, look: HistoryLook): string {
         rows.push("The deck is empty");
         break;
       case "PLAYER_LEFT":
-        rows.push(`${who(e.player)} left`);
+        // This can land in anyone's turn, so it carries the picture of the ship it's about.
+        rows.push(`<span class="sc2-leftship">${look.ship(e.player)}</span>${who(e.player)} left. A computer flies on.`);
         break;
       case "GAME_OVER":
         if (e.player) rows.push(`${who(e.player)} <em>wins!</em>`);

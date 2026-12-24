@@ -3167,6 +3167,12 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   justify-content: flex-start;
   text-align: left;
 }
+.sc2-leftship .sc2-thumb {
+  width: 22px;
+  height: 22px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
 .sc2-thumb {
   width: 34px;
   height: 34px;
@@ -3323,6 +3329,16 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   .sc2-dicerow:has(> :nth-child(4)) {
     --die: 64px;
   }
+}
+.sc2-dicetotal {
+  min-width: 1.15em;
+  text-align: center;
+}
+.sc2-diceroom {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  margin-top: -8px;
 }
 .sc2-dicerow.landed .sc2-die {
   animation: sc2-dieland 0.22s ease-out both;
@@ -5743,10 +5759,10 @@ body:has(.sc2, .sc2-screen) .overlay-box {
 }
 
 /* A paused race stops mid-air: every picture that moves by itself holds still. */
-.sc2-paused > :not(.sc2-pause-host),
-.sc2-paused > :not(.sc2-pause-host) *,
-.sc2-paused > :not(.sc2-pause-host) *::before,
-.sc2-paused > :not(.sc2-pause-host) *::after {
+.sc2-paused > :not(.sc2-pause-host, .turn-toast),
+.sc2-paused > :not(.sc2-pause-host, .turn-toast) *,
+.sc2-paused > :not(.sc2-pause-host, .turn-toast) *::before,
+.sc2-paused > :not(.sc2-pause-host, .turn-toast) *::after {
   animation-play-state: paused !important;
 }
 

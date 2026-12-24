@@ -308,6 +308,37 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     }
   }
 
+  /**
+   * Someone is coming back while their old connection still looks open: a second
+   * tab, or Wi-Fi that vanished without a goodbye. Colyseus 0.17 drops the old
+   * client, waits for the new one, then closes the old one, but by then the old
+   * client's `ref` points at the NEW socket, so it throws out the player who just
+   * got back. Pin the old client's leave() to its own socket.
+   */
+  override checkReconnectionToken(reconnectionToken: string) {
+    const stale = this.clients.find((c) => c.reconnectionToken === reconnectionToken);
+    if (stale) {
+      const socket = stale.ref as unknown as { close(code?: number, reason?: string): void };
+      stale.leave = (code?: number, reason?: string) => socket.close(code, reason);
+    }
+    return super.checkReconnectionToken(reconnectionToken);
+  }
+
+  /**
+   * The page's own automatic reconnect lands here without the check above, and
+   * Colyseus would wait (then fail) for an old connection that never says goodbye.
+   * The token proves it is the same player, so let the old one go now.
+   */
+  override hasReservedSeat(sessionId: string, reconnectionToken?: string): boolean {
+    if (
+      reconnectionToken &&
+      this.clients.getById(sessionId)?.reconnectionToken === reconnectionToken
+    ) {
+      this.checkReconnectionToken(reconnectionToken);
+    }
+    return super.hasReservedSeat(sessionId, reconnectionToken);
+  }
+
   async onDrop(client: Client, code?: number) {
     const player = this.state.players.get(client.sessionId);
     if (!player) return;
