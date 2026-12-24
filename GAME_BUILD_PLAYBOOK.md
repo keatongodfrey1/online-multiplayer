@@ -350,6 +350,13 @@ re-derive them.
   `ArenaView.sendInput`) — see below.
 
 ### NOT documented elsewhere — captured here
+- **Test real-time movement per tick, not by the clock.** The number of 50 ms ticks
+  that land in a `sleep(250)` varies with timer jitter and CPU load, so
+  distance ÷ sleep time fails at random in CI. Divide each tick's movement by that
+  tick's `dt`. **And break the game on purpose to prove a cheat test can fail**: the
+  old speed test also passed "if at the wall", which is exactly where a cheating
+  player ends up. Copy from `server/test/arena.test.ts` ("normalizes forged fast
+  inputs") (PR #66).
 - **Audio is gesture-gated.** Reuse the shared chime
   (`client/src/framework/turnAlert.ts` `turnChime`) — it unlocks the
   `AudioContext` on the **first real gesture** (pointerdown / keydown /
