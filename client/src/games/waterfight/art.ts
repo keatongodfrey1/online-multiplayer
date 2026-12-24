@@ -38,7 +38,13 @@ export const lettering = (name: string): string => (MANIFEST.letters[name] ? `${
 export const letteringSize = (name: string): [number, number] => (MANIFEST.letters[name] as [number, number] | undefined) ?? [1000, 500];
 
 /** A painted card, event, heart, coin or cloud, or "" when it hasn't been made yet. */
-export const painting = (name: string): string => (MANIFEST.pictures[name] ? `${ART}/pictures/${name}.webp` : "");
+export const painting = (name: string): string => {
+  const file = FILES.get(plain(name));
+  return file ? `${ART}/pictures/${file}.webp` : "";
+};
+/** card_card_swap and card_cardswap are the same picture. */
+const plain = (name: string): string => name.replace(/_/g, "");
+const FILES = new Map(Object.keys(MANIFEST.pictures).map((name) => [plain(name), name]));
 export const paintingUrls = (): string[] => Object.keys(MANIFEST.pictures).map(painting);
 
 const images = new Map<string, HTMLImageElement>();

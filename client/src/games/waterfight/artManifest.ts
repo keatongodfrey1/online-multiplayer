@@ -587,9 +587,17 @@ export const MANIFEST: {
   ]
  },
  "pictures": {
+  "card_backpack": [
+   401,
+   440
+  ],
   "card_balloon": [
    440,
    277
+  ],
+  "card_cardswap": [
+   440,
+   424
   ],
   "card_dodge": [
    440,
@@ -599,12 +607,80 @@ export const MANIFEST: {
    357,
    440
   ],
+  "card_firstaid": [
+   420,
+   440
+  ],
+  "card_freezeout": [
+   440,
+   423
+  ],
+  "card_goggles": [
+   440,
+   402
+  ],
+  "card_hiddenstash": [
+   437,
+   440
+  ],
+  "card_launcher": [
+   440,
+   439
+  ],
+  "card_lemonadespill": [
+   413,
+   440
+  ],
+  "card_lifeguard": [
+   440,
+   431
+  ],
+  "card_needle": [
+   440,
+   436
+  ],
+  "card_pickpocket": [
+   391,
+   440
+  ],
   "card_power_throw": [
    410,
    440
   ],
+  "card_rapidfire": [
+   440,
+   382
+  ],
+  "card_redirect": [
+   416,
+   440
+  ],
+  "card_sabotage": [
+   440,
+   433
+  ],
+  "card_sneakypeek": [
+   440,
+   432
+  ],
+  "card_switcheroo": [
+   440,
+   403
+  ],
+  "card_towel": [
+   440,
+   410
+  ],
   "card_treasure": [
    434,
+   440
+  ],
+  "card_umbrella": [
+   440,
+   439
+  ],
+  "card_watertrap": [
+   366,
    440
   ],
   "card_wild": [

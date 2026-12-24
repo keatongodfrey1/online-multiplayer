@@ -6,19 +6,26 @@ Everything here has a clean inked stand-in today, so nothing is broken without i
 If a picture is uploaded twice, the newest wins.
 
 Already in and used: all six fighters with every pose, the logo, fighter names, moves, modes, STORM CLOUD,
-ten action words, the arena, six main-deck cards, hearts, the coin and the Storm Cloud.
+ten action words, the arena, the main-deck cards, every Defense and Mischief card, two Attack cards, hearts, the coin and the Storm Cloud.
 
-## 1. Cards (most seen, so most useful)
+## 1. Seven Attack cards to upload again
 
-PNG, transparent, 1024 x 1024 or larger. One object, no frame, no words: the game draws the card around it.
-Shown on cards in the hand, in the shop, when somebody plays one, and in How to play. In a hand they are about
-as big as a thumbnail, so a bold single shape reads best.
+The pictures in `water_fight_cards_attack.zip` look saved under the wrong names, so these seven still use inked
+stand-ins. `card_launcher` and `card_rapidfire` are in and look right. Every Defense and Mischief card is in.
 
-| Shop | Files |
+| File | What is in the zip under that name |
 |---|---|
-| Defense Depot | `card_umbrella`, `card_backpack`, `card_first_aid`, `card_towel`, `card_goggles`, `card_needle`, `card_lifeguard` |
-| Mischief Market | `card_pickpocket`, `card_sabotage`, `card_card_swap`, `card_freeze_out`, `card_hidden_stash`, `card_redirect`, `card_lemonade_spill`, `card_sneaky_peek`, `card_water_trap`, `card_switcheroo` |
-| Attack Arsenal | `card_mega`, `card_launcher`, `card_triple_splash`, `card_golden`, `card_rapid_fire`, `card_splash_zone`, `card_giant`, `card_soaker`, `card_flash_flood` |
+| `card_mega` | Three balloons on a splash (looks like Triple Splash) |
+| `card_triplesplash` | Two orange balloons with lightning (looks like a second Rapid Fire) |
+| `card_golden` | The Storm Cloud (an exact copy of `storm_cloud`) |
+| `card_soaker` | A golden balloon (looks like Golden) |
+| `card_splashzone` | An exact copy of `card_wild` |
+| `card_giant` | An exact copy of `card_power_throw` |
+| `card_flashflood` | A big blue balloon in iron bands and a chain (perhaps Mega or Giant) |
+
+PNG, transparent, 1024 x 1024 or larger, one object, no frame, no words. Shown in the hand, in the shop, when
+somebody plays the card, and in How to play. Upload the corrected files under these names and they go in by
+themselves.
 
 The balloons in the air match their cards: the basic one is blue (painted), Mega is red, Giant is purple and
 Golden is gold. Keep those colors, or tell the code session which changed.

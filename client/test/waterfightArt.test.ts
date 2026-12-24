@@ -36,7 +36,7 @@ describe("water fight art", () => {
   });
 
   it("uses the painting for the cards that have one", () => {
-    for (const [kind, name] of [["balloon", "card_balloon"], ["miss", "card_dodge"], ["treasure", "card_treasure"], ["wild", "card_wild"], ["event", "card_event"]] as const)
+    for (const [kind, name] of [["balloon", "card_balloon"], ["miss", "card_dodge"], ["treasure", "card_treasure"], ["wild", "card_wild"], ["event", "card_event"], ["cardswap", "card_cardswap"], ["firstaid", "card_firstaid"]] as const)
       assert.ok(cardFace(kind).includes(`${name}.webp`), kind);
     assert.ok(cardFace("umbrella").includes(cardFace("umbrella").includes("<img") ? "card_umbrella.webp" : "<svg"));
   });

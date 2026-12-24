@@ -6,7 +6,7 @@ client/src/games/waterfight/artManifest.ts. When the same picture was uploaded m
 the newest upload wins. A fighter with no poses yet is cut out of design/waterfight/references/.
 Needs Python 3 with Pillow and numpy.
 """
-import io, json, re, subprocess, zipfile
+import hashlib, io, json, re, subprocess, zipfile
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +26,12 @@ FIGURE = 1000  # height in pixels of a standing fighter
 LETTER_WIDTH = 1000
 # A few poses were drawn bigger or smaller than the rest of their fighter. 1 = as drawn.
 FIT = {"survivor_soaked": 0.8, "survivor_dodge": 0.86, "trickster_win": 1.16, "trickster_throw": 1.08}
+
+# Pictures saved under another card's name (first letters of the file's md5). A corrected upload is a
+# different file, so it goes straight in; nothing needs changing here.
+MIXED_UP = {"card_mega": "925e1ce91289", "card_triplesplash": "86a53f5413f9", "card_golden": "56cf8e69abaa",
+            "card_splashzone": "6a7c8e1f371a", "card_giant": "8322a8f8ae70", "card_soaker": "c176fe3e5cc5",
+            "card_flashflood": "c936c96fc2f9"}
 
 
 def clean(name):
@@ -152,6 +158,9 @@ def main():
             save(img, f"letters/{name}")
             letters[name] = [img.width, img.height]
         elif PICTURE.match(name):
+            if hashlib.md5(data).hexdigest().startswith(MIXED_UP.get(name, "-")):
+                notes.append(f"{name}: skipped, it looks like another card's picture")
+                continue
             img = Image.open(io.BytesIO(data))
             if "A" not in img.getbands() and name != "card_back":
                 notes.append(f"{name}: skipped, its background is not transparent")
