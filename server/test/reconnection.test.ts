@@ -157,4 +157,29 @@ describe("reconnection", () => {
     await until(() => !room.state.players.has(guest.sessionId)); // StubRoom grace is 1 second
     assert.strictEqual(room.state.endReason, "abandoned");
   });
+
+  it("a page whose signal vanished comes back by itself, though the old connection never closed", async () => {
+    const { room, guest } = await startedGame();
+    const seat = room.state.players.get(guest.sessionId)?.seat;
+    let moved = false;
+    let back = false;
+    guest.onMessage(ServerMsg.MOVED, () => (moved = true));
+    guest.onReconnect(() => (back = true));
+    guest.reconnection.minUptime = 0;
+
+    // The page sees the drop; the server hears nothing and keeps the old socket.
+    const { ws } = (guest.connection as unknown as { transport: { ws: { onclose: ((e: object) => void) | null } } }).transport;
+    const dropped = ws.onclose!;
+    ws.onclose = null;
+    dropped({ code: 1006, reason: "" });
+    await until(() => back, 4000);
+    await sleep(300);
+
+    const player = room.state.players.get(guest.sessionId);
+    assert.strictEqual(player?.connected, true);
+    assert.strictEqual(player?.seat, seat, "same seat");
+    assert.strictEqual(room.clients.length, 2, "the old connection is gone");
+    assert.ok(!moved, "it isn't told that the game is in another tab");
+    assert.strictEqual(room.state.phase, Phase.PLAYING);
+  });
 });

@@ -297,11 +297,37 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
   /**
    * Colyseus asks this when somebody comes back with a token. If the old
-   * connection still looks alive (a second tab, or a phone that changed
-   * networks) it closes that one, so say why first.
+   * connection still looks alive (a second tab, or a refresh the server hasn't
+   * noticed) it closes that one, so say why first.
    */
   override checkReconnectionToken(token: string) {
     this.clients.find((c) => c.reconnectionToken === token)?.send(ServerMsg.MOVED, {});
+    return this.replaceConnection(token);
+  }
+
+  /**
+   * The page's own automatic reconnect comes here without the check above. If the
+   * signal vanished without a goodbye, the old connection still looks open (we
+   * can't ping it, see app.config.ts), and Colyseus would wait 15 seconds for it
+   * to close and then give up. The token proves it's the same player, so let the
+   * old one go now. No MOVED message: this is the same page coming back.
+   */
+  override hasReservedSeat(sessionId: string, token?: string): boolean {
+    if (token && this.clients.getById(sessionId)?.reconnectionToken === token) this.replaceConnection(token);
+    return super.hasReservedSeat(sessionId, token);
+  }
+
+  /**
+   * Let go of the connection that holds this token, to make room for a new one.
+   * Colyseus closes the old client a moment later, and by then its `ref` may
+   * already be the NEW socket, so tie its leave() to the socket it has now.
+   */
+  private replaceConnection(token: string) {
+    const old = this.clients.find((c) => c.reconnectionToken === token);
+    if (old) {
+      const socket = old.ref as unknown as { close(code?: number, reason?: string): void };
+      old.leave = (code?: number, reason?: string) => socket.close(code, reason);
+    }
     return super.checkReconnectionToken(token);
   }
 
