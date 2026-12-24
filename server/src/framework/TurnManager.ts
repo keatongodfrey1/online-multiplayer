@@ -31,6 +31,8 @@ export class TurnManager {
   /** Milliseconds left on the paused clock, or undefined if not paused. */
   private pausedRemainingMs?: number;
   private timerStartedAt = 0;
+  /** How long the running timer was set for (less than a full turn after a resume). */
+  private timerMs = 0;
   private active = false;
 
   constructor(
@@ -102,8 +104,7 @@ export class TurnManager {
   pause(): void {
     if (!this.timer || this.pausedRemainingMs !== undefined) return;
     const elapsed = this.room.clock.currentTime - this.timerStartedAt;
-    const total = (this.opts.turnSeconds ?? 0) * 1000;
-    this.pausedRemainingMs = Math.max(0, total - elapsed);
+    this.pausedRemainingMs = Math.max(0, this.timerMs - elapsed);
     this.clearTimer();
   }
 
@@ -135,6 +136,7 @@ export class TurnManager {
   private scheduleTimeout(ms: number): void {
     this.clearTimer();
     this.timerStartedAt = this.room.clock.currentTime;
+    this.timerMs = ms;
     this.timer = this.room.clock.setTimeout(() => {
       const sessionId = this.current();
       if (sessionId === undefined) return;

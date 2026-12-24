@@ -61,6 +61,12 @@ export interface GameDefinition {
    * this. (renderLobbySettings and renderGameSummary are for games without it.)
    */
   ownScreens?: { lobby(): GameView; results(): GameView };
+  /**
+   * Keep the game's view on screen this long after the game ends, before the
+   * results, so everyone sees how it was won. The view must be able to draw the
+   * ended phase. (For games without ownScreens.)
+   */
+  endingHoldMs?: number;
   /** Factory - a fresh view per mounted game. */
   createView(): GameView;
   /**

@@ -5,6 +5,8 @@
 import type { Room } from "@colyseus/sdk";
 import {
   type BaseState,
+  Phase,
+  TTT_LINES,
   TicTacToeMsg,
   type TicTacToeState,
 } from "@backbone/shared";
@@ -62,7 +64,19 @@ export class TicTacToeView implements GameView {
 
     const status = this.root.querySelector<HTMLElement>("#ttt-status")!;
     const mySymbol = me ? MARKS[me.seat + 1] : "";
-    status.innerHTML = myTurn
+    // The board stays up for a moment after the game (endingHoldMs): show how it was won.
+    const ended = state.phase === Phase.ENDED;
+    const line = ended
+      ? TTT_LINES.find(([a, b, c]) => state.board[a] !== 0 && state.board[a] === state.board[b] && state.board[a] === state.board[c])
+      : undefined;
+    const iWon = line !== undefined && me !== undefined && state.board[line[0]] === me.seat + 1;
+    status.innerHTML = ended
+      ? !line
+        ? "It's a draw!"
+        : iWon
+          ? "Three in a row! You win!"
+          : "Three in a row!"
+      : myTurn
       ? `Your turn - you are <strong>${mySymbol}</strong>`
       : `Waiting for <strong>${escapeHtml(turnPlayer?.nickname ?? "...")}</strong>`;
 
@@ -70,6 +84,7 @@ export class TicTacToeView implements GameView {
       const value = state.board[Number(cell.dataset.cell)] ?? 0;
       cell.textContent = MARKS[value] ?? "";
       cell.disabled = !myTurn || value !== 0;
+      cell.classList.toggle("won", line?.includes(Number(cell.dataset.cell)) ?? false);
       cell.classList.toggle("mine", value !== 0 && me !== undefined && value === me.seat + 1);
     });
   }
