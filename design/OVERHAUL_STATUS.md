@@ -49,10 +49,10 @@ Later ideas: three zones on the board (needs new art), faster races with 5 or 6 
 
 ## Water Fight: open items
 
-- **Dodge card:** the owner chose `dodge_a3_slide_under`, "customized to each specific player rather than this generic player". Each card shows the player's own fighter dodging, built from art we have. A3 is the backup when there is no fighter. First mockup: `art-prompts/images/personal_dodge_mockup.webp`. Being built on pull request 64.
-- **Attack cards:** Splash Zone, Giant, Soaker and Flash Flood still need pictures.
+- **Dodge card:** the owner chose `dodge_a3_slide_under`, "customized to each specific player rather than this generic player". Each card shows the player's own fighter dodging, built from art we have. A3 is the backup when there is no fighter. First mockup: `art-prompts/images/personal_dodge_mockup.webp`. Built on pull request 64 from each fighter's dodge pose; a painted `card_dodge_<fighter>` would replace it. The rules keep it secret whether a block was a Dodge or a Wild, so other players see the same picture for both.
+- **Attack cards:** Splash Zone, Giant, Soaker and Flash Flood still need pictures. Mega, Triple Splash and Golden are in.
 - **Still to generate:** 19 event scenes, six action words, card back, two splash cards, shop background. Prompts are ready in `art-prompts/water-fight-cards-events.md`. The image generator hit its usage limit on Dec 24.
-- **Owner still to choose:** the font for small text, from three options.
+- **Font:** the owner picked option A, Knewave for headings and Barlow Condensed for small text. It's in the game.
 - **Not checked:** a real phone or iPad mini.
 
 ## The Perfect Palace: decided so far
