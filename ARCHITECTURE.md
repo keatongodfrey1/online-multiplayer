@@ -148,6 +148,14 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
   The framework owns the join policy and the clean "no open seat" rejection;
   the game implements `findReclaimableSeat(newcomer)`/`reclaimSeat`. Give a
   returning player their own seat by name first, as Space Chase does.
+- **Coming back on another device** (with `supportsReclaim`): joining under a
+  dropped player's name asks the host (or, while the host is away, the next
+  player who is there) to let them in; only then do they get that seat, hidden
+  cards included. The owner's rule - don't skip the approval. The asking device
+  repeats its join every 2 seconds (`client/src/framework/seatReturn.ts`). The
+  game implements `seatForHandover`: return the seat index and move anything
+  keyed by the old sessionId; `reclaimSeat` and `onPlayerReconnected` then run
+  as usual.
 - **Winner's name**: `state.winnerName` is stamped by `endGame`. Show it
   instead of looking the seat up - the winner may have left the results.
 - **Turn alerts** (client, `framework/turnAlert.ts`) and **slept-tablet

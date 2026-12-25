@@ -35,6 +35,11 @@ export const LobbyMsg = {
    */
   REMATCH_SKIP: "lobby/rematchSkip",
   /**
+   * Reply to ServerMsg.SEAT_REQUEST: let that player back in or not.
+   * Payload: { nickname: string, allow: boolean }
+   */
+  SEAT_ANSWER: "lobby/seatAnswer",
+  /**
    * Host only, lobby only, games with supportsBots: seat an AI player.
    * Bots count toward min/max players, appear in the roster, and are
    * removed with the regular KICK message.
@@ -61,6 +66,12 @@ export const ServerMsg = {
   KICKED: "lobby/kicked",
   /** Sent to the old connection when the same player opens the game in another tab. */
   MOVED: "lobby/moved",
+  /**
+   * Somebody on another device says they are this dropped player. Sent to the
+   * one person who may let them in, again and again while they wait.
+   * Payload: { nickname: string }
+   */
+  SEAT_REQUEST: "lobby/seatRequest",
   /** Reply to LobbyMsg.SAVE: the save blob, for the host to store locally. */
   SAVE_DATA: "lobby/saveData",
 } as const;
@@ -103,6 +114,12 @@ export const JoinError = {
   GAME_IN_PROGRESS: 4103,
   ROOM_FULL: 4104,
   SERVER_AT_CAPACITY: 4105,
+  /** The name belongs to someone who has dropped: join again with an askId to ask for the seat. */
+  SEAT_HELD: 4106,
+  /** Asked; nobody has answered yet. Keep asking. */
+  SEAT_WAITING: 4107,
+  /** Asked, and the answer is no (or nobody is there to say yes). */
+  SEAT_DENIED: 4108,
 } as const;
 
 /** End-of-game reasons written to BaseState.endReason. */
@@ -116,4 +133,6 @@ export const EndReason = {
 
 export interface JoinOptions {
   nickname: string;
+  /** Random id of one device's request for a dropped player's seat (JoinError.SEAT_HELD). */
+  askId?: string;
 }

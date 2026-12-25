@@ -48,6 +48,21 @@ export interface FrameworkSaveSeat {
   gone: boolean;
 }
 
+/** Someone on another device asking for a dropped player's seat. */
+interface SeatAsk {
+  /** Secret of the device that asked: a yes counts for that device only. */
+  askId: string;
+  /** Session of the person who was asked, the only one who may answer. */
+  approver: string;
+  answer?: "yes" | "no";
+  /** Date.now() after which this is forgotten: they stopped asking. */
+  until: number;
+}
+/** The asking device repeats itself every 2 seconds; after this much silence it has given up. */
+const RETURN_ASK_TTL_MS = 8000;
+/** After a no, how long before that seat can be asked for again. */
+const RETURN_DENIED_MS = 30_000;
+
 export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends Room<{
   state: TState;
 }> {
@@ -204,11 +219,22 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   /** Bind the newcomer to the seat (rebind mappings, re-grant private view). */
   protected reclaimSeat(seatIndex: number, player: BasePlayer): void {}
   /**
+   * A dropped player was let back in on another device. Return their seat index
+   * (or -1) after moving anything keyed by the old sessionId; reclaimSeat then
+   * binds the new one. Their seat never goes to autopilot in between.
+   */
+  protected seatForHandover(oldSessionId: string, newSessionId: string): number {
+    return -1;
+  }
+  /**
    * Re-send private data (anything delivered via client.send rather than
    * synced state) to a client that just reconnected. State synced via
    * schema - including StateView-filtered fields - needs no handling here.
    */
   protected syncPrivate(client: Client): void {}
+
+  /** Requests for a dropped player's seat, by that player's sessionId. */
+  private seatAsks = new Map<string, SeatAsk>();
 
   /** Pending reconnection handles, so a kick can cancel one. */
   private pendingReconnections = new Map<string, { reject: Function }>();
@@ -232,7 +258,9 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     this.state.roomCode = this.roomId;
     this.state.minPlayers = this.minPlayers;
     this.state.maxPlayers = this.maxPlayers;
-    this.maxClients = this.maxPlayers;
+    // One spare connection, so that onJoin itself decides at a full table: a
+    // dropped player may be asking for their own seat back.
+    this.maxClients = this.maxPlayers + 1;
     // Joining is by code only; keep the room out of generic matchmaking.
     await this.setPrivate();
     // A client flooding messages gets disconnected by the transport.
@@ -244,6 +272,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     );
     this.onMessage(LobbyMsg.REMATCH, (client) => this.handleRematch(client));
     this.onMessage(LobbyMsg.REMATCH_SKIP, (client) => this.handleRematchSkip(client));
+    this.onMessage(LobbyMsg.SEAT_ANSWER, (client, payload) => this.answerReturn(client, payload));
     this.onMessage(LobbyMsg.ADD_BOT, (client, payload) => this.handleAddBot(client, payload));
     if (this.supportsSaves) {
       this.onMessage(LobbyMsg.SAVE, (client) => this.handleSave(client));
@@ -281,13 +310,15 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
    * front; this is the backstop for the throw that slips past or an engine bug.
    */
   onUncaughtException(error: Error, methodName: string): void {
+    // A refused join ("name taken", "waiting for Ann") is an answer, not a crash.
+    if (methodName === "onJoin" && (error.cause ?? error) instanceof ServerError) return;
     console.error(
       `[room ${this.roomId}] uncaught exception in ${methodName}: ${error?.message ?? String(error)}`,
       error?.stack ?? "",
     );
   }
 
-  onJoin(client: Client, options?: { nickname?: string }) {
+  onJoin(client: Client, options?: { nickname?: string; askId?: string }) {
     const nickname = this.validateNickname(options?.nickname);
 
     if (this.state.phase === Phase.ENDED) {
@@ -303,16 +334,22 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
         "This game has already started."
       );
     }
-    if (this.state.players.size >= this.maxPlayers) {
-      throw new ServerError(JoinError.ROOM_FULL, "This game is full.");
-    }
     for (const existing of this.state.players.values()) {
       if (nicknameKey(existing.nickname) === nicknameKey(nickname)) {
+        if (joiningMidGame && this.supportsReclaim && !existing.connected && !existing.isBot) {
+          this.checkReturnAllowed(existing, options?.askId); // throws unless they said yes
+          this.handOverSeat(existing, client, nickname);
+          return;
+        }
         throw new ServerError(
           JoinError.DUPLICATE_NICKNAME,
           `Someone here is already called "${existing.nickname}". Pick another name.`
         );
       }
+    }
+
+    if (this.state.players.size >= this.maxPlayers) {
+      throw new ServerError(JoinError.ROOM_FULL, "This game is full.");
     }
 
     const seat = this.lowestFreeSeat();
@@ -427,6 +464,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     const player = this.state.players.get(client.sessionId);
     if (!player) return;
     player.connected = true;
+    this.seatAsks.delete(client.sessionId); // back on their own device
     this.onPlayerReconnected(player);
     this.syncPrivate(client);
   }
@@ -469,6 +507,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   private startGame(): void {
     this.state.endReason = "";
     this.state.winnerName = "";
+    this.seatAsks.clear();
     this.clearRematchSkip();
     this.state.loadedSave = ""; // a staged save is consumed by onGameStart
     for (const player of this.state.players.values()) {
@@ -578,6 +617,82 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       this.ejectPlayer(p.sessionId, { reason: "rematch" });
       this.removePlayerForGood(p.sessionId); // the last one starts the game
     }
+  }
+
+  // ---- coming back on another device (supportsReclaim) ---------------------
+
+  /**
+   * Who may let a dropped player back in: the host, or while the host is away
+   * (or is the one coming back) the next player who is here.
+   */
+  private returnApprover(): BasePlayer | undefined {
+    const here = [...this.state.players.values()].filter((p) => p.connected && !p.isBot);
+    return here.find((p) => p.isHost) ?? here.sort((a, b) => a.seat - b.seat)[0];
+  }
+
+  /**
+   * Someone joined under the name of a player who has dropped. Anyone with the
+   * room code can type a name, and the seat comes with its hidden cards, so a
+   * person in the game has to say yes first. The asking device joins again every
+   * couple of seconds: holding one connection open that long would not survive
+   * the hosting proxy, and this way a refreshed or new approver is asked too.
+   */
+  private checkReturnAllowed(old: BasePlayer, rawId: unknown): void {
+    const askId = typeof rawId === "string" && /^[0-9a-f]{32}$/.test(rawId) ? rawId : "";
+    if (!askId) {
+      throw new ServerError(JoinError.SEAT_HELD, `${old.nickname} is in this game but lost the connection.`);
+    }
+    const now = Date.now();
+    let ask = this.seatAsks.get(old.sessionId);
+    if (ask && ask.until <= now) ask = undefined;
+    if (ask?.answer === "no") {
+      throw new ServerError(JoinError.SEAT_DENIED, "They said no. Check with them, then try again in a moment.");
+    }
+    if (ask?.answer === "yes" && ask.askId === askId) {
+      this.seatAsks.delete(old.sessionId);
+      return;
+    }
+    if (ask && ask.askId !== askId) {
+      throw new ServerError(JoinError.SEAT_DENIED, "Someone else is already asking for that seat.");
+    }
+    const approver = this.returnApprover();
+    if (!approver) {
+      throw new ServerError(JoinError.SEAT_DENIED, "Nobody is there to let you in. Open the game on the device you started on.");
+    }
+    this.seatAsks.set(old.sessionId, { askId, approver: approver.sessionId, until: now + RETURN_ASK_TTL_MS });
+    this.clients.getById(approver.sessionId)?.send(ServerMsg.SEAT_REQUEST, { nickname: old.nickname });
+    throw new ServerError(JoinError.SEAT_WAITING, `Waiting for ${approver.nickname} to let you back in.`);
+  }
+
+  private answerReturn(client: Client, payload: unknown): void {
+    const { nickname, allow } = (payload ?? {}) as { nickname?: unknown; allow?: unknown };
+    if (typeof nickname !== "string" || typeof allow !== "boolean") return;
+    for (const [sessionId, ask] of this.seatAsks) {
+      if (this.state.players.get(sessionId)?.nickname !== nickname) continue;
+      if (ask.approver !== client.sessionId || ask.answer || ask.until <= Date.now()) return;
+      ask.answer = allow ? "yes" : "no";
+      ask.until = Date.now() + (allow ? RETURN_ASK_TTL_MS : RETURN_DENIED_MS);
+    }
+  }
+
+  /** Give a dropped player's seat, role and place in the game to their new connection. */
+  private handOverSeat(old: BasePlayer, client: Client, nickname: string): void {
+    const index = this.seatForHandover(old.sessionId, client.sessionId);
+    if (index < 0) throw new ServerError(JoinError.GAME_IN_PROGRESS, "That seat can't be taken back right now.");
+    const player = this.createPlayer(old.seat);
+    player.sessionId = client.sessionId;
+    player.nickname = nickname;
+    player.seat = old.seat;
+    player.connected = true;
+    player.isHost = old.isHost;
+    if (old.isHost) this.state.hostSessionId = client.sessionId;
+    this.state.players.delete(old.sessionId);
+    this.state.players.set(client.sessionId, player);
+    this.reclaimSeat(index, player);
+    this.onPlayerReconnected(player); // clocks paused by the drop run again
+    this.syncPrivate(client);
+    // The old device can no longer resume; its removal is a no-op by now.
+    this.pendingReconnections.get(old.sessionId)?.reject(new Error("replaced"));
   }
 
   // ---- save/resume orchestration (supportsSaves) -------------------------

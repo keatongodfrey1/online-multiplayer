@@ -819,6 +819,13 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     return open.find((i) => this.state.ships[i]?.nickname.toLowerCase() === name) ?? open[0] ?? -1;
   }
 
+  protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
+    const peek = this.lastPeek.get(oldSessionId);
+    this.lastPeek.delete(oldSessionId);
+    if (peek) this.lastPeek.set(newSessionId, peek);
+    return this.seatOrder.indexOf(oldSessionId);
+  }
+
   protected override reclaimSeat(i: number, player: SC2Player): void {
     const ship = this.state.ships[i];
     const p = this.engine.players[i];
