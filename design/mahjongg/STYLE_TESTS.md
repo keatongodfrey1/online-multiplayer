@@ -1,6 +1,6 @@
 # Style test prompts (drafts)
 
-Status: drafts, not run yet. The main chat reviews them and writes the final versions.
+Status: **not used. Don't run these.** The owner turned down these looks on Dec 25, 2026, before any were painted. The new directions are in `DESIGN.md`, and the main chat writes their prompt.
 
 For each look: start a new image chat, attach `images/mahjongg_layout_guide.png`, and send the prompt. Send the zip request on its own afterwards.
 

@@ -2,7 +2,7 @@
 
 Status: plan sent to the owner on Dec 25, 2026. **The look isn't chosen yet, so no game screens until it is.** The rules are in `RULES.md` (rules branch). If the two disagree, `RULES.md` wins.
 
-Open `prototype/index.html` through any local web server to try the ideas: a playable coached hand, the card tools, quick help, six screen sizes and five looks. It is a sketch for deciding, not production code.
+Open `prototype/index.html` through any local web server to try the ideas: a playable coached hand, the card tools, quick help, and six screen sizes. It is a sketch of how things work, not production code, and its looks were turned down.
 
 ## The idea in five lines
 
@@ -220,17 +220,75 @@ The image generator paints pictures: the bird, flowers, joker, bamboo, rings, cr
 
 No dragons, lanterns, pagodas, brush lettering, "oriental" patterns or costumes. The game came from China, and the American version grew here from the 1920s: the looks draw on that American story, and the About page should tell both parts honestly.
 
-## Five looks
+## The look
 
-| Look | When | Feeling | Best thing | Risk |
-|---|---|---|---|---|
-| **Lakeside Porch** | 1958 | Last warm evening of a lake vacation | The sky is the clock: it darkens as the wall runs out | Most pictures |
-| **Candy Shop Plastics** | 1940s sets | Heavy, glossy tiles you want to click together | Tiles are the stars, fewest pictures | No place or people |
-| **Boardwalk Poster** | 1920s | Bright seaside travel poster | Clear on small phones | Flat unless it moves |
-| **Rooftop Radio** | 1937 | A city roof at midnight, a serious game | Coolest for older kids and adults | Dark |
-| **Cut Paper Parade** | Today | Bold paper shapes that jump and stack | Easiest to read and animate | Least tied to history |
+Status: **six new directions, waiting for paintings.** The owner turned down all five first looks, including the sketched table, tiles, coach and buttons: "I don't really like the looks of any of the game visuals. It needs to be much more sophisticated and lean a little feminine."
 
-**Recommended:** test Lakeside Porch and Candy Shop Plastics. The plastic tiles could sit on the porch table. Draft prompts for the three strongest are in `STYLE_TESTS.md`.
+The main chat is having these painted, all showing the same table, and the owner chooses from the paintings:
+
+| Direction | In a few words |
+|---|---|
+| Conservatory | A glasshouse at golden hour |
+| Hydrangea House | Soft blue coastal elegance |
+| Champagne Deco | 1920s pearl, velvet and gold |
+| Midnight Garden | Candlelight, plum and moonflowers |
+| Botanical Atelier | Fine watercolor and gouache |
+| Palm Terrace | 1960s resort chic |
+
+The prototype still shows the first looks. Use it for how things work, never for how they look.
+
+## Rules for everything that isn't a painting
+
+For whichever direction wins. The test for every screen: would it look at home on a beautiful real table set, and could a ten-year-old still play it without help?
+
+**Type**
+- Two families: one refined display face with real contrast between thick and thin, used large and seldom (title, hand names, the winning moment); one clear, quiet face for everything else.
+- Display type never goes under 24 px, where thin strokes break up. Text people must read is 16 px or more, and tile numbers are always the clear face.
+- Regular and medium weights. No heavy black lettering, outlines, drop shadows on words or all-capitals sentences.
+
+**Color**
+- One ground, one deep color for text, one soft support and one metal or jewel accent. The accent appears in one or two places on a screen, usually the thing to do next.
+- Muted and slightly warm or cool, never candy-bright. Feminine comes from softness, proportion and detail, not from pink.
+- Quiet never means faint: 4.5 to 1 for text, 3 to 1 for shapes that matter.
+
+**Lines and surfaces**
+- Hairlines of 1 to 1.5 px, and space, do the separating. No thick borders, no stacks of rounded boxes, no chunky bottom edges.
+- Real materials where something is held: linen, glass, lacquer, porcelain, paper with a fine edge. One light direction for the whole screen, with soft, close shadows.
+- Ornament is rare and fine: one engraved corner or a thin vine at a title, never a pattern behind text.
+
+**Space**
+- Let the table breathe. Player strips lose their boxes: a name, a thin line, and tiles resting on the table.
+- Show less at once. The used-tile counts stay calm until a tile matters to you, then only that place comes forward.
+
+**Buttons**
+- Slim to look at, generous to touch: about 36 px tall drawn, 48 px to tap.
+- One filled button at most; other choices are a fine outline or plain words with a hairline. Pressing softens the light a little; nothing bounces.
+- When a filled button would give away an answer, both choices look the same.
+
+**Tiles**
+- Porcelain or ivory-toned faces, slim bodies, gently rounded corners, a soft highlight along the top edge and a beautiful back.
+- Fine engraving filled with ink: slender bamboo with leaves, delicate rings, botanical flowers, an elegant bird, a joker drawn as an ornament and not a clown. Traditional characters for craks, winds and dragons.
+- Suit colors are deep and refined, still clearly different in lightness, and shapes still tell suits apart. The corner number stays large. If elegance and reading disagree, reading wins.
+- A chosen tile lifts and catches the light. No thick glowing outline; a fine gold edge and the lift together are enough.
+
+**Movement**
+- Slow to settle, never slow to answer: a tap responds at once, then things glide for 250 to 450 ms and ease out softly. No bounce, shake, pop or confetti.
+- Passes glide like cards on linen. Tiles tip over one after another like a wave. The win is light moving through the room, petals or a glow, and the hand itself.
+- Reduced motion uses short fades.
+
+**The coach**
+- No face, mascot or speech balloon. It is a small handwritten-feeling note, or a line of text with a fine ornament, that arrives beside the thing it talks about.
+- Same words and steps as before: ask, show, why. Hints show as a small ribbon or thin mark on a tile, not a colored badge.
+- Warm, short and grown-up. It talks to a child exactly as it talks to an adult.
+
+**People and sound**
+- Opponents are painted portraits with small changes of expression, in fine frames or none.
+- Soft real sounds: porcelain on wood, a quiet shuffle, one clear note for your turn.
+
+**Never**
+- Pink for its own sake, hearts, bows, lace, glitter, curly script for things people must read, cute animals, cartoon faces.
+- Anything that looks like a web page: rows of pills, cards with shadows, tabs across the top, long scrolling panels.
+- Dragons, lanterns, brush lettering or costume (see "Who paints what").
 
 ## The points of view
 
@@ -276,7 +334,7 @@ No shared framework change is needed for this plan so far. Any that appears goes
 
 ## Choices waiting for the owner
 
-1. Which looks to test. Recommended: Lakeside Porch and Candy Shop Plastics.
+1. The look: one of the six directions, from the paintings.
 2. How used tiles are shown. Recommended: sorted while learning and on phones; a loose pile at official tables on an iPad or laptop; a switch for either. (The page still shows the earlier pick.)
 3. Characters or plain computer players. Recommended: three characters whose habits match how they play.
 4. The name of the game. Recommended: Mah Jongg, with its own logo.
@@ -284,4 +342,4 @@ No shared framework change is needed for this plan so far. Any that appears goes
 
 ## Next
 
-Owner picks → style test pictures → a small moving sample of the table → art list and screens at the same time, with stand-ins.
+Paintings of the six directions → the owner picks → a small moving sample of the table → art list and screens at the same time, with stand-ins.
