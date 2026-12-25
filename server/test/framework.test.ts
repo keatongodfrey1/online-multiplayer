@@ -32,8 +32,9 @@ describe("BaseGameRoom framework", () => {
   });
 
   it("syncs inherited schema fields to the client (schema inheritance smoke test)", async () => {
-    const { room, host } = await createWithHost();
-    await room.waitForNextPatch();
+    const { host } = await createWithHost();
+    // The server sending a patch doesn't mean the client has read it yet.
+    await until(() => !!host.state?.players?.get(host.sessionId));
     const me = host.state.players.get(host.sessionId);
     assert.ok(me, "player should exist in synced state");
     assert.strictEqual(me.nickname, "Alice");
@@ -166,9 +167,8 @@ describe("BaseGameRoom framework", () => {
     const guest = await colyseus.sdk.joinById(room.roomId, { nickname: "Bob" });
 
     await host.leave(true); // consented leave
-    await room.waitForNextPatch();
+    await until(() => room.state.players.size === 1);
 
-    assert.strictEqual(room.state.players.size, 1);
     const bob = room.state.players.get(guest.sessionId);
     assert.ok(bob);
     assert.strictEqual(bob.isHost, true);
