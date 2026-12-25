@@ -158,7 +158,7 @@ export class FightView implements GameView, Captions {
     this.paged = pagedAfter(beats, this.paged);
     this.prompt.answered();
     const left = table.seats.filter((s) => s.gone && before.seats.some((x) => x.seat === s.seat && !x.gone));
-    if (left.length && !document.hidden) this.note(`${left.map((s) => s.name).join(" and ")} left. A computer player takes over.`, 2.6, "bot");
+    if (left.length && !document.hidden) this.note(`${left.map((s) => s.name).join(" and ")} left. A computer player takes over.`, 2.8, "bot", "left");
     if (before.seats.length !== table.seats.length) this.director.cast(table);
     const tail = this.queue[this.queue.length - 1];
     if (!beats.length && tail) tail.table = table;
@@ -315,8 +315,8 @@ export class FightView implements GameView, Captions {
     const pic = tone === "played" ? cardFace(kind, fighter) : tone === "move" ? "" : `<span class="big-ico">${icon(kind)}</span>`;
     this.overlay(`wf-banner ${tone}`, `${pic}<div class="wf-strip"><small>${escapeHtml(line)}${tone === "event" ? ` ${who === "You" ? "draw" : "draws"} an event` : ""}</small>${tone === "move" ? "" : `<b>${escapeHtml(x.name)}</b>`}<span>${escapeHtml(x.desc)}</span>${more ? `<em>${escapeHtml(more)}</em>` : ""}</div>`, Math.max(seconds, 1.4));
   }
-  private note(text: string, seconds: number, pic = "shop"): void {
-    this.overlay("wf-banner note", `<span class="big-ico">${icon(pic)}</span><div class="wf-strip"><b>${escapeHtml(text)}</b></div>`, seconds);
+  private note(text: string, seconds: number, pic = "shop", cls = ""): void {
+    this.overlay(`wf-banner note ${cls}`, `<span class="big-ico">${icon(pic)}</span><div class="wf-strip"><b>${escapeHtml(text)}</b></div>`, seconds);
   }
   flip(verdict: string): void {
     const yes = verdict === "hit";
@@ -412,7 +412,7 @@ export class FightView implements GameView, Captions {
     const wide = this.el.clientWidth;
     const crowd = !flat && wide <= 500 && this.shown.seats.length > 3;
     // While a played card is on show, the names under it step down.
-    const card = this.over.querySelector<HTMLElement>(".wf-banner:not(.move)");
+    const card = this.over.querySelector<HTMLElement>(".wf-banner:not(.move, .left)");
     const mid = card && getComputedStyle(card).translate.startsWith("-50%");
     const from = card ? card.offsetLeft - (mid ? card.offsetWidth / 2 : 0) : 0;
     const put: { tag: HTMLElement; hx: number; x: number; y: number; half: number; tall: number; fy: number }[] = [];

@@ -410,4 +410,6 @@ img.wf-ico.scene { width: 1.5em; object-fit: cover; box-sizing: border-box; bord
 /* On the shortest screens the buttons reach up to the last fighter's chest. */
 @media (orientation: landscape) and (max-height: 360px), (orientation: portrait) and (max-height: 760px) { .wf-tag .aimer { top: calc(var(--body, 100px) * 0.2); } }
 /* Waiting lines make way for whatever is being announced. */
-.wf-fight:has(.wf-over .wf-banner) .wf-dock:not(.live) .wf-say { visibility: hidden; }
+.wf-fight:has(.wf-over .wf-banner:not(.left)) .wf-dock:not(.live) .wf-say { visibility: hidden; }
+/* Somebody left: everyone sees it, even in the middle of their own turn. */
+.wf-fight .wf-over .wf-banner.left { display: flex !important; top: 40%; left: 50%; translate: -50% 0; max-width: 92vw; }
