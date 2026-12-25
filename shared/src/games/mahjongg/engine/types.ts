@@ -10,6 +10,7 @@
  * to build your own SeatView: see seatViewOf in ../index.ts).
  */
 import type { WayGroup } from "./card.js";
+import type { Dice } from "./rng.js";
 import type { Tile } from "./tiles.js";
 
 /** Saves from another version are refused. Change it when old saves can't be played on. */
@@ -22,7 +23,11 @@ export interface GameOptions {
   cardId: string;
   /** Hands in the match: 1, 4, 8 or 16. */
   hands: number;
-  /** true: the game stops illegal actions and says why. false: false calls and dead hands happen. */
+  /**
+   * true: a Learning table. The official rules, with help on top: the game stops mistakes and
+   * says why, notices "jokerless" by itself, and lets you take back a discard.
+   * false: Official rules. False calls, dead hands and every penalty happen.
+   */
   safetyNet: boolean;
 }
 
@@ -33,6 +38,8 @@ export type Phase =
   | "VOTE"
   /** Everyone chooses 0 to 3 tiles for the player across. */
   | "COURTESY"
+  /** Nobody took the discard. The next player draws from the wall. */
+  | "DRAW"
   /** One player holds 14 tiles: exchange, change an exposure, declare, or discard. */
   | "TURN"
   /** A tile was discarded. Everyone in `window.asked` calls it or lets it go; then it's settled (canSettle, settle). */
@@ -58,9 +65,18 @@ export type Action =
   /** Call the discard for an exposure: the tiles from your rack that go with it. */
   | { type: "CALL"; tiles: Tile[] }
   | { type: "SKIP" }
-  /** On your turn, or on a discard. */
-  | { type: "MAHJONGG" }
-  /** After a call, before you discard: the tiles from your rack that should be with it now. */
+  /** "Wait!": hold the discard open while you think. Anybody may say it, once per discard. */
+  | { type: "WAIT" }
+  /** Take the next tile from the wall. Said while others still decide, it means "I don't want that discard". */
+  | { type: "DRAW" }
+  /** Learning tables: take back your discard while nobody has reacted to it. */
+  | { type: "TAKE_BACK" }
+  /**
+   * On your turn, or on a discard. Name the hand (left out: the best one your tiles make).
+   * At an Official table a hand without jokers only pays more if you say so.
+   */
+  | { type: "MAHJONGG"; handId?: string; jokerless?: boolean }
+  /** After a call, before you discard: all the tiles from your rack that should be with it now. */
   | { type: "CHANGE"; tiles: Tile[] }
   /** Give `tile` and take the joker from exposure number `exposure` of `seat`. */
   | { type: "EXCHANGE"; seat: Seat; exposure: number; tile: Tile }
@@ -98,6 +114,8 @@ export type ReasonCode =
   | "NO_JOKER_THERE"
   | "WRONG_TILE"
   | "NOTHING_TO_CHANGE"
+  | "NEW_JOKER"
+  | "TOO_LATE"
   | "SAFETY_NET"
   | "BAD_REQUEST";
 
@@ -132,14 +150,18 @@ export interface Pass {
 export interface Win {
   seat: Seat;
   handId: string;
+  /** Its name, or on a secret card its place: "Consecutive Run, line 3". */
+  handName: string;
   /** The 14 tiles sorted into the hand's groups; `jokers` of each group are jokers. */
   groups: (WayGroup & { jokers: number })[];
   points: number;
   selfPicked: boolean;
   /** Won with a tile from a joker exchange (counts as self-picked). */
   byExchange: boolean;
-  /** No jokers, and it counts for this hand. */
+  /** No jokers, it counts for this hand, and it was announced (or noticed, at a Learning table). */
   jokerless: boolean;
+  /** Official tables: it was jokerless, but the winner didn't say so. */
+  forgotJokerless: boolean;
   /** Who discarded the winning tile, or -1. */
   from: Seat;
   /** The tile that finished it (-1: dealt that way). */
@@ -149,7 +171,7 @@ export interface Win {
 export interface HandResult {
   kind: "WIN" | "WALL" | "LAST_ALIVE";
   win: Win | null;
-  /** LAST_ALIVE: the one player whose hand isn't dead, and whose mistake ended it. */
+  /** LAST_ALIVE: the one player whose hand isn't dead, and whose mistake ended it. Paid only after a false mah jongg. */
   alive: Seat;
   mistakeBy: Seat;
   /** Points each seat won or lost by this result (always adds up to 0). */
@@ -161,6 +183,7 @@ export interface HandRecord {
   kind: HandResult["kind"];
   winner: Seat;
   handId: string;
+  handName: string;
   /** Every point that changed in this hand, wrong challenges included. */
   paid: number[];
 }
@@ -180,6 +203,8 @@ export type GameEvent =
   | { type: "COURTESY"; a: Seat; b: Seat; count: number }
   | { type: "DREW"; seat: Seat }
   | { type: "DISCARDED"; seat: Seat; tile: Tile }
+  | { type: "WAITED"; seat: Seat }
+  | { type: "TOOK_BACK"; seat: Seat; tile: Tile }
   | { type: "CALLED"; seat: Seat; from: Seat; tile: Tile; tiles: Tile[]; exposure: number }
   /** Wanted it too, but somebody else had the better right. */
   | { type: "OUTRANKED"; seat: Seat; by: Seat; why: "MAHJONGG" | "NEXT_IN_TURN" }
@@ -200,6 +225,8 @@ export interface SeatState {
   score: number;
   /** Hands won in this match. */
   wins: number;
+  /** Wrong "your hand is dead" calls in this hand. */
+  wrongChallenges: number;
   /** Hidden: this player's own passes in this hand. */
   passes: Pass[];
 }
@@ -213,7 +240,8 @@ export interface Charleston {
   secondStopped: boolean;
 }
 
-export type Answer = { type: "CALL"; tiles: Tile[] } | { type: "MAHJONGG" } | { type: "SKIP" };
+export type Claim = Extract<Action, { type: "MAHJONGG" }>;
+export type Answer = { type: "CALL"; tiles: Tile[] } | Claim | { type: "SKIP" };
 
 export interface CallWindow {
   from: Seat;
@@ -222,22 +250,31 @@ export interface CallWindow {
   asked: Seat[];
   /** Hidden until it's settled. */
   answers: (Answer | null)[];
+  /** Who said "wait". Public. */
+  waits: boolean[];
+  /** The next player has already tapped the wall. Hidden: it would show they don't want the tile. */
+  drawNext: boolean;
 }
 
 export interface Turn {
   seat: Seat;
   /** How they got their 14th tile. */
   via: "DEAL" | "DRAW" | "CALL";
-  /** The hidden tile they drew (-1 after a call). */
+  /** The hidden tile they drew (-1 after a call, and before drawing). */
   drawn: Tile;
-  /** Has exchanged a joker this turn (then a win is self-picked, and the exposure is fixed). */
-  exchanged: boolean;
+  /** Jokers they got by exchange this turn. */
+  gotJokers: number;
+  /** The called tile already completed their hand, so its discarder pays, whatever they exchange afterwards. */
+  wasComplete: boolean;
+  /** Has taken back a discard this turn. */
+  tookBack: boolean;
 }
 
 export interface GameState {
   version: number;
   options: GameOptions;
-  rng: number;
+  /** Hidden: whoever knows this knows every tile. */
+  random: Dice;
   phase: Phase;
   /** 1 for the first hand of the match. */
   hand: number;
@@ -276,13 +313,20 @@ export interface SeatView {
   discards: Discard[];
   charlestonStep: number;
   /** Whose turn it is, how they got their last tile, and whether they exchanged a joker. */
-  turn: { seat: Seat; via: Turn["via"]; exchanged: boolean };
-  /** The discard everybody is deciding about. */
-  window: { from: Seat; tile: Tile } | null;
+  turn: { seat: Seat; via: Turn["via"]; gotJokers: number };
+  /** The discard everybody is deciding about, and who said "wait". */
+  window: { from: Seat; tile: Tile; waits: boolean[] } | null;
   /** The game is waiting for YOU. */
   asked: boolean;
   /** What you've already sent while the others still choose. You may send another until everyone has. */
   answer: Action | null;
+}
+
+/** A prepared deal, for the guided first hand. */
+export interface Setup {
+  east?: Seat;
+  /** All 152 tiles in the order they're taken: East's first four, and so on. */
+  tiles?: Tile[];
 }
 
 export type ActResult = { ok: true; state: GameState } | { ok: false; reason: Reason };

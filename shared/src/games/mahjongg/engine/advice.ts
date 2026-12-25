@@ -2,14 +2,18 @@
  * The helper: what a kind, experienced player sitting behind you would say, with reasons.
  * Everything here takes a SeatView, so it knows only what you could know yourself: your
  * rack, what lies face up, and the tiles you passed. The computer players use it too.
+ *
+ * It needs the card, so for a secret one (a League table) it runs on the server. Then it
+ * never says what a line asks for: only which of your own tiles to keep, how close you are,
+ * and where to look on the card in your hand. help() is the form to send or show.
  */
-import type { HandDef, Way, WayGroup } from "./card.js";
-import { getCard } from "./cards.js";
+import { callIt, type HandDef, placeOf, type Way, type WayGroup } from "./card.js";
+import { findCard, getCard } from "./cards.js";
 import { callOptions, exchangeOptions, whyNot, winningMatch } from "./legal.js";
-import { closest, distance, type Need, openNeeds, stillPossible } from "./matcher.js";
+import { closest, distance, type Match, type Need, openNeeds, stillPossible } from "./matcher.js";
 import { copies, countName, countTiles, JOKER, KINDS, NUMBER_WORDS, type Tile, tileName, without } from "./tiles.js";
 import { type Action, BLIND_PASSES, type Seat, type SeatView } from "./types.js";
-import { exposedJokers, goneTiles, unseen } from "./view.js";
+import { goneTiles, unseen } from "./view.js";
 
 // ---- how good is a rack? --------------------------------------------------------
 
@@ -164,7 +168,7 @@ export interface HandOption {
   why: string;
 }
 
-/** The best few hands for your tiles, best first. */
+/** The best few hands for your tiles, best first. Empty when none can be finished any more. */
 export function bestHands(view: SeatView, limit = 5): HandOption[] {
   const o = outlook(view);
   const counts = countTiles(view.rack);
@@ -207,6 +211,10 @@ function explain(view: SeatView, o: Outlook, need: Need, score: number): HandOpt
     else missing.push({ tile: g.tile, count: g.count - g.have, jokerOk, unseen: o.unseen[g.tile]! });
   }
   const away = missing.reduce((n, m) => n + m.count, 0);
+  if (getCard(view.options.cardId).secret) {
+    const why = away ? `You need ${countWord(away, "more tile")}. Read that line on your card.` : "It's complete!";
+    return { hand: need.hand, way: need.way, groups, distance: away, missing, score, why };
+  }
   const jokers = groups.reduce((n, g) => n + g.jokers, 0);
   const bits = [away === 0 ? "It's complete!" : `You need ${countWord(away, "more tile")}.`];
   const scarce = missing.find((m) => m.unseen <= m.count && (!m.jokerOk || m.unseen < m.count));
@@ -221,6 +229,11 @@ function explain(view: SeatView, o: Outlook, need: Need, score: number): HandOpt
 const countWord = (n: number, noun: string) => `${NUMBER_WORDS[n] ?? n} ${noun}${n === 1 ? "" : "s"}`;
 const listWords = (words: string[]) => (words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
 
+/** Can any hand on the card still be finished with these tiles, going by what you can see? */
+export function canStillWin(view: SeatView): boolean {
+  return outlook(view).needs.length > 0;
+}
+
 // ---- which tiles to keep -------------------------------------------------------------
 
 export interface TileAdvice {
@@ -233,6 +246,7 @@ export interface TileAdvice {
 
 /** One line for each different tile in your rack, in rack order. */
 export function tileAdvice(view: SeatView): TileAdvice[] {
+  const { secret } = getCard(view.options.cardId);
   const hands = bestHands(view, 4);
   const counts = countTiles(view.rack);
   return [...new Set(view.rack)].map((tile) => {
@@ -243,10 +257,11 @@ export function tileAdvice(view: SeatView): TileAdvice[] {
     const wants = (h: HandOption) => h.groups.reduce((n, g) => n + (g.tile === tile && !g.exposed ? g.count : 0), 0);
     if (using.includes(hands[0]!)) {
       const extra = counts[tile]! - wants(hands[0]!);
+      if (extra > 0 && secret) return { tile, verdict: "maybe", usedBy, why: `You have more of these than ${callIt(hands[0]!.hand)} can use.` };
       if (extra > 0) return { tile, verdict: "maybe", usedBy, why: `${hands[0]!.hand.name} only needs ${NUMBER_WORDS[wants(hands[0]!)]}, so you have ${NUMBER_WORDS[extra]} to spare.` };
-      return { tile, verdict: "keep", usedBy, why: using.length > 1 ? `Part of ${listWords(using.map((h) => h.hand.name))}.` : `Part of ${using[0]!.hand.name}, your best hand.` };
+      return { tile, verdict: "keep", usedBy, why: using.length > 1 ? `Part of ${listWords(using.map((h) => callIt(h.hand)))}.` : `Part of ${callIt(using[0]!.hand)}, your best hand.` };
     }
-    return { tile, verdict: "maybe", usedBy, why: `Not in your best hand, but ${listWords(using.map((h) => h.hand.name))} could use it.` };
+    return { tile, verdict: "maybe", usedBy, why: `Not in your best hand, but ${listWords(using.map((h) => callIt(h.hand)))} could use it.` };
   });
 }
 
@@ -306,6 +321,7 @@ export function discardRisk(view: SeatView, tile: Tile): Risk {
   const name = w && w.shown ? view.seats[w.seat]!.name : "";
   const why =
     level === "safe" ? "Very unlikely to help anyone right now."
+    : name && getCard(view.options.cardId).secret ? `${name} has shown ${countWord(w!.shown, "tile")} and may be waiting for it.`
     : name && w!.share > 0 ? `${name} has shown ${countWord(w!.shown, "tile")}, and ${w!.share > 0.6 ? "most" : w!.share > 0.25 ? "some" : "a few"} of the hands that fit use this one.`
     : view.wallCount < 40 ? "It's late, so somebody may be waiting for it."
     : "Nobody has shown much yet.";
@@ -400,13 +416,22 @@ export function suggestDiscard(view: SeatView, style: Style = HELPER_STYLE): Sug
   if (!pick) return { action: { type: "DISCARD", tile: JOKER }, why: "You only have jokers left to discard.", risk: discardRisk(view, JOKER) };
   const useful = [...list].sort((a, b) => b.value - a.value)[0]!;
   const why =
-    useful.tile !== pick.tile && useful.risk.amount > pick.risk.amount
+    !outlook(view).needs.length
+      ? "The tiles for every hand you could make are gone, so you can't win this one. Just throw what helps the others least."
+      : useful.tile !== pick.tile && useful.risk.amount > pick.risk.amount
       ? `You need the ${tileName(useful.tile)} even less, but that one could help ${useful.risk.seats.length ? listWords(useful.risk.seats.map((s) => view.seats[s]!.name)) : "somebody"}. This is safer.`
       : bestHands(view, 3).every((h) => !h.groups.some((g) => g.tile === pick.tile && !g.exposed))
         ? "None of your best hands need it."
         : "Of all your tiles, you'll miss this one least.";
   return { action: { type: "DISCARD", tile: pick.tile }, why, risk: pick.risk };
 }
+
+/** Declare the hand by name, and say "jokerless" when it is. */
+export function claimFor(win: Match): Extract<Action, { type: "MAHJONGG" }> {
+  const jokerless = !win.hand.noJokers && win.groups.every((g) => !g.jokers);
+  return { type: "MAHJONGG", handId: win.hand.id, ...(jokerless ? { jokerless } : {}) };
+}
+const sayIt = (win: Match) => (claimFor(win).jokerless ? "Say mah jongg, and say jokerless too: that doubles the points!" : "That's mah jongg!");
 
 export interface CallAdvice extends Suggestion {
   /** Is calling better than waiting? */
@@ -419,32 +444,33 @@ export interface CallAdvice extends Suggestion {
 export function callAdvice(view: SeatView, eager = 1): CallAdvice | null {
   const win = winningMatch(view);
   if (view.phase !== "CALL" || !view.window || view.window.from === view.seat) return null;
-  if (win) return { action: { type: "MAHJONGG" }, worthIt: true, givesUp: [], why: `It completes ${win.hand.name}. That's mah jongg!` };
+  if (win) return { action: claimFor(win), worthIt: true, givesUp: [], why: `It completes ${callIt(win.hand)}. ${sayIt(win)}` };
   const options = callOptions(view);
   if (!options.length) return null;
   const { tile, from } = view.window;
   const now = outlook(view);
   const before = rackValue(now, countTiles(view.rack));
-  let best: { tiles: Tile[]; value: number; needs: Need[] } | null = null;
+  let best: { tiles: Tile[]; value: number; needs: Need[]; away: number } | null = null;
   for (const tiles of options) {
     const exposures = [...view.seats[view.seat]!.exposures, { tile, tiles: [tile, ...tiles], from }];
     // The tile on the table isn't gone: it would be yours.
     const o = outlook({ ...view, discards: view.discards.slice(0, -1) }, exposures);
-    const value = rateDiscards(o, without(view.rack, tiles)!)[0]?.value ?? 0;
-    if (!best || value > best.value) best = { tiles, value, needs: o.needs };
+    const rest = without(view.rack, tiles)!;
+    const value = rateDiscards(o, rest)[0]?.value ?? 0;
+    if (!best || value > best.value) best = { tiles, value, needs: o.needs, away: closest(o.needs, countTiles(rest)) };
   }
   const left = new Set(best!.needs.map((n) => n.hand.id));
   const givesUp = bestHands(view, 4).filter((h) => !left.has(h.hand.id)).map((h) => h.hand);
   // Waiting is worth something too: your next draw may help, and nobody learns what you're making.
   const worthIt = best!.value * eager > before * TUNING.call;
   const size = NUMBER_WORDS[best!.tiles.length + 1];
-  const lost = givesUp.length ? ` It gives up ${listWords(givesUp.map((h) => h.name))}.` : "";
+  const lost = givesUp.length ? ` It gives up ${listWords(givesUp.map(callIt))}.` : "";
   return {
     action: worthIt ? { type: "CALL", tiles: best!.tiles } : { type: "SKIP" },
     worthIt,
     givesUp,
     why: worthIt
-      ? `Call it for a group of ${size}: that brings you a tile closer.${lost}`
+      ? `Call it for a group of ${size}: ${best!.away < closest(now.needs, countTiles(view.rack)) ? "that brings you closer" : "that suits your most promising hands"}.${lost}`
       : `Let it go. You could make a group of ${size}, but it wouldn't help your best hands enough.${lost}`,
   };
 }
@@ -465,7 +491,7 @@ export function exchangeAdvice(view: SeatView): ExchangeAdvice[] {
       const worthIt = value >= now;
       const why = worthIt
         ? `Give your ${tileName(action.tile)} and take the joker from ${whose}. A joker fits more hands.`
-        : `You could take the joker from ${whose}, but you need that ${tileName(action.tile)} for a pair or a single.`;
+        : `You could take the joker from ${whose}, but your best hand needs that real ${tileName(action.tile)}.`;
       return { action, worthIt, why, value };
     })
     .sort((a, b) => b.value - a.value)
@@ -474,10 +500,15 @@ export function exchangeAdvice(view: SeatView): ExchangeAdvice[] {
 
 /** The one thing the helper would do now, and why. Null when it isn't up to you. */
 export function suggest(view: SeatView, style: Style = HELPER_STYLE): Suggestion | null {
-  if (!view.asked) return null;
+  const s = view.asked ? suggestion(view, style) : null;
+  // Only these two: the advice behind it holds whole hands, and this may be sent.
+  return s && { action: s.action, why: s.why };
+}
+
+function suggestion(view: SeatView, style: Style): Suggestion | null {
   switch (view.phase) {
     case "CHARLESTON":
-      if (!whyNot(view, { type: "MAHJONGG" })) return { action: { type: "MAHJONGG" }, why: "You were dealt a complete hand. That almost never happens!" };
+      if (!whyNot(view, { type: "MAHJONGG" })) return { action: claimFor(winningMatch(view)!), why: "You were dealt a complete hand. That almost never happens!" };
       return suggestPass(view);
     case "VOTE":
       return suggestVote(view);
@@ -485,9 +516,11 @@ export function suggest(view: SeatView, style: Style = HELPER_STYLE): Suggestion
       return suggestCourtesy(view);
     case "CALL":
       return callAdvice(view) ?? { action: { type: "SKIP" }, why: "You can't use this tile." };
+    case "DRAW":
+      return { action: { type: "DRAW" }, why: "Nobody took the discard. Draw your tile from the wall." };
     case "TURN": {
       const win = winningMatch(view);
-      if (win) return { action: { type: "MAHJONGG" }, why: `Your 14 tiles make ${win.hand.name}. That's mah jongg!` };
+      if (win) return { action: claimFor(win), why: `Your 14 tiles make ${callIt(win.hand)}. ${sayIt(win)}` };
       const swap = exchangeAdvice(view).find((x) => x.worthIt);
       return swap ?? suggestDiscard(view, style);
     }
@@ -498,7 +531,64 @@ export function suggest(view: SeatView, style: Style = HELPER_STYLE): Suggestion
   }
 }
 
-/** Is anybody's joker within reach later? For the lesson on exchanging. */
-export function jokersOnTable(view: SeatView): number {
-  return exposedJokers(view);
+// ---- all of it at once ----------------------------------------------------------------------
+
+export interface HelpHand {
+  id: string;
+  /** Our name for it, or "" on a card without names. */
+  name: string;
+  /** "Consecutive Run, line 3". */
+  place: string;
+  sectionName: string;
+  line: number;
+  distance: number;
+  score: number;
+  why: string;
+  /** Everything about the hand. Null for a secret card. */
+  detail: HandOption | null;
+}
+
+/** Everything the helper has to say to one player now. Plain data. */
+export interface Help {
+  suggestion: Suggestion | null;
+  hands: HelpHand[];
+  tiles: { tile: Tile; verdict: TileAdvice["verdict"]; why: string; usedBy: string[] }[];
+  call: { worthIt: boolean; why: string; givesUp: string[] } | null;
+  exchanges: ExchangeAdvice[];
+  /** On your turn: how risky each tile would be to discard. */
+  risks: { tile: Tile; level: Risk["level"]; why: string }[];
+  /** False when no hand on the card can be finished any more. */
+  alive: boolean;
+}
+
+/**
+ * The whole helper for one player. With an open card the browser can call this itself. For
+ * a secret card the server does, about the rack that player really holds, and sends the result.
+ */
+export function help(view: SeatView): Help | null {
+  const card = findCard(view.options.cardId);
+  if (!card) return null;
+  const playing = view.phase !== "HAND_OVER" && view.phase !== "MATCH_OVER" && !view.seats[view.seat]!.dead;
+  const hands = playing ? bestHands(view, card.secret ? 3 : 5) : [];
+  const call = playing ? callAdvice(view) : null;
+  const myTurn = playing && view.phase === "TURN" && view.turn.seat === view.seat;
+  return {
+    suggestion: suggest(view),
+    hands: hands.map((o) => ({
+      id: o.hand.id,
+      name: o.hand.name,
+      place: placeOf(o.hand),
+      sectionName: o.hand.sectionName,
+      line: o.hand.line,
+      distance: o.distance,
+      score: o.score,
+      why: o.why,
+      detail: card.secret ? null : o,
+    })),
+    tiles: playing ? tileAdvice(view).map((t) => ({ tile: t.tile, verdict: t.verdict, why: t.why, usedBy: t.usedBy.map((h) => h.id) })) : [],
+    call: call && { worthIt: call.worthIt, why: call.why, givesUp: call.givesUp.map((h) => h.id) },
+    exchanges: playing ? exchangeAdvice(view).map(({ action, worthIt, why }) => ({ action, worthIt, why })) : [],
+    risks: myTurn ? [...new Set(view.rack)].map((tile) => discardRisk(view, tile)).map(({ level, why }, i) => ({ tile: [...new Set(view.rack)][i]!, level, why })) : [],
+    alive: !playing || hands.length > 0,
+  };
 }

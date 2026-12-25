@@ -30,11 +30,12 @@ export function assertInvariants(s: GameState): void {
     const want = (passing ? seat === s.east : s.phase === "TURN" && s.turn.seat === seat) ? 14 : 13;
     if (held !== want) fail(`seat ${seat} holds ${held}, not ${want}`);
   });
-  if (s.phase === "TURN" && s.seats[s.turn.seat]!.dead) fail("a dead player's turn");
+  if ((s.phase === "TURN" || s.phase === "DRAW") && s.seats[s.turn.seat]!.dead) fail("a dead player's turn");
   if (s.window) {
     if (s.window.tile === JOKER) fail("a window nobody can use");
     if (s.discards[s.discards.length - 1]?.tile !== s.window.tile) fail("the window isn't about the last discard");
     if (s.window.asked.some((x) => x === s.window!.from || s.seats[x]!.dead)) fail("asking the wrong player");
   }
+  if (s.phase === "DRAW" && !s.wall.length) fail("nothing to draw");
   if (s.phase !== "MATCH_OVER" && !waitingFor(s).length && !canSettle(s)) fail("nobody can act");
 }

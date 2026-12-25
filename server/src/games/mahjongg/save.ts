@@ -4,8 +4,8 @@
  * A save has to hold every rack and the whole wall, and it's kept in the host's browser.
  * So it's locked (AES-256-GCM): the host's device stores it but can't read it, and a
  * changed one doesn't open. Set MAHJONGG_SAVE_KEY on the server to a long random text.
- * Without it the key is the one below, which anybody can read in this repository: that
- * still stops a glance at the browser's storage, but not somebody who goes looking.
+ * A server for real games without it doesn't save at all: a key written in this public
+ * repository would keep nobody out. Development servers use the one below.
  *
  * What comes out is checked field by field all the same.
  */
@@ -23,16 +23,19 @@ export interface ParsedSave {
   config: MahjonggConfig;
 }
 
-/** What the host's browser stores: only the first four fields can be read there. */
+/** What the host's browser stores. Only `locked` holds the game; the rest is for the list of saves. */
 export interface SaveBlob {
   game: "mahjongg";
   version: number;
   hand: number;
   hands: number;
+  seats: { nickname: string }[];
   locked: string;
 }
 
-const key = () => createHash("sha256").update(process.env.MAHJONGG_SAVE_KEY || "game night mah jongg, no key set").digest();
+/** Can this server keep a save secret? */
+export const canSave = () => !!process.env.MAHJONGG_SAVE_KEY || process.env.NODE_ENV !== "production";
+const key = () => createHash("sha256").update(process.env.MAHJONGG_SAVE_KEY || "only for development servers").digest();
 
 export function serializeSave(save: ParsedSave): SaveBlob {
   const iv = randomBytes(12);
@@ -44,11 +47,13 @@ export function serializeSave(save: ParsedSave): SaveBlob {
     version: M.ENGINE_VERSION,
     hand: save.engine.hand,
     hands: save.engine.options.hands,
+    seats: save.seats.map(({ nickname }) => ({ nickname })),
     locked: Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64"),
   };
 }
 
 export function parseSave(raw: unknown): ParsedSave | null {
+  if (!canSave()) return null;
   try {
     const { game, version, locked } = raw as SaveBlob;
     if (game !== "mahjongg" || version !== M.ENGINE_VERSION || typeof locked !== "string" || locked.length > 100_000) return null;
@@ -114,8 +119,8 @@ function checkEngine(e: Raw, options: M.GameOptions): M.GameState {
   const state: M.GameState = {
     version: M.ENGINE_VERSION,
     options,
-    rng: int(e.rng, 0, 0xffffffff),
-    phase: oneOf(e.phase, ["CHARLESTON", "VOTE", "COURTESY", "TURN", "CALL", "HAND_OVER", "MATCH_OVER"] as const),
+    random: { key: list(obj(e.random).key, (x) => int(x, 0, 0xffffffff), 8, 8), used: int(obj(e.random).used, 0, 0x7fffffff) },
+    phase: oneOf(e.phase, ["CHARLESTON", "VOTE", "COURTESY", "DRAW", "TURN", "CALL", "HAND_OVER", "MATCH_OVER"] as const),
     hand: int(e.hand, 1, 16),
     east: seat(e.east),
     dice: list(e.dice, (x) => int(x, 1, 6), 2, 2),
@@ -131,17 +136,17 @@ function checkEngine(e: Raw, options: M.GameOptions): M.GameState {
       const d = obj(x);
       return { seat: seat(d.seat), tile: tile(d.tile), calledBy: noSeat(d.calledBy) };
     }, M.TOTAL_TILES),
-    turn: { seat: seat(turn.seat), via: oneOf(turn.via, ["DEAL", "DRAW", "CALL"] as const), drawn: int(turn.drawn, -1, M.KINDS - 1), exchanged: bool(turn.exchanged) },
+    turn: { seat: seat(turn.seat), via: oneOf(turn.via, ["DEAL", "DRAW", "CALL"] as const), drawn: int(turn.drawn, -1, M.KINDS - 1), gotJokers: int(turn.gotJokers, 0, 8), wasComplete: bool(turn.wasComplete), tookBack: bool(turn.tookBack) },
     window: orNull(e.window, (x) => {
       const w = obj(x);
-      return { from: seat(w.from), tile: tile(w.tile), asked: list(w.asked, seat, 3), answers: four(w.answers, (a) => orNull(a, checkAnswer)) };
+      return { from: seat(w.from), tile: tile(w.tile), asked: list(w.asked, seat, 3), answers: four(w.answers, (a) => orNull(a, checkAnswer)), waits: four(w.waits, bool), drawNext: bool(w.drawNext) };
     }),
     ready: four(e.ready, bool),
     startScores: four(e.startScores, score),
     result: orNull(e.result, checkResult),
     history: list(e.history, (x) => {
       const h = obj(x);
-      return { east: seat(h.east), kind: oneOf(h.kind, ["WIN", "WALL", "LAST_ALIVE"] as const), winner: noSeat(h.winner), handId: text(h.handId), paid: four(h.paid, score) };
+      return { east: seat(h.east), kind: oneOf(h.kind, ["WIN", "WALL", "LAST_ALIVE"] as const), winner: noSeat(h.winner), handId: text(h.handId), handName: text(h.handName, 80), paid: four(h.paid, score) };
     }, 16),
     events: [],
   };
@@ -172,6 +177,7 @@ function checkSeat(x: unknown): M.SeatState {
     dead: bool(p.dead),
     score: score(p.score),
     wins: int(p.wins, 0, 16),
+    wrongChallenges: int(p.wrongChallenges, 0, 3),
     passes: list(p.passes, (y) => {
       const q = obj(y);
       return { step: int(q.step, 0, 6), to: seat(q.to), from: seat(q.from), gave: tiles(3)(q.gave), got: tiles(3)(q.got) };
@@ -193,6 +199,7 @@ function checkResult(x: unknown): M.HandResult {
       return {
         seat: seat(w.seat),
         handId: text(w.handId),
+        handName: text(w.handName, 80),
         groups: list(w.groups, (z) => {
           const g = obj(z);
           return { tile: tile(g.tile), count: int(g.count, 1, 6), jokers: int(g.jokers, 0, 6) };
@@ -201,6 +208,7 @@ function checkResult(x: unknown): M.HandResult {
         selfPicked: bool(w.selfPicked),
         byExchange: bool(w.byExchange),
         jokerless: bool(w.jokerless),
+        forgotJokerless: bool(w.forgotJokerless),
         from: noSeat(w.from),
         tile: int(w.tile, -1, M.KINDS - 1),
       };

@@ -24,6 +24,7 @@ function novice(view: M.SeatView, rng: { rng: number }): M.Action {
   const pick = <T,>(list: T[]) => list[Math.floor(luck() * list.length)]!;
   if (view.phase === "VOTE") return { type: "VOTE", again: true };
   if (view.phase === "HAND_OVER") return { type: "READY" };
+  if (view.phase === "DRAW") return { type: "DRAW" };
   if (view.phase === "COURTESY") return { type: "COURTESY", tiles: [] };
   if (M.winningMatch(view)) return { type: "MAHJONGG" };
   const counts = M.countTiles(view.rack);

@@ -16,6 +16,13 @@ export const MAHJONGG = "mahjongg";
 export const MahjonggMsg = {
   /** Client -> server: an engine Action. */
   ACT: "mahjongg/act",
+  /**
+   * Server -> that client: a MahjonggMine that's newer than the one in the state. While a
+   * discard is being decided your own answer comes back this way, because even an empty state
+   * update would tell the others that somebody answered. Keep the last one and give it to
+   * seatViewOf.
+   */
+  MINE: "mahjongg/mine",
   /** Server -> that client: { code, text } why it wasn't allowed. */
   REFUSED: "mahjongg/refused",
   /** Host, in the lobby. Payload: Partial<MahjonggConfig>. */
@@ -26,6 +33,16 @@ export const MahjonggMsg = {
   ASK: "mahjongg/ask",
   /** Anyone seated. Payload: { on: boolean }. */
   PAUSE: "mahjongg/pause",
+  /**
+   * At a table with a secret card (state.secretCard) the browser can't run the helper. Send
+   * this without payload, whenever `mine` changed and you want help; the answer comes as
+   * HELP: a Help about the rack you really hold (or null).
+   */
+  HELP: "mahjongg/help",
+  /** After a hand, without payload. The answer comes as LOOK_BACK: a MahjonggLookBack. */
+  LOOK_BACK: "mahjongg/lookBack",
+  /** Everybody at a table with a secret card, in the lobby: { have: boolean } "I own this card". */
+  OWN_CARD: "mahjongg/ownCard",
 } as const;
 
 export type MahjonggLevel = "easy" | "medium" | "hard";
@@ -53,11 +70,24 @@ export class MahjonggConfigState extends Schema implements MahjonggConfig {
 }
 export const MAHJONGG_CARD_IDS: readonly string[] = [STARTER_CARD, FULL_CARD];
 
+/** Your own story of the hand that just ended. Only what you knew. */
+export interface MahjonggLookBack {
+  hand: number;
+  /** What you were dealt, every tile you drew (in order), and your passes. */
+  dealt: number[];
+  draws: number[];
+  passes: Pass[];
+  /** Everything everybody saw, in order. */
+  events: GameEvent[];
+}
+
 @entity
 export class MahjonggPlayer extends BasePlayer {
   /** For a computer player. */
   @type("string") level: MahjonggLevel = "easy";
   @type("string") ask: "all" | "helpful" = "all";
+  /** Has said that they own the League card this table plays with. */
+  @type("boolean") hasCard = false;
 }
 
 export class MahjonggExposure extends Schema {
@@ -74,12 +104,19 @@ export class MahjonggDiscard extends Schema {
 
 /** What `mine` holds, as JSON. */
 export interface MahjonggMine {
+  /** Goes up with every change: the one with the higher number is newer. */
+  n: number;
   rack: number[];
   passes: Pass[];
   /** The game is waiting for you. */
   asked: boolean;
   /** What you've sent while the others still choose (see SeatView.answer). */
   answer: Action | null;
+  /** Learning tables: the groups you may call this discard for, and whether you can win right now. */
+  calls: number[][];
+  win: boolean;
+  /** False when no hand on the card can be finished any more with your tiles. */
+  alive: boolean;
 }
 
 export class MahjonggSeat extends Schema {
@@ -110,6 +147,10 @@ export class MahjonggEvent extends Schema {
 }
 
 export class MahjonggState extends BaseState {
+  /** Cards only the server has (League cards), as JSON: { id, name }[]. Empty: none here. */
+  @type("string") secretCards = "[]";
+  /** This table plays with one of those: its lines are never sent. */
+  @type("boolean") secretCard = false;
   @type(MahjonggConfigState) config = new MahjonggConfigState();
   @type([MahjonggSeat]) seats = new ArraySchema<MahjonggSeat>();
   /** The engine's phase ("" in the lobby). `phase` itself belongs to the framework. */
@@ -120,9 +161,14 @@ export class MahjonggState extends BaseState {
   @type("uint8") charlestonStep = 0;
   @type("uint8") turnSeat = 0;
   @type("string") turnVia: Turn["via"] = "DEAL";
-  @type("boolean") exchanged = false;
+  /** Jokers they got by exchange this turn. */
+  @type("uint8") gotJokers = 0;
+  /** The two dice of the deal: East breaks the wall there. */
+  @type(["uint8"]) dice = new ArraySchema<number>();
   @type("int8") windowFrom = -1;
   @type("int8") windowTile = -1;
+  /** Which seats said "wait" about it. */
+  @type(["boolean"]) windowWaits = new ArraySchema<boolean>();
   @type([MahjonggDiscard]) discards = new ArraySchema<MahjonggDiscard>();
   @type([MahjonggEvent]) events = new ArraySchema<MahjonggEvent>();
   /** HandResult as JSON while a hand is over, else "". */
@@ -152,12 +198,13 @@ export function parseHistory(state: MahjonggState): HandRecord[] {
 
 /**
  * Your own SeatView, built in the browser from the synced state. Give it to the engine's
- * helper functions. Null until your rack has arrived.
+ * helper functions. Null until your rack has arrived. `newer`: the last MahjonggMsg.MINE.
  */
-export function seatViewOf(state: MahjonggState, sessionId: string): SeatView | null {
+export function seatViewOf(state: MahjonggState, sessionId: string, newer: MahjonggMine | null = null): SeatView | null {
   if (!state?.seats) return null; // the first state hasn't arrived
   const seat = state.seats.findIndex((s) => s.sessionId === sessionId);
-  const mine = parseMine(state.seats[seat]);
+  const synced = parseMine(state.seats[seat]);
+  const mine = synced && newer && newer.n > synced.n ? newer : synced;
   if (!mine || !state.step) return null;
   return {
     seat,
@@ -177,8 +224,8 @@ export function seatViewOf(state: MahjonggState, sessionId: string): SeatView | 
     })),
     discards: [...state.discards].map((d) => ({ seat: d.seat, tile: d.tile, calledBy: d.calledBy })),
     charlestonStep: state.charlestonStep,
-    turn: { seat: state.turnSeat, via: state.turnVia, exchanged: state.exchanged },
-    window: state.windowTile < 0 ? null : { from: state.windowFrom, tile: state.windowTile },
+    turn: { seat: state.turnSeat, via: state.turnVia, gotJokers: state.gotJokers },
+    window: state.windowTile < 0 ? null : { from: state.windowFrom, tile: state.windowTile, waits: [0, 1, 2, 3].map((x) => state.windowWaits[x] ?? false) },
     asked: mine.asked,
     answer: mine.answer,
   };

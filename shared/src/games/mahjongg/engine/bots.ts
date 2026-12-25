@@ -7,7 +7,7 @@
  *   medium  mostly follows the helper, but never thinks about what the others need, and slips now and then
  *   hard    follows the helper and watches the others
  */
-import { bestHands, callAdvice, exchangeAdvice, rankDiscards, suggest, suggestPass } from "./advice.js";
+import { bestHands, callAdvice, claimFor, exchangeAdvice, rankDiscards, suggest, suggestPass } from "./advice.js";
 import { whyNot, winningMatch } from "./legal.js";
 import { rand } from "./rng.js";
 import { JOKER, type Tile, without } from "./tiles.js";
@@ -26,7 +26,7 @@ export function botAction(s: GameState, seat: Seat, level: BotLevel): Action {
 }
 
 export function chooseAction(view: SeatView, level: BotLevel, dice: { rng: number }): Action {
-  if (level !== "easy" && !view.options.safetyNet && (view.phase === "TURN" || view.phase === "CALL")) {
+  if (level !== "easy" && !view.options.safetyNet && (view.phase === "TURN" || view.phase === "DRAW" || view.phase === "CALL")) {
     const dead = view.seats.findIndex((_, x) => !whyNot(view, { type: "CHALLENGE", seat: x }) && !handLooksAlive(view, x));
     if (dead >= 0) return { type: "CHALLENGE", seat: dead };
   }
@@ -60,12 +60,16 @@ function easy(view: SeatView, dice: { rng: number }): Action {
     case "COURTESY":
       return { type: "COURTESY", tiles: [] };
     case "CALL": {
-      if (winningMatch(view)) return { type: "MAHJONGG" };
+      const win = winningMatch(view);
+      if (win) return claimFor(win);
       const call = callAdvice(view, 1.2);
       return call?.worthIt && luck() < 0.7 ? call.action : { type: "SKIP" };
     }
+    case "DRAW":
+      return { type: "DRAW" };
     case "TURN": {
-      if (winningMatch(view)) return { type: "MAHJONGG" };
+      const win = winningMatch(view);
+      if (win) return claimFor(win);
       const swap = exchangeAdvice(view)[0];
       if (swap?.worthIt && luck() < 0.4) return swap.action;
       // Usually lets go of something its favourite hand doesn't use; sometimes anything at all.
@@ -88,20 +92,28 @@ function fill(view: SeatView, tiles: Tile[], luck: () => number): Action {
   return { type: "PASS", tiles: pass };
 }
 
-/** What the game does for a person whose time is up or who is away: nothing they'd regret. */
+/**
+ * What the game does for a person whose time is up or who is away. At a Learning table it
+ * won't throw away a mah jongg; at an Official one nobody can declare for you.
+ */
 export function idleAction(s: GameState, seat: Seat): Action {
   const view = viewOf(s, seat);
+  const win = view.options.safetyNet && (view.phase === "CALL" || view.phase === "TURN") ? winningMatch(view) : null;
+  if (win) return claimFor(win);
   switch (view.phase) {
     case "COURTESY":
       return { type: "COURTESY", tiles: [] };
     case "VOTE":
       return { type: "VOTE", again: false };
     case "CALL":
-      return winningMatch(view) ? { type: "MAHJONGG" } : { type: "SKIP" };
+      return { type: "SKIP" };
+    case "DRAW":
+      return { type: "DRAW" };
     case "TURN":
-      if (winningMatch(view)) return { type: "MAHJONGG" };
       return { type: "DISCARD", tile: rankDiscards(view)[0]?.tile ?? JOKER };
+    case "CHARLESTON":
+      return suggestPass(view).action;
     default:
-      return suggest(view)?.action ?? { type: "SKIP" };
+      return { type: "READY" };
   }
 }

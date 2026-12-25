@@ -1,9 +1,13 @@
 /** The mah jongg table over real connections: secrets, fairness, clocks, coming and going, saves. */
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { defineRoom, defineServer } from "colyseus";
-import { LobbyMsg, MAHJONGG, MahjonggEngine as M, MahjonggMsg, type MahjonggState, parseHistory, parseMine, parseResult, Phase, seatViewOf, ServerMsg } from "@backbone/shared";
+import { LobbyMsg, MAHJONGG, MahjonggEngine as M, type MahjonggMine, MahjonggMsg, type MahjonggState, parseHistory, parseMine, parseResult, Phase, seatViewOf, ServerMsg } from "@backbone/shared";
 import { MahjonggRoom } from "../src/games/mahjongg/MahjonggRoom.js";
+import { checkCard, loadSecretCards } from "../src/games/mahjongg/privateCard.js";
 import { checkSave, parseSave, type ParsedSave, serializeSave } from "../src/games/mahjongg/save.js";
 import { makeTransport } from "../src/transport.js";
 import { letIn, sleep, until } from "./StubRoom.js";
@@ -45,7 +49,7 @@ describe("mah jongg saves", () => {
   it("can't be read or changed on the host's device", () => {
     const s = M.createGame(["Ann", "Ben", "Cat", "Dan"], 5, { cardId: "lantern", hands: 4, safetyNet: true });
     const blob = serializeSave(wrap(s));
-    assert.deepEqual(Object.keys(blob).sort(), ["game", "hand", "hands", "locked", "version"]);
+    assert.deepEqual(Object.keys(blob).sort(), ["game", "hand", "hands", "locked", "seats", "version"]);
     assert.ok(!Buffer.from(blob.locked, "base64").toString("latin1").includes("rack"));
     const changed = Buffer.from(blob.locked, "base64");
     changed[60]! ^= 1;
@@ -54,6 +58,11 @@ describe("mah jongg saves", () => {
     assert.equal(parseSave(blob), null);
     delete process.env.MAHJONGG_SAVE_KEY;
     assert.ok(parseSave(blob));
+    // A real server without a key of its own doesn't save at all.
+    const env = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    assert.equal(parseSave(blob), null);
+    process.env.NODE_ENV = env;
   });
 
   it("are checked even if somebody has the key", () => {
@@ -98,6 +107,7 @@ describe("mah jongg room", function () {
     for (const nickname of names) people.push(await colyseus.connectTo(room as any, { nickname }));
     const refused: M.Reason[][] = people.map((p, i) => {
       p.onMessage("*", () => {});
+      listen(p);
       p.onMessage(MahjonggMsg.REFUSED, (r: M.Reason) => refused[i]!.push(r));
       return [];
     });
@@ -110,21 +120,25 @@ describe("mah jongg room", function () {
     return { room, people, refused };
   }
   const st = (p: any) => p.state as MahjonggState;
-  const see = (p: any) => seatViewOf(st(p), p.sessionId)!;
+  const newest = new Map<any, MahjonggMine>();
+  function listen(p: any) {
+    p.onMessage(MahjonggMsg.MINE, (m: MahjonggMine) => newest.set(p, m));
+  }
+  const see = (p: any) => seatViewOf(st(p), p.sessionId, newest.get(p))!;
   const act = (p: any, action: M.Action) => p.send(MahjonggMsg.ACT, action);
 
   /** Everyone follows the helper until `done`. */
   async function play(room: MahjonggRoom, people: any[], done: () => boolean, ms = 15_000) {
     const end = Date.now() + ms;
-    let last = "";
+    const last = new Map<any, string>();
     while (!done()) {
       assert.ok(Date.now() < end, `stuck in ${room.engine?.phase}, hand ${room.engine?.hand}`);
       for (const p of people) {
         const view = st(p).phase === Phase.PLAYING ? see(p) : null;
         if (!view?.asked) continue;
-        const key = p.sessionId + JSON.stringify([view.phase, view.charlestonStep, view.discards.length, view.rack, view.hand]);
-        if (key === last) continue;
-        last = key;
+        const key = JSON.stringify([view.phase, view.charlestonStep, view.discards.length, view.rack, view.hand]);
+        if (last.get(p) === key) continue;
+        last.set(p, key);
         act(p, M.suggest(view)!.action);
       }
       await sleep(3);
@@ -173,33 +187,96 @@ describe("mah jongg room", function () {
     assert.equal(st(ann).players.size, 4);
   });
 
-  it("nothing about another rack or the wall ever reaches a client", async () => {
-    const { room, people } = await start(["Ann", "Ben"], { hands: 1, cardId: "first-light" });
-    const got: string[][] = [[], []];
-    people.forEach((p, i) => {
-      const events = p.connection.events;
-      const old = events.onmessage;
-      events.onmessage = (e: MessageEvent) => {
-        got[i]!.push(Buffer.from(e.data as ArrayBuffer).toString("latin1"));
-        return old(e);
-      };
-    });
-    // Every rack each person ever had is what may turn up in their traffic.
-    const racks = [new Set<string>(), new Set<string>()];
-    const after = (room as any).sync.bind(room);
-    (room as any).sync = () => {
-      people.forEach((p, i) => racks[i]!.add(JSON.stringify(room.engine!.seats[room.seatOrder.indexOf(p.sessionId)]?.rack)));
-      after();
+  /** Keep every byte this client receives from now on. */
+  function record(client: any): string[] {
+    const got: string[] = [];
+    const { events } = client.connection;
+    const old = events.onmessage;
+    events.onmessage = (e: MessageEvent) => {
+      got.push(Buffer.from(e.data as ArrayBuffer).toString("latin1"));
+      return old(e);
     };
-    await play(room, people, () => room.engine!.phase === "HAND_OVER");
-    await sleep(40);
-    people.forEach((p, i) => {
-      const found = [...got[i]!.join("\n").matchAll(/"rack":(\[[\d,]*\])/g)].map((m) => m[1]!);
-      assert.ok(found.length > 10);
-      for (const rack of found) assert.ok(racks[i]!.has(rack), "somebody else's rack was sent");
-      st(p).seats.forEach((s) => assert.equal(!!s.mine, s.sessionId === p.sessionId));
-      assert.ok(!/"wall"|"answers"|"rng"/.test(got[i]!.join("")));
+    return got;
+  }
+  /** After each change, note what each person's own rack is: only those may turn up in their traffic. */
+  function watch(room: MahjonggRoom) {
+    const racks = new Map<string, Set<string>>();
+    const old = (room as any).sync.bind(room);
+    (room as any).sync = () => {
+      room.seatOrder.forEach((id, i) => {
+        if (id) racks.set(id, (racks.get(id) ?? new Set()).add(JSON.stringify(room.engine!.seats[i]!.rack)));
+      });
+      old();
+    };
+    return racks;
+  }
+  function checkTraffic(got: string[], own: Set<string>, least = 10) {
+    const all = got.join("\n");
+    const found = [...all.matchAll(/"rack":(\[[\d,]*\])/g)].map((m) => m[1]!);
+    assert.ok(found.length >= least, `${found.length} racks`);
+    for (const rack of found) assert.ok(own.has(rack), "somebody else's rack was sent");
+    assert.ok(!/"wall"|"answers"|"random"|"drawNext"|"chosen"|"drawn"/.test(all), "something hidden was sent");
+    // The word "asked" is only ever about yourself, inside `mine`.
+    assert.equal([...all.matchAll(/"asked":/g)].length, found.length);
+  }
+
+  for (const safetyNet of [true, false]) {
+    it(`nothing hidden ever reaches a client: whole games, a refresh, a new device, a leaver, a rematch (${safetyNet ? "Learning" : "Official"})`, async () => {
+      const { room, people: [ann, ben, cat] } = await start(["Ann", "Ben", "Cat"], { hands: 1, cardId: "first-light", safetyNet });
+      room.engine!.options.hands = 1;
+      const racks = watch(room);
+      const got = [ann, ben, cat].map(record);
+      await play(room, [ann, ben, cat], () => room.engine!.discards.length > 6);
+      // Cat leaves for good and hears nothing more; her traffic so far was only her own.
+      const catId = cat.sessionId;
+      await cat.leave();
+      const heard = got[2]!.length;
+      // Ben refreshes.
+      const { reconnectionToken } = ben;
+      const benId = ben.sessionId;
+      ben.connection.close(4010);
+      await until(() => !room.state.players.get(benId)?.connected);
+      const back: any = await colyseus.sdk.reconnect(reconnectionToken);
+      back.onMessage("*", () => {});
+      const gotBack = record(back);
+      await until(() => !!see(back));
+      // Zoe is let into Cat's seat.
+      const zoe = await letIn(colyseus.sdk, room, ann, "Zoe", 2);
+      zoe.onMessage("*", () => {});
+      const gotZoe = record(zoe);
+      await until(() => !!see(zoe));
+      await play(room, [ann, back, zoe], () => room.engine!.phase === "HAND_OVER");
+      const now = [ann, back, zoe];
+      for (const p of now) st(p).seats.forEach((s) => assert.equal(!!s.mine, s.sessionId === p.sessionId));
+      ann.send(MahjonggMsg.LOOK_BACK);
+      for (const p of now) act(p, { type: "READY" });
+      await until(() => now.every((p) => st(p).phase === Phase.ENDED));
+      for (const p of now) p.send(LobbyMsg.REMATCH);
+      await until(() => now.every((p) => st(p).phase === Phase.PLAYING && !!see(p)));
+      await sleep(60);
+      checkTraffic(got[0]!, racks.get(ann.sessionId)!);
+      checkTraffic([...got[1]!, ...gotBack], racks.get(benId)!);
+      checkTraffic(got[2]!.slice(0, heard), racks.get(catId)!, 5);
+      checkTraffic(gotZoe, racks.get(zoe.sessionId)!, 3);
+      assert.ok(got[2]!.length <= heard + 2, "somebody who left still gets the game");
     });
+  }
+
+  it("a hidden answer can't be noticed by anybody else", async () => {
+    const { room, people } = await start(["Ann", "Ben", "Cat", "Dan"]);
+    room.beatMs = 400;
+    setTable(room, [[dot(3)], [dot(3), dot(3)]]);
+    act(people[0], { type: "DISCARD", tile: dot(3) });
+    await until(() => see(people[1]).asked && st(people[3]).step === "CALL");
+    await sleep(40);
+    const before = JSON.stringify(st(people[3]).toJSON());
+    const bytes = record(people[3]);
+    act(people[1], { type: "SKIP" });
+    await until(() => see(people[1]).answer?.type === "SKIP");
+    await sleep(60);
+    assert.equal(JSON.stringify(st(people[3]).toJSON()), before);
+    assert.deepEqual(bytes.filter((b) => !b.includes("keepalive")), [], "not even an empty update");
+    assert.equal(st(people[3]).step, "CALL");
   });
 
   it("says why an action isn't allowed, and ignores rubbish", async () => {
@@ -257,9 +334,10 @@ describe("mah jongg room", function () {
     await until(() => st(people[1]).step === "CALL");
     await sleep(120);
     assert.equal(st(people[1]).windowTile, M.SOUTH);
-    await until(() => st(people[1]).step === "TURN");
+    await until(() => st(people[1]).step === "DRAW");
     assert.equal(st(people[1]).turnSeat, 1);
-    assert.equal(see(people[1]).rack.length, 14);
+    act(people[1], { type: "DRAW" });
+    await until(() => see(people[1]).rack.length === 14);
   });
 
   it("'only ask me about tiles that help' lets the others go by itself", async () => {
@@ -271,7 +349,7 @@ describe("mah jongg room", function () {
     setTable(room, [[dot(3)], pairs]);
     room.engine!.seats.forEach((p) => assert.ok(!p.rack.includes(M.JOKER)));
     act(ann, { type: "DISCARD", tile: dot(3) });
-    await until(() => st(ann).step === "TURN" && st(ann).turnSeat === 1);
+    await until(() => st(ann).step === "DRAW" && st(ann).turnSeat === 1);
     assert.equal(st(ann).discards.length, 1);
   });
 
@@ -364,9 +442,13 @@ describe("mah jongg room", function () {
     for (const p of [2, 3]) room.engine!.window!.answers[p] = { type: "SKIP" };
     (room as any).refresh();
     await until(() => st(ann).turnSeat === 1);
+    act(ann, { type: "CHALLENGE", seat: 1 }); // too soon: Ben may still put it right
+    await sleep(40);
+    assert.equal(st(ann).seats[1]!.dead, false);
+    act(ben, { type: "DISCARD", tile: see(ben).rack[0]! });
+    await until(() => st(ann).step === "CALL");
     act(ann, { type: "CHALLENGE", seat: 1 });
     await until(() => st(ann).seats[1]!.dead);
-    assert.equal(st(ann).turnSeat, 2);
     act(ann, { type: "CHALLENGE", seat: 2 }); // shows nothing: refused
     await sleep(40);
     assert.equal(st(ann).seats[2]!.dead, false);
@@ -421,6 +503,161 @@ describe("mah jongg room", function () {
     assert.deepEqual(next.engine, before);
     assert.deepEqual(see(again).rack, before.seats[see(again).seat]!.rack);
     assert.equal(parseMine(st(again).seats[1])?.rack, undefined);
+  });
+
+  it("'wait' holds a discard for a while, for everybody to see", async () => {
+    const { room, people } = await start(["Ann", "Ben", "Cat", "Dan"]);
+    room.beatMs = 100;
+    room.holdMs = 500;
+    setTable(room, [[M.SOUTH]]);
+    act(people[0], { type: "DISCARD", tile: M.SOUTH });
+    await until(() => st(people[2]).step === "CALL");
+    act(people[2], { type: "WAIT" });
+    await until(() => st(people[0]).windowWaits[2] === true);
+    await sleep(200);
+    assert.equal(st(people[0]).step, "CALL");
+    await until(() => st(people[0]).step === "DRAW");
+  });
+
+  it("looks back at your own hand only", async () => {
+    const { room, people: [ann, ben] } = await start(["Ann", "Ben"], { cardId: "first-light" });
+    let back = undefined as any;
+    ann.onMessage(MahjonggMsg.LOOK_BACK, (x: any) => (back = x));
+    ann.send(MahjonggMsg.LOOK_BACK);
+    await sleep(40);
+    assert.ok(!back, "not while the hand is on");
+    await play(room, [ann, ben], () => room.engine!.phase === "HAND_OVER");
+    ann.send(MahjonggMsg.LOOK_BACK);
+    await until(() => !!back);
+    assert.equal(back.dealt.length, room.engine!.east === see(ann).seat ? 14 : 13);
+    assert.equal(back.draws.length, back.events.filter((e: any) => e.type === "DREW" && e.seat === see(ann).seat).length);
+    assert.equal(back.events.at(-1).type, "HAND_OVER");
+    assert.ok(back.passes.length >= 3);
+  });
+
+  it("a League card stays on the server: its lines are never sent, the helper answers about your own rack", async () => {
+    const line = (groups: string) => ({ groups, x: "X", points: 25 });
+    M.addSecretCard(checkCard({ id: "made-up", name: "Made-up", sections: [{ name: "First Part", hands: [line("4:F 3:na 4:n+1b 3:n+2c"), line("4:na 4:nb 3:nc 3:F"), line("4:na 3:n+1a 3:n+1b 4:n+2b")] }] }).card!);
+    try {
+      const room = (await colyseus.createRoom(MAHJONGG, { seed: 3 })) as any as MahjonggRoom;
+      Object.assign(room, { botDelayMs: 3, beatMs: 6 });
+      (room as any).setPatchRate(8);
+      const ann: any = await colyseus.connectTo(room as any, { nickname: "Ann" });
+      ann.onMessage("*", () => {});
+      listen(ann);
+      let help: M.Help | null = null;
+      ann.onMessage(MahjonggMsg.HELP, (h: M.Help) => (help = h));
+      const got = record(ann);
+      await until(() => JSON.parse(st(ann).secretCards ?? "[]")[0]?.id === "made-up");
+      ann.send(MahjonggMsg.CONFIG, { cardId: "made-up", level: "medium" });
+      await until(() => st(ann).secretCard);
+      ann.send(LobbyMsg.START);
+      await sleep(40);
+      assert.equal(st(ann).phase, Phase.LOBBY, "first say that you own the card");
+      ann.send(MahjonggMsg.OWN_CARD, { have: true });
+      ann.send(LobbyMsg.START);
+      await until(() => st(ann).phase === Phase.PLAYING && !!see(ann));
+      const end = Date.now() + 12_000;
+      while (room.engine!.phase !== "HAND_OVER") {
+        assert.ok(Date.now() < end);
+        if (see(ann).asked) {
+          help = null;
+          ann.send(MahjonggMsg.HELP);
+          await until(() => help !== null);
+          act(ann, help!.suggestion!.action);
+        }
+        await sleep(12);
+      }
+      await sleep(30);
+      const all = got.join("");
+      for (const secret of ["n+1", "4:F", '"ways"', '"missing"', '"notation"', '"printed"', '"tip"']) assert.ok(!all.includes(secret), secret);
+      assert.match(all, /First Part, line [123]/);
+      const win = parseResult(st(ann))!.win;
+      if (win) assert.match(win.handName, /^First Part, line [123]$/);
+      // A save says which card, not what's on it; without the card it doesn't open.
+      const blob = (room as any).serializeSave();
+      assert.ok(parseSave(blob));
+      M.removeSecretCards();
+      assert.equal(parseSave(blob), null);
+    } finally {
+      M.removeSecretCards();
+    }
+  });
+
+  it("reads the card file, and does without it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mj-"));
+    const file = join(dir, "card.json");
+    assert.deepEqual(loadSecretCards(file), { cards: [], problems: [] });
+    writeFileSync(file, '{ "id": "x", oops 4:F 3:1a');
+    assert.deepEqual(loadSecretCards(file).problems, ["the card file can't be read"]);
+    const card = (id: string, points: number) => ({ id, name: `Card ${id}`, sections: [{ name: "Part", hands: [{ groups: "4:F 4:1a 4:2a 2:3a", x: "C", points }] }] });
+    writeFileSync(file, JSON.stringify([card("one", 25), card("two", 0), card("lantern", 25)]));
+    const { cards, problems } = loadSecretCards(file);
+    assert.deepEqual(cards, [{ id: "one", name: "Card one" }]);
+    assert.deepEqual(problems, ["card 2, section 1, line 1: points", "card 3, its id is taken"]);
+    M.removeSecretCards();
+    rmSync(dir, { recursive: true });
+  });
+
+  it("alone with computers, a sleeping tablet keeps the table for longer", async () => {
+    const { room, people: [ann] } = await start(["Ann"]);
+    room.reconnectionGraceSeconds = 0.2;
+    const { reconnectionToken } = ann;
+    ann.connection.close(4010);
+    await sleep(500);
+    assert.equal(room.state.phase, Phase.PLAYING);
+    const back: any = await colyseus.sdk.reconnect(reconnectionToken);
+    back.onMessage("*", () => {});
+    await until(() => !!see(back));
+  });
+
+  it("somebody who dropped before the start doesn't hold up the table", async () => {
+    const room = (await colyseus.createRoom(MAHJONGG, { seed: 3 })) as any as MahjonggRoom;
+    Object.assign(room, { botDelayMs: 4, beatMs: 8, awayWaitMs: 100 });
+    const ann: any = await colyseus.connectTo(room as any, { nickname: "Ann" });
+    const ben: any = await colyseus.connectTo(room as any, { nickname: "Ben" });
+    for (const p of [ann, ben]) p.onMessage("*", () => {});
+    ben.connection.close(4010);
+    await until(() => !room.state.players.get(ben.sessionId)!.connected);
+    ann.send(LobbyMsg.START);
+    await until(() => !!see(ann));
+    act(ann, M.suggest(see(ann))!.action);
+    await until(() => room.engine!.charleston.step === 1);
+  });
+
+  it("refreshing again and again doesn't beat the clock", async () => {
+    const { room, people: [, ben] } = await start(["Ann", "Ben"], { clock: "quick" });
+    room.awayWaitMs = 300;
+    (room as any).askedAt -= 60_000;
+    let last = ben;
+    const from = Date.now();
+    while (room.engine!.charleston.chosen[1] === null && room.engine!.charleston.step === 0) {
+      assert.ok(Date.now() - from < 1500, "still waiting for Ben");
+      const { reconnectionToken } = last;
+      last.connection.close(4010);
+      await until(() => !room.state.players.get(ben.sessionId)!.connected);
+      last = await colyseus.sdk.reconnect(reconnectionToken);
+      last.onMessage("*", () => {});
+      await sleep(40);
+    }
+  });
+
+  it("a win from a leaver's old seat isn't credited to a newcomer", async () => {
+    const { room, people: [ann, ben, cat] } = await start(["Ann", "Ben", "Cat"]);
+    await ben.leave();
+    await cat.leave();
+    await until(() => st(ann).seats[1]!.computer && st(ann).seats[2]!.computer);
+    const zoe = await letIn(colyseus.sdk, room, ann, "Zoe", 2);
+    zoe.onMessage("*", () => {});
+    await until(() => !!see(zoe));
+    const petals = [...new Array(4).fill(M.FLOWER), 0, 0, 0, 10, 10, 10, 10, 20, 20, 20];
+    setTable(room, [[], petals], 1); // the computer in Ben's old seat wins
+    await until(() => room.engine!.phase === "HAND_OVER");
+    act(ann, { type: "READY" });
+    act(zoe, { type: "READY" });
+    await until(() => st(zoe).phase === Phase.ENDED);
+    assert.equal(st(zoe).winnerName, "Ben");
+    assert.notEqual(st(zoe).endReason, `win:${st(zoe).players.get(zoe.sessionId)!.seat}`);
   });
 
   it("shows how a hand ended until everyone is ready", async () => {

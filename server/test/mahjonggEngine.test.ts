@@ -1,6 +1,7 @@
 /** American mah jongg: the cards, the matcher, the rules and the computer players. */
 import assert from "node:assert/strict";
 import { MahjonggEngine as M } from "@backbone/shared";
+import { checkCard } from "../src/games/mahjongg/privateCard.js";
 import { type Group, slowDistance, slowWays } from "./mahjonggSlow.js";
 
 const NAMES = ["Ann", "Ben", "Cat", "Dan"];
@@ -30,10 +31,11 @@ function settle(s: M.GameState): M.GameState {
   M.assertInvariants(next);
   return next;
 }
-/** Let everyone who is still asked let the tile go, and settle. */
+/** Let everyone who is still asked let the tile go, settle, and let the next player draw. */
 function letGo(s: M.GameState): M.GameState {
   for (const seat of M.waitingFor(s)) s = ok(s, seat, { type: "SKIP" });
-  return settle(s);
+  s = settle(s);
+  return s.phase === "DRAW" ? ok(s, s.turn.seat, { type: "DRAW" }) : s;
 }
 
 /** A game after the Charleston, East (seat 0) to discard, with the racks you give and the next draws you give. */
@@ -42,7 +44,7 @@ function table(racks: (M.Tile[] | undefined)[], opts: { options?: Partial<M.Game
   s.east = 0;
   s.phase = "TURN";
   s.charleston.step = 2;
-  s.turn = { seat: 0, via: "DEAL", drawn: -1, exchanged: false };
+  s.turn = { seat: 0, via: "DEAL", drawn: -1, gotJokers: 0, wasComplete: false, tookBack: false };
   const box = M.fullSet();
   const take = (t: M.Tile) => {
     const i = box.indexOf(t);
@@ -83,7 +85,7 @@ describe("mah jongg cards", () => {
   it("have exactly the ways a slow reading of the notation finds, each with 14 tiles from one box", () => {
     const key = (g: Group[]) => g.map((x) => `${x.tile}x${x.count}`).sort().join(" ");
     for (const h of M.CARDS.flatMap((c) => c.hands)) {
-      const slow = new Set(slowWays(h.notation).map(key));
+      const slow = new Set(h.notation.flatMap(slowWays).map(key));
       assert.deepEqual(new Set(h.ways.map((w) => key(w.groups))), slow, h.id);
       assert.equal(h.ways.length, slow.size, h.id);
       for (const w of h.ways) assert.equal(w.groups.reduce((n, g) => n + g.count, 0), 14);
@@ -139,7 +141,7 @@ describe("mah jongg matcher", () => {
     const racks = Number(process.env.MJ_RACKS ?? 80);
     const rng = { rng: Number(process.env.MJ_SEED ?? 20) };
     for (const card of M.CARDS) {
-      const slow = card.hands.map((h) => ({ h, ways: slowWays(h.notation) }));
+      const slow = card.hands.map((h) => ({ h, ways: h.notation.flatMap(slowWays) }));
       for (let i = 0; i < racks; i++) {
         const { rack, exposures } = randomRack(card, rng);
         const counts = M.countTiles(rack);
@@ -332,7 +334,7 @@ describe("mah jongg calls", () => {
   it("two jokers with the called tile are enough; a pair, a mixed set and a joker discard aren't", () => {
     let s = table([[M.EAST, J], [J, J, M.EAST, M.WEST]]);
     const jokerOut = ok(s, 0, { type: "DISCARD", tile: J });
-    assert.equal(jokerOut.phase, "TURN", "nobody is asked about a joker");
+    assert.equal(jokerOut.phase, "DRAW", "nobody is asked about a joker");
     assert.equal(jokerOut.turn.seat, 1);
     s = ok(s, 0, { type: "DISCARD", tile: M.EAST });
     no(s, 1, { type: "CALL", tiles: [M.EAST] }, "CALL_PAIR_ONLY");
@@ -421,11 +423,25 @@ describe("mah jongg joker exchange", () => {
     no(s, 0, { type: "EXCHANGE", seat: 2, exposure: 0, tile: bam(5) }, "NO_JOKER_THERE");
   });
 
-  it("from your own rack too, and it fixes a group you just called", () => {
+  it("from your own rack too; the new joker may not go into a group you just called", () => {
     let s = table([[M.EAST], [M.EAST, J, J, bam(5)]], { exposures: [[], [{ tile: bam(5), tiles: [bam(5), bam(5), J], from: 0 }]] });
     s = letGoExcept(ok(s, 0, { type: "DISCARD", tile: M.EAST }), 1, { type: "CALL", tiles: [M.EAST, J, J] });
     s = ok(s, 1, { type: "EXCHANGE", seat: 1, exposure: 0, tile: bam(5) });
-    no(s, 1, { type: "CHANGE", tiles: [M.EAST, J] }, "NOTHING_TO_CHANGE");
+    no(s, 1, { type: "CHANGE", tiles: [M.EAST, J, J, J] }, "NEW_JOKER");
+    ok(s, 1, { type: "CHANGE", tiles: [M.EAST, J, J] }); // jokers held before may still move
+  });
+
+  it("doesn't turn a called win into a self-picked one", () => {
+    // Ben needs only the 3 dot. He calls it for a group, swaps a spare tile for a joker, and declares.
+    const ben = [...PETALS.slice(0, 11), J, dot(3)]; // 4F 3x1b 4x2c + joker + 3d
+    const shown = [{ tile: M.SOUTH, tiles: [M.SOUTH, M.SOUTH, J], from: 1 }];
+    let s = table([[dot(3)], ben], { exposures: [[], [], shown] });
+    s = letGoExcept(ok(s, 0, { type: "DISCARD", tile: dot(3) }), 1, { type: "CALL", tiles: [dot(3), J] });
+    assert.equal(s.turn.wasComplete, true);
+    s.turn.gotJokers = 1; // as if he had swapped a tile he didn't need
+    s = ok(s, 1, { type: "MAHJONGG" });
+    assert.deepEqual([s.result!.win!.selfPicked, s.result!.win!.byExchange, s.result!.win!.from], [false, false, 0]);
+    assert.deepEqual(s.result!.paid, [-50, 100, -25, -25]);
   });
 
   it("completing your hand that way is self-picked, and jokerless counts if none are left", () => {
@@ -569,11 +585,277 @@ describe("mah jongg strict table", () => {
   it("the last live hand is paid double by whoever made the last mistake", () => {
     let s = strict([]);
     s = ok(s, 0, { type: "MAHJONGG" });
-    s = ok(s, 1, { type: "MAHJONGG" });
-    s = ok(s, 2, { type: "MAHJONGG" });
+    for (const x of [1, 2]) s = ok(ok(s, x, { type: "DRAW" }), x, { type: "MAHJONGG" });
     assert.equal(s.result!.kind, "LAST_ALIVE");
     assert.deepEqual([s.result!.alive, s.result!.mistakeBy], [3, 2]);
     assert.ok(s.result!.paid[3]! >= 50 && s.result!.paid[2] === -s.result!.paid[3]!);
+  });
+});
+
+describe("mah jongg official rules, the finer points", () => {
+  const official = (racks: (M.Tile[] | undefined)[], more: Parameters<typeof table>[1] = {}) => table(racks, { ...more, options: STRICT });
+  const group = (tile: M.Tile, n = 3): M.Exposure => ({ tile, tiles: many(tile, n), from: 0 });
+
+  it("no hands without jokers pay more unless the winner says so; a Learning table notices", () => {
+    const win = (options: Partial<M.GameOptions>, action: M.Action) => ok(table([PETALS], { options }), 0, action).result!;
+    const quiet = win(STRICT, { type: "MAHJONGG" });
+    assert.deepEqual([quiet.win!.jokerless, quiet.win!.forgotJokerless, quiet.paid[0]], [false, true, 150]);
+    const said = win(STRICT, { type: "MAHJONGG", jokerless: true });
+    assert.deepEqual([said.win!.jokerless, said.win!.forgotJokerless, said.paid[0]], [true, false, 300]);
+    assert.equal(win({}, { type: "MAHJONGG" }).win!.jokerless, true);
+    const withJoker = ok(official([[...PETALS.slice(1), J]]), 0, { type: "MAHJONGG", jokerless: true }).result!;
+    assert.deepEqual([withJoker.win!.jokerless, withJoker.win!.forgotJokerless], [false, false]);
+  });
+
+  it("the winner may name the hand when the tiles make two", () => {
+    // With jokers these are Six Pack (45) and also Triplets-like hands; find any such rack on the card.
+    const card = M.getCard("lantern");
+    const rack = [...many(F, 4), ...many(J, 6), ...many(bam(5), 4)];
+    const fits = [...new Set(M.openNeeds(card, []).filter((n) => M.distance(n, M.countTiles(rack)) === 0).map((n) => n.hand.id))];
+    assert.ok(fits.length > 1, fits.join());
+    for (const id of fits) assert.equal(M.findMatch(card, rack, [], id)!.hand.id, id);
+    assert.equal(M.findMatch(card, rack, [])!.hand.points, Math.max(...fits.map((id) => M.getHand("lantern", id)!.points)));
+    assert.equal(M.findMatch(card, rack, [], "no-such-hand")!.hand.points, M.findMatch(card, rack, [])!.hand.points);
+  });
+
+  it("a hand is dead when every line it fits needs a pair that's gone, never for a bigger group", () => {
+    // 1-1-1 and 3-3-3 of one suit, 7-7-7 and 9-9-9 of another: only Odd Ends, which needs a pair of the third suit's 5s.
+    const shown = [group(bam(1)), group(bam(3)), group(dot(7)), group(dot(9))];
+    const gone = (n: number) => {
+      const s = official([], { exposures: [[], shown] });
+      for (const p of s.seats) for (let i = 0; i < p.rack.length; i++) if (p.rack[i] === crak(5)) [p.rack[i], s.wall[s.wall.findIndex((t) => t !== crak(5))]] = [s.wall.find((t) => t !== crak(5))!, crak(5)];
+      s.wall.sort((a, b) => Number(a === crak(5)) - Number(b === crak(5)));
+      s.discards = s.wall.splice(-n).map((tile) => ({ seat: 2, tile, calledBy: -1 }));
+      M.assertInvariants(s);
+      return s;
+    };
+    assert.equal(ok(gone(2), 0, { type: "CHALLENGE", seat: 1 }).seats[1]!.dead, false);
+    const dead = ok(gone(3), 0, { type: "CHALLENGE", seat: 1 });
+    assert.deepEqual([dead.seats[1]!.dead, dead.seats[1]!.exposures.length], [true, 4], "nothing was exposed wrongly, so nothing goes back");
+  });
+
+  it("a tile still being decided about isn't gone", () => {
+    const shown = [group(bam(1)), group(bam(3)), group(dot(7)), group(dot(9))];
+    let s = official([[crak(5)], [crak(5)]], { exposures: [[], shown] });
+    s.discards = [crak(5), crak(5)].map((tile) => ({ seat: 3, tile, calledBy: -1 }));
+    for (const from of [s.wall, ...s.seats.slice(2).map((p) => p.rack), s.seats[0]!.rack.slice(1)]) void from;
+    // Take the other two 5 craks from wherever they are, and put something else there.
+    let need = 2;
+    const others = [s.wall, s.seats[2]!.rack, s.seats[3]!.rack];
+    for (const pile of others) for (let i = pile.length - 1; i >= 0 && need; i--) if (pile[i] === crak(5)) (pile === s.wall ? pile.splice(i, 1) : (pile[i] = s.wall.pop()!)), need--;
+    M.assertInvariants(s);
+    s = ok(s, 0, { type: "DISCARD", tile: crak(5) });
+    s = ok(s, 1, { type: "MAHJONGG" });
+    s = ok(s, 2, { type: "CHALLENGE", seat: 1 });
+    assert.equal(s.seats[1]!.dead, false);
+    for (const x of M.waitingFor(s)) s = ok(s, x, { type: "SKIP" });
+    assert.equal(settle(s).result!.win!.handId, "odd-ends");
+  });
+
+  it("only the wrong group goes back, not a right one made later", () => {
+    const wrong = { tile: bam(2), tiles: [bam(2), bam(3), bam(4)], from: 0 };
+    let s = official([], { exposures: [[], [wrong, group(dot(5))]] });
+    s = ok(s, 0, { type: "CHALLENGE", seat: 1 });
+    assert.deepEqual(s.seats[1]!.exposures.map((e) => e.tile), [dot(5)]);
+  });
+
+  it("a wrong group may be put right until the discard, so it can't be challenged before", () => {
+    let s = ok(official([[dot(3)], [dot(4), dot(5), dot(3), dot(3)]]), 0, { type: "DISCARD", tile: dot(3) });
+    s = ok(s, 1, { type: "CALL", tiles: [dot(4), dot(5)] });
+    for (const x of [2, 3]) s = ok(s, x, { type: "SKIP" });
+    s = settle(s);
+    no(s, 0, { type: "CHALLENGE", seat: 1 }, "NOT_NOW");
+    const right = ok(s, 1, { type: "CHANGE", tiles: [dot(3), dot(3)] });
+    assert.deepEqual(right.seats[1]!.exposures[0]!.tiles, many(dot(3), 3));
+    s = ok(s, 1, { type: "DISCARD", tile: s.seats[1]!.rack[0]! });
+    assert.ok(ok(s, 0, { type: "CHALLENGE", seat: 1 }).seats[1]!.dead);
+  });
+
+  it("three hands dead by challenge: nobody pays", () => {
+    const wrong = (n: number) => [{ tile: dot(n), tiles: [dot(n), bam(n), crak(n)], from: 0 }];
+    let s = official([], { exposures: [[], wrong(1), wrong(2), wrong(3)] });
+    for (const x of [1, 2, 3]) s = ok(s, 0, { type: "CHALLENGE", seat: x });
+    assert.equal(s.result!.kind, "LAST_ALIVE");
+    assert.deepEqual(s.result!.paid, [0, 0, 0, 0]);
+  });
+
+  it("a call can't use up the whole rack, and three wrong challenges are enough", () => {
+    let s = official([[dot(3)], [dot(3), dot(4)]], { exposures: [[], [group(bam(1)), group(bam(3)), group(crak(1), 4)], [group(bam(6))]] });
+    s.seats[1]!.rack.splice(2); // two tiles left; the rest back into the wall
+    s.wall = M.without(M.fullSet(), s.seats.flatMap((p) => [...p.rack, ...p.exposures.flatMap((e) => e.tiles)]))!;
+    s.phase = "TURN";
+    const r = ok(s0(s), 0, { type: "DISCARD", tile: dot(3) });
+    no(r, 1, { type: "CALL", tiles: [...r.seats[1]!.rack] }, "CALL_TOO_BIG");
+    let t = official([], { exposures: [[], [], [group(bam(6))]] });
+    for (let i = 0; i < 3; i++) t = ok(t, 0, { type: "CHALLENGE", seat: 2 });
+    no(t, 0, { type: "CHALLENGE", seat: 2 }, "TOO_LATE");
+    assert.deepEqual(t.seats.map((p) => p.score), [-150, 0, 150, 0]);
+  });
+  /** Make the counts right again after shortening a rack: seat 1 shows 10 tiles and holds 3. */
+  const s0 = (s: M.GameState) => {
+    s.seats[1]!.rack.push(s.wall.pop()!);
+    return s;
+  };
+
+  it("nobody passes on the last right: no courtesy pass either", () => {
+    let s = M.createGame(NAMES, 4, SAFE);
+    s.charleston.step = 5;
+    for (const x of M.SEATS) s = ok(s, x, { type: "PASS", tiles: [] });
+    assert.equal(s.phase, "TURN");
+    s = M.createGame(NAMES, 4, SAFE);
+    s.charleston.step = 2;
+    for (const x of M.SEATS) s = ok(s, x, { type: "PASS", tiles: [] });
+    assert.equal(s.phase, "VOTE");
+  });
+
+  it("jokerless can't happen for a hand that needs jokers", () => {
+    for (const h of M.CARDS.flatMap((c) => c.hands))
+      for (const w of h.ways) {
+        const total = new Map<number, number>();
+        for (const g of w.groups) total.set(g.tile, (total.get(g.tile) ?? 0) + g.count);
+        if ([...total].every(([t, n]) => n <= M.copies(t))) continue;
+        assert.ok(["fives"].includes(h.section), `${h.id} needs jokers but isn't a quint hand`);
+      }
+  });
+});
+
+describe("mah jongg drawing, waiting and taking back", () => {
+  it("the next player may tap the wall early; the tile comes only when the discard is settled", () => {
+    let s = table([[bam(9)], undefined, many(bam(9), 2)], { draws: [crak(7)] });
+    s = ok(s, 0, { type: "DISCARD", tile: bam(9) });
+    no(s, 2, { type: "DRAW" }, "NOT_YOUR_TURN");
+    const count = s.seats[1]!.rack.length;
+    s = ok(s, 1, { type: "DRAW" });
+    assert.equal(s.seats[1]!.rack.length, count, "Cat may still want it");
+    assert.deepEqual(M.viewOf(s, 2), { ...M.viewOf(s, 2), window: { from: 0, tile: bam(9), waits: [false, false, false, false] } });
+    const took = settle(ok(s, 2, { type: "CALL", tiles: [bam(9), bam(9)] }));
+    assert.equal(took.wall.at(-1), crak(7));
+    s = settle(ok(s, 2, { type: "SKIP" }));
+    assert.deepEqual([s.phase, s.turn.seat, s.seats[1]!.rack.at(-1)], ["TURN", 1, crak(7)]);
+  });
+
+  it("anybody may say wait, whether or not they can use the tile", () => {
+    let s = ok(table([[M.SOUTH]]), 0, { type: "DISCARD", tile: M.SOUTH });
+    assert.ok(M.canSettle(s));
+    no(s, 0, { type: "WAIT" }, "NOT_ASKED");
+    s = ok(s, 2, { type: "WAIT" });
+    assert.deepEqual(M.waitingFor(s), [2]);
+    assert.ok(!M.canSettle(s));
+    no(s, 2, { type: "WAIT" }, "ALREADY_ANSWERED");
+    s = ok(s, 2, { type: "SKIP" });
+    assert.ok(M.canSettle(s));
+  });
+
+  it("a Learning table lets you take back a discard once, before anybody reacts", () => {
+    let s = ok(table([[bam(9)], many(bam(9), 2)]), 0, { type: "DISCARD", tile: bam(9) });
+    no(s, 1, { type: "TAKE_BACK" }, "NOT_NOW");
+    no(ok(s, 3, { type: "WAIT" }), 0, { type: "TAKE_BACK" }, "TOO_LATE");
+    no(ok(s, 1, { type: "SKIP" }), 0, { type: "TAKE_BACK" }, "TOO_LATE");
+    s = ok(s, 0, { type: "TAKE_BACK" });
+    assert.deepEqual([s.phase, s.turn.seat, s.discards.length], ["TURN", 0, 0]);
+    s = ok(s, 0, { type: "DISCARD", tile: bam(9) });
+    no(s, 0, { type: "TAKE_BACK" }, "TOO_LATE");
+    const strict = ok(table([[bam(9)]], { options: STRICT }), 0, { type: "DISCARD", tile: bam(9) });
+    no(strict, 0, { type: "TAKE_BACK" }, "TOO_LATE");
+  });
+
+  it("deals a prepared hand exactly", () => {
+    const tiles = M.shuffle(M.fullSet(), { rng: 5 });
+    const s = M.createGame(NAMES, 1, SAFE, { east: 2, tiles });
+    M.assertInvariants(s);
+    assert.equal(s.east, 2);
+    assert.deepEqual(s.seats[2]!.rack, [...tiles.slice(0, 4), ...tiles.slice(16, 20), ...tiles.slice(32, 36), tiles[48]!, tiles[52]!].sort((a, b) => a - b));
+    assert.equal(s.wall.at(-1), tiles[53]);
+    assert.throws(() => M.createGame(NAMES, 1, SAFE, { tiles: tiles.slice(1).concat(tiles[1]!) }));
+  });
+
+  it("its random numbers are ChaCha20", () => {
+    const s = { random: { key: new Array(8).fill(0), used: 0 } };
+    assert.deepEqual([M.roll(s), M.roll(s)].map((x) => (x * 2 ** 32).toString(16)), ["ade0b876", "903df1a0"]);
+    s.random.used = 16; // the second block: 9f 07 e7 be
+    assert.equal((M.roll(s) * 2 ** 32).toString(16), "bee7079f");
+  });
+});
+
+describe("mah jongg cards that only the server has", () => {
+  const hand = (groups: string | string[], more: object = {}) => ({ groups, x: "X", points: 25, ...more });
+  const SECRET = { id: "made-up", name: "Made-up Card", sections: [
+    { name: "First Part", hands: [hand("4:F 3:na 4:n+1b 3:n+2c"), hand("4:2a 4:4a 4:6b 2:8b"), hand(["2:F 4:1a 4:3b 4:5c", "2:F 4:5a 4:7b 4:9c"], { x: "C", points: 35 })] },
+    { name: "Second Part", hands: [hand("4:Dx 4:Dy 3:V 3:U"), hand("4:na 4:nb 4:nc 2:[2468]a", { numbers: [1, 3, 5, 7, 9] })] },
+  ] };
+
+  it("can say what real cards need: or, any dragons and winds, odd only, a choice in one group", () => {
+    const { card, problems } = checkCard(SECRET);
+    assert.deepEqual(problems, []);
+    const ways = Object.fromEntries(card!.hands.map((h) => [h.id, h.ways.length]));
+    // 7 starts x 6 suit orders; 6 pairs of suits; 2 versions x 6; 3 pairs of dragons x 6 of winds; 5 odd numbers x 3 suits x 4 evens.
+    assert.deepEqual(ways, { "1-1": 42, "1-2": 6, "1-3": 12, "2-1": 18, "2-2": 60 });
+    assert.equal(card!.secret, true);
+    assert.ok(card!.hands.every((h) => !h.name && !h.tip));
+    assert.equal(M.placeOf(card!.hands[3]!), "Second Part, line 1");
+  });
+
+  it("report problems by place, never with what a line says", () => {
+    const bad = structuredClone(SECRET) as any;
+    bad.sections[0].hands[0].groups = "4:F 3:na 4:n+1b";
+    bad.sections[0].hands[1].x = "x";
+    bad.sections[0].hands[2].groups[1] = "4:Q 4:1a";
+    bad.sections[1].hands[0].points = "lots";
+    bad.sections[1].hands[1].groups = "2:1a 2:1a 2:1a 4:2a 4:3a";
+    const { card, problems } = checkCard(bad);
+    assert.equal(card, null);
+    assert.deepEqual(problems, ["section 1, line 1: 11 tiles, not 14", "section 1, line 2: X or C is missing", "section 1, line 3, version 2: not written the right way", "section 2, line 1: points", "section 2, line 2: can't be made from one set"]);
+    for (const rubbish of [null, 1, [], {}, { id: "A B" }, { id: "a", name: "A", sections: [null] }]) assert.equal(checkCard(rubbish).card, null);
+  });
+
+  it("the helper never says what a line asks for", () => {
+    M.addSecretCard(checkCard(SECRET).card!);
+    try {
+      const options = { cardId: "made-up", hands: 1, safetyNet: true };
+      const texts = new Set<string>();
+      for (let seed = 1; seed <= 12; seed++) {
+        playOut(M.createGame(NAMES, seed, options), "medium", (s) => {
+          for (const seat of M.waitingFor(s)) {
+            const view = M.viewOf(s, seat);
+            const h = M.help(view)!;
+            assert.ok(h.hands.length <= 3 && h.hands.every((x) => x.detail === null && /^(First|Second) Part, line \d$/.test(x.place)));
+            // Tiles may only be named if you hold them, or everybody sees them.
+            const known = new Set([...view.rack, ...view.discards.map((d) => d.tile), ...view.seats.flatMap((p) => p.exposures.flatMap((e) => e.tiles))].map(M.tileName));
+            const said = [h.suggestion?.why, h.call?.why, ...h.hands.map((x) => x.why), ...h.tiles.map((x) => x.why), ...h.exchanges.map((x) => x.why), ...h.risks.map((x) => x.why)].filter((x): x is string => !!x);
+            for (const text of said) {
+              texts.add(text);
+              for (let t = 0; t < M.KINDS; t++) if (t !== J && text.includes(M.tileName(t))) assert.ok(known.has(M.tileName(t)), text);
+              assert.ok(!/concealed|pairs? or single|only needs|undefined/i.test(text), text);
+            }
+          }
+        });
+      }
+      assert.ok(texts.size > 20);
+      // A browser doesn't have the card: it can still check everything else.
+      const s = M.createGame(NAMES, 1, options);
+      M.removeSecretCards();
+      const view = M.viewOf(s, s.east);
+      assert.equal(M.help(view), null);
+      assert.equal(M.whyNot(view, { type: "PASS", tiles: [J, J, J] })!.code, "JOKER_PASS");
+    } finally {
+      M.removeSecretCards();
+    }
+  });
+});
+
+describe("mah jongg card lines", () => {
+  it("are printed the usual way, with a note", () => {
+    const show = (id: string) => {
+      const h = M.getHand("lantern", id)!;
+      return [h.printed[0]!.map((g) => g.map((p) => p.text).join("")).join(" "), h.note, h.sectionName, h.line];
+    };
+    assert.deepEqual(show("petals"), ["FFFF 111 2222 333", "any 3 suits, any 3 numbers in a row", "Consecutive Run", 1]);
+    assert.deepEqual(show("fireworks"), ["FFFF 2027 222 777", "any 3 suits", "2027", 1]);
+    assert.deepEqual(show("compass"), ["1111 1111 11 NEWS", "any 3 suits, any like number", "Any Like Numbers", 4]);
+    assert.deepEqual(show("two-dragons"), ["111 111 DDDD DDDD", "any 2 suits, any like number, matching dragons", "Any Like Numbers", 2]);
+    assert.deepEqual(show("bookends")[1], "any 2 suits, opposite dragon");
+    assert.deepEqual(show("poles").slice(0, 2), ["NNN SSS DDDD DDDD", "any 2 dragons"]);
+    for (const h of M.CARDS.flatMap((c) => c.hands)) assert.equal(h.printed[0]!.flat().reduce((n, p) => n + p.text.length, 0), 14, h.id);
   });
 });
 
@@ -589,7 +871,11 @@ describe("mah jongg whole games", () => {
         return { type: "VOTE", again: M.rand(rng) < 0.8 };
       case "COURTESY":
         return { type: "COURTESY", tiles: some(M.randInt(rng, 4)) };
+      case "DRAW":
+        return { type: "DRAW" };
       case "CALL": {
+        if (M.rand(rng) < 0.05) return { type: "WAIT" };
+        if (M.rand(rng) < 0.1) return { type: "DRAW" };
         const calls = M.callOptions(view);
         if (M.rand(rng) < 0.02) return { type: "MAHJONGG" };
         if (calls.length && M.rand(rng) < 0.6) return { type: "CALL", tiles: calls[M.randInt(rng, calls.length)]! };
@@ -616,7 +902,9 @@ describe("mah jongg whole games", () => {
         const rng = { rng: seed };
         for (let i = 0; s.phase !== "MATCH_OVER"; i++) {
           assert.ok(i < 6000, "the match never ends");
-          if (M.canSettle(s)) M.settleInPlace(s);
+          const from = s.window?.from ?? -1;
+          if (from >= 0 && M.rand(rng) < 0.05 && !M.actInPlace(s, from, { type: "TAKE_BACK" })) M.assertInvariants(s);
+          else if (M.canSettle(s)) M.settleInPlace(s);
           else {
             const asked = M.waitingFor(s);
             const seat = asked[M.randInt(rng, asked.length)]!;
@@ -658,7 +946,7 @@ describe("mah jongg whole games", () => {
             }
           });
           other.wall = hidden;
-          other.rng = 1;
+          other.random = { key: new Array(8).fill(1), used: 0 };
           assert.deepEqual(M.viewOf(other, seat), M.viewOf(s, seat));
           for (const level of ["easy", "medium", "hard"] as const) assert.deepEqual(M.botAction(other, seat, level), M.botAction(s, seat, level));
           assert.deepEqual(M.suggest(M.viewOf(other, seat)), M.suggest(M.viewOf(s, seat)));

@@ -2,7 +2,8 @@
  * What is allowed, and why not. Works from a SeatView, so the browser can ask the same
  * question before sending anything, and gets the same words the server would use.
  */
-import { getCard } from "./cards.js";
+import { findCard } from "./cards.js";
+import { nextAlive } from "./view.js";
 import { findMatch, isGoodExposure, openNeeds } from "./matcher.js";
 import { countName, isTile, JOKER, NUMBER_WORDS, type Tile, tileName, without } from "./tiles.js";
 import { type Action, BLIND_PASSES, type Exposure, type Reason, type ReasonCode, type SeatView } from "./types.js";
@@ -35,6 +36,9 @@ export function whyNot(view: SeatView, action: Action): Reason | null {
       return tilesToPass(view, action.tiles);
     case "CALL":
       return whyNotAnswer(view, action);
+    case "DRAW":
+      if (action.type !== "DRAW") return no("NOT_NOW", view.turn.seat === view.seat ? "Draw a tile first." : `Wait for ${view.seats[view.turn.seat]!.name} to draw.`);
+      return view.turn.seat === view.seat ? null : no("NOT_YOUR_TURN", `It's ${view.seats[view.turn.seat]!.name}'s turn to draw.`);
     case "TURN":
       return whyNotTurn(view, action);
   }
@@ -60,14 +64,27 @@ function whyNotPass(view: SeatView, tiles: Tile[]): Reason | null {
 
 function whyNotAnswer(view: SeatView, action: Action): Reason | null {
   const { window } = view;
-  if (action.type !== "CALL" && action.type !== "MAHJONGG" && action.type !== "SKIP") {
-    return no("NOT_NOW", "A tile was just discarded. Wait until everyone has decided about it.");
-  }
   if (!window) return no("NOT_NOW", "There's no tile to call.");
+  switch (action.type) {
+    case "CALL":
+    case "MAHJONGG":
+    case "SKIP":
+      break;
+    case "TAKE_BACK":
+      if (window.from !== view.seat) return no("NOT_NOW", "That isn't your discard.");
+      return view.options.safetyNet ? null : no("TOO_LATE", "At an Official table a tile that's down stays down.");
+    case "WAIT":
+      if (window.from === view.seat) return no("NOT_ASKED", "You discarded this tile, so there's nothing to think about.");
+      return window.waits[view.seat] ? no("ALREADY_ANSWERED", "You've already asked everyone to wait.") : null;
+    case "DRAW":
+      return nextAlive(view.seats, window.from) === view.seat ? null : no("NOT_YOUR_TURN", "You're not the next to draw.");
+    default:
+      return no("NOT_NOW", "A tile was just discarded. Wait until everyone has decided about it.");
+  }
   if (window.from === view.seat) return no("NOT_ASKED", "You discarded this tile, so you can't call it.");
   if (action.type === "SKIP") return view.asked || view.answer ? null : no("NOT_ASKED", "There's nothing for you to decide.");
   if (action.type === "MAHJONGG") {
-    if (!view.options.safetyNet || winningMatch(view)) return null;
+    if (!judge(view) || winningMatch(view)) return null;
     return no("NOT_MAHJONGG", `With the ${tileName(window.tile)}, ${notYet(view, [...view.rack, window.tile])}`);
   }
   return whyNotExpose(view, window.tile, action.tiles, view.rack, view.seats[view.seat]!.exposures);
@@ -78,14 +95,16 @@ function whyNotExpose(view: SeatView, called: Tile, tiles: Tile[], rack: Tile[],
   if (called === JOKER) return no("JOKER_DISCARDED", "A discarded joker is dead. Nobody can call it.");
   if (!without(rack, tiles)) return no("NOT_IN_RACK", "You don't have those tiles in your rack.");
   if (tiles.length < 1 || tiles.length > 5) return no("BAD_REQUEST", "Choose the tiles from your rack that go with it.");
+  if (tiles.length === rack.length) return no("CALL_TOO_BIG", "Keep a tile to discard. If this completes your hand, say mah jongg instead.");
   if (!view.options.safetyNet) return null; // a strict table lets you get it wrong
   const name = tileName(called);
   const wrong = tiles.find((t) => t !== called && t !== JOKER);
   if (wrong !== undefined) return no("CALL_MIXED", `A called group must be all the same tile. You can add ${name}s and jokers, not ${countName(wrong, 1)}.`);
   if (tiles.length < 2) return no("CALL_PAIR_ONLY", "You can't call a tile for a pair or a single, unless it gives you mah jongg. A called group needs at least three.");
   const exposure = { tile: called, tiles: [called, ...tiles] };
-  const card = getCard(view.options.cardId);
-  if (openNeeds(card, [...earlier, exposure]).length) return null;
+  const card = findCard(view.options.cardId);
+  if (!card || openNeeds(card, [...earlier, exposure]).length) return null; // no card here: the server decides
+  if (card.secret) return no("NO_HAND", "That group doesn't fit a hand you may still call for. Check the line on your card, and its X or C.");
   const size = NUMBER_WORDS[exposure.tiles.length]!;
   const hidden = card.hands.some((h) => h.concealed && h.ways.some((w) => w.groups.some((g) => g.tile === called && g.count === exposure.tiles.length)));
   if (!earlier.length && hidden) {
@@ -106,24 +125,31 @@ function whyNotTurn(view: SeatView, action: Action): Reason | null {
     case "DISCARD":
       return whyNotInRack(view, [action.tile]);
     case "MAHJONGG":
-      if (!view.options.safetyNet || winningMatch(view)) return null;
+      if (!judge(view) || winningMatch(view)) return null;
       return no("NOT_MAHJONGG", `Not yet: ${notYet(view, view.rack)}`);
     case "CHANGE": {
       if (view.turn.via !== "CALL") return no("NOTHING_TO_CHANGE", "You can only change a group you called this turn. Earlier ones are fixed.");
-      if (view.turn.exchanged) return no("NOTHING_TO_CHANGE", "You've exchanged a joker since, so this group is fixed now.");
       const last = mine[mine.length - 1]!;
+      const jokers = [...view.rack, ...last.tiles].filter((t) => t === JOKER).length - view.turn.gotJokers;
+      if (action.tiles.filter((t) => t === JOKER).length > jokers) return no("NEW_JOKER", "A joker you've just exchanged can't go into the group you called this turn.");
       return whyNotExpose(view, last.tile, action.tiles, [...view.rack, ...last.tiles.slice(1)], mine.slice(0, -1));
     }
     case "EXCHANGE": {
       const target = view.seats[action.seat]?.exposures[action.exposure];
       if (!target || !target.tiles.includes(JOKER)) return no("NO_JOKER_THERE", "There's no joker in that group.");
-      if (action.tile !== target.tile || !isGoodExposure(target)) return no("WRONG_TILE", `That joker stands for ${countName(target.tile, 1)}. Only the real tile can take its place.`);
+      if (!isGoodExposure(target)) return no("WRONG_TILE", "That group is a mistake, so its jokers can't be exchanged.");
+      if (action.tile !== target.tile) return no("WRONG_TILE", `That joker stands for ${countName(target.tile, 1)}. Only the real tile can take its place.`);
       if (!view.rack.includes(action.tile)) return no("NOT_IN_RACK", `You need ${countName(target.tile, 1)} in your rack to take that joker.`);
       return null;
     }
     case "CALL":
     case "SKIP":
+    case "WAIT":
       return no("NOT_NOW", "There's no discard to call right now.");
+    case "DRAW":
+      return no("NOT_NOW", "You already have 14 tiles. Discard one.");
+    case "TAKE_BACK":
+      return no("TOO_LATE", "The others have already decided about it.");
     default:
       return no("NOT_NOW", "The Charleston is over.");
   }
@@ -131,19 +157,25 @@ function whyNotTurn(view: SeatView, action: Action): Reason | null {
 
 function whyNotChallenge(view: SeatView, seat: number): Reason | null {
   if (view.options.safetyNet) return no("SAFETY_NET", "At this table the game itself prevents mistakes, so no hand can be dead.");
-  if (view.phase !== "TURN" && view.phase !== "CALL") return no("NOT_NOW", "You can only do that while tiles are being discarded.");
+  if (view.phase !== "TURN" && view.phase !== "CALL" && view.phase !== "DRAW") return no("NOT_NOW", "You can only do that while tiles are being discarded.");
   const target = view.seats[seat];
   if (!target || seat === view.seat) return no("BAD_REQUEST", "You can't declare your own hand dead.");
   if (target.dead) return no("BAD_REQUEST", "That hand is dead already.");
+  if (view.phase === "TURN" && view.turn.seat === seat && view.turn.via === "CALL") return no("NOT_NOW", `${target.name} may still put that group right until they discard.`);
   if (!target.exposures.length) return no("BAD_REQUEST", `${target.name} hasn't shown any tiles, so there's nothing to go by.`);
   return null;
 }
 
+/** Does the game itself check a mah jongg before it's declared? Only at a Learning table, and only where the card is. */
+const judge = (view: SeatView) => view.options.safetyNet && findCard(view.options.cardId) !== undefined;
+
 /** The hand this player would win with right now: with the discard during a call, else as they are. */
-export function winningMatch(view: SeatView) {
+export function winningMatch(view: SeatView, named?: string) {
+  const card = findCard(view.options.cardId);
+  if (!card) return null;
   const rack = view.phase === "CALL" && view.window ? [...view.rack, view.window.tile] : view.rack;
   if (view.phase === "CALL" && view.window?.tile === JOKER) return null;
-  return findMatch(getCard(view.options.cardId), rack, view.seats[view.seat]!.exposures);
+  return findMatch(card, rack, view.seats[view.seat]!.exposures, named);
 }
 
 function notYet(view: SeatView, rack: Tile[]): string {
@@ -179,12 +211,12 @@ export function exchangeOptions(view: SeatView): Extract<Action, { type: "EXCHAN
   );
 }
 
-const TYPES = ["PASS", "VOTE", "COURTESY", "DISCARD", "CALL", "SKIP", "MAHJONGG", "CHANGE", "EXCHANGE", "CHALLENGE", "READY"];
+const TYPES = ["PASS", "VOTE", "COURTESY", "DISCARD", "CALL", "SKIP", "WAIT", "DRAW", "TAKE_BACK", "MAHJONGG", "CHANGE", "EXCHANGE", "CHALLENGE", "READY"];
 
 /** Rebuild an action from anything a client sent; null if it isn't one. */
 export function parseAction(raw: unknown): Action | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { type, tiles, tile, seat, exposure, again } = raw as Record<string, unknown>;
+  const { type, tiles, tile, seat, exposure, again, handId, jokerless } = raw as Record<string, unknown>;
   if (typeof type !== "string" || !TYPES.includes(type)) return null;
   const isSmall = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x >= 0 && x < 8;
   switch (type) {
@@ -201,6 +233,8 @@ export function parseAction(raw: unknown): Action | null {
       return isTile(tile) && isSmall(seat) && isSmall(exposure) ? { type, seat, exposure, tile } : null;
     case "CHALLENGE":
       return isSmall(seat) && seat < 4 ? { type, seat } : null;
+    case "MAHJONGG":
+      return { type, ...(typeof handId === "string" && handId.length <= 40 ? { handId } : {}), ...(jokerless === true ? { jokerless } : {}) };
     default:
       return { type } as Action;
   }

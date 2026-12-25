@@ -4,35 +4,42 @@
  * The rules, with sources: design/mahjongg/RULES.md.
  */
 import { getCard } from "./cards.js";
+import { callIt } from "./card.js";
 import { callOptions, whyNot, winningMatch } from "./legal.js";
 import { closest, distance, isGoodExposure, openNeeds } from "./matcher.js";
-import { randInt, shuffle } from "./rng.js";
+import { keyFrom, rollInt, shuffleWith } from "./rng.js";
 import { countTiles, fullSet, JOKER, type Tile, without } from "./tiles.js";
 import {
-  type Action, type ActResult, type Answer, type CallWindow, ENGINE_VERSION, type GameEvent, type GameOptions, type GameState,
-  type HandResult, PASSES, type Seat, type Win,
+  type Action, type ActResult, type Answer, type CallWindow, type Claim, ENGINE_VERSION, type Exposure, type GameEvent, type GameOptions, type GameState,
+  type HandResult, PASSES, type Reason, type Seat, type Setup, type Turn, type Win,
 } from "./types.js";
-import { handLooksAlive, isAsked, rightOf, turnsAfter, viewOf } from "./view.js";
+import { handLooksAlive, isAsked, nextAlive, rightOf, turnsAfter, viewOf } from "./view.js";
 
 export const SEATS: readonly Seat[] = [0, 1, 2, 3];
-/** What a wrong "your hand is dead" costs. */
-export const CHALLENGE_POINTS = 50;
+/** What a wrong "your hand is dead" costs: twice the cheapest hand on the card. */
+export function challengePoints(cardId: string): number {
+  return 2 * Math.min(...getCard(cardId).hands.map((h) => h.points));
+}
 
-export function createGame(names: readonly string[], seed: number, options: GameOptions): GameState {
+/**
+ * A new match. `seed`: eight random 32-bit numbers at a real table (see rng.ts); one number is fine for tests. With `setup`, the first hand is
+ * dealt exactly as prepared.
+ */
+export function createGame(names: readonly string[], seed: number | readonly number[], options: GameOptions, setup: Setup = {}): GameState {
   if (names.length !== 4) throw new Error("mah jongg needs 4 seats");
   const s: GameState = {
     version: ENGINE_VERSION,
     options: { ...options },
-    rng: seed >>> 0,
+    random: { key: keyFrom(seed), used: 0 },
     phase: "CHARLESTON",
     hand: 0,
     east: 0,
     dice: [],
     wall: [],
-    seats: names.map((name) => ({ name, rack: [], exposures: [], dead: false, score: 0, wins: 0, passes: [] })),
+    seats: names.map((name) => ({ name, rack: [], exposures: [], dead: false, score: 0, wins: 0, wrongChallenges: 0, passes: [] })),
     charleston: { step: 0, chosen: [null, null, null, null], votes: [null, null, null, null], secondStopped: false },
     discards: [],
-    turn: { seat: 0, via: "DEAL", drawn: -1, exchanged: false },
+    turn: newTurn(0, "DEAL"),
     window: null,
     ready: [false, false, false, false],
     startScores: [0, 0, 0, 0],
@@ -40,12 +47,14 @@ export function createGame(names: readonly string[], seed: number, options: Game
     history: [],
     events: [],
   };
-  s.east = rollForEast(s);
-  deal(s);
+  s.east = setup.east ?? rollForEast(s);
+  deal(s, setup.tiles);
   return s;
 }
 
-const die = (s: GameState) => 1 + randInt(s, 6);
+const newTurn = (seat: Seat, via: Turn["via"], drawn: Tile = -1): Turn => ({ seat, via, drawn, gotJokers: 0, wasComplete: false, tookBack: false });
+
+const die = (s: GameState) => 1 + rollInt(s, 6);
 
 function rollForEast(s: GameState): Seat {
   const rolls: number[][] = [];
@@ -60,12 +69,13 @@ function rollForEast(s: GameState): Seat {
   return still[0]!;
 }
 
-function deal(s: GameState): void {
+function deal(s: GameState, tiles?: readonly Tile[]): void {
+  if (tiles && [...tiles].sort((a, b) => a - b).join() !== fullSet().join()) throw new Error("a prepared deal needs exactly the 152 tiles of the set");
   s.hand++;
   s.dice = [die(s), die(s)];
-  s.wall = shuffle(fullSet(), s);
+  s.wall = tiles ? [...tiles].reverse() : shuffleWith(fullSet(), (n) => rollInt(s, n));
   const order = SEATS.map((i) => (s.east + i) % 4);
-  for (const p of s.seats) Object.assign(p, { rack: [], exposures: [], dead: false, passes: [] });
+  for (const p of s.seats) Object.assign(p, { rack: [], exposures: [], dead: false, wrongChallenges: 0, passes: [] });
   const take = (seat: Seat, n: number) => s.seats[seat]!.rack.push(...s.wall.splice(-n).reverse());
   for (let round = 0; round < 3; round++) for (const seat of order) take(seat, 4);
   for (const seat of order) take(seat, 1);
@@ -74,7 +84,7 @@ function deal(s: GameState): void {
   s.phase = "CHARLESTON";
   s.charleston = { step: 0, chosen: [null, null, null, null], votes: [null, null, null, null], secondStopped: false };
   s.discards = [];
-  s.turn = { seat: s.east, via: "DEAL", drawn: -1, exchanged: false };
+  s.turn = newTurn(s.east, "DEAL");
   s.window = null;
   s.ready = [false, false, false, false];
   s.result = null;
@@ -87,9 +97,19 @@ export function waitingFor(s: GameState): Seat[] {
   return SEATS.filter((seat) => isAsked(s, seat));
 }
 
+/** The one refusal that depends on what the player can't see. */
+function refusal(s: GameState, seat: Seat, action: Action): Reason | null {
+  const reason = whyNot(viewOf(s, seat), action);
+  if (!reason && action.type === "CHALLENGE" && s.seats[seat]!.wrongChallenges >= 3) return { code: "TOO_LATE", text: "You've been wrong three times this hand. That's enough." };
+  if (reason || action.type !== "TAKE_BACK") return reason;
+  if (s.turn.tookBack) return { code: "TOO_LATE", text: "You can take back a discard once in a turn." };
+  const w = s.window!;
+  return w.drawNext || w.answers.some(Boolean) || w.waits.some(Boolean) ? { code: "TOO_LATE", text: "Too late: the others are already going on." } : null;
+}
+
 /** Apply an action to a copy of the state. The state you pass in never changes. */
 export function act(s: GameState, seat: Seat, action: Action): ActResult {
-  const reason = whyNot(viewOf(s, seat), action);
+  const reason = refusal(s, seat, action);
   if (reason) return { ok: false, reason };
   const next = structuredClone(s);
   apply(next, seat, action);
@@ -97,8 +117,8 @@ export function act(s: GameState, seat: Seat, action: Action): ActResult {
 }
 
 /** The same, changing the state itself (for simulations). Returns the reason if it isn't allowed. */
-export function actInPlace(s: GameState, seat: Seat, action: Action) {
-  const reason = whyNot(viewOf(s, seat), action);
+export function actInPlace(s: GameState, seat: Seat, action: Action): Reason | null {
+  const reason = refusal(s, seat, action);
   if (!reason) apply(s, seat, action);
   return reason;
 }
@@ -120,22 +140,46 @@ function apply(s: GameState, seat: Seat, action: Action): void {
       return;
     case "DISCARD":
       return discard(s, seat, action.tile);
+    case "DRAW":
+      if (s.phase === "DRAW") return draw(s);
+      s.window!.drawNext = true;
+      if (s.window!.asked.includes(seat)) s.window!.answers[seat] = { type: "SKIP" };
+      return;
+    case "WAIT": {
+      const w = s.window!;
+      w.waits[seat] = true;
+      w.answers[seat] = null;
+      if (!w.asked.includes(seat)) w.asked = SEATS.filter((x) => x === seat || w.asked.includes(x));
+      if (nextAlive(s.seats, w.from) === seat) w.drawNext = false;
+      s.events.push({ type: "WAITED", seat });
+      return;
+    }
+    case "TAKE_BACK": {
+      const { tile } = s.discards.pop()!;
+      me.rack.push(tile);
+      s.window = null;
+      s.phase = "TURN";
+      s.turn.tookBack = true;
+      s.events.push({ type: "TOOK_BACK", seat, tile });
+      return;
+    }
     case "CALL":
     case "SKIP":
       s.window!.answers[seat] = action.type === "CALL" ? { type: "CALL", tiles: [...action.tiles] } : { type: "SKIP" };
       return;
     case "MAHJONGG":
       if (s.phase === "CALL") {
-        s.window!.answers[seat] = { type: "MAHJONGG" };
+        s.window!.answers[seat] = { ...action };
         return;
       }
-      if (declare(s, seat)) return;
+      if (declare(s, seat, action)) return;
       if (!s.result) nextTurn(s, seat);
       return;
     case "CHANGE": {
       const e = me.exposures[me.exposures.length - 1]!;
       me.rack = without([...me.rack, ...e.tiles.slice(1)], action.tiles)!;
       e.tiles = [e.tile, ...action.tiles];
+      s.turn.wasComplete ||= s.turn.gotJokers === 0 && winningMatch(viewOf(s, seat)) !== null;
       s.events.push({ type: "CHANGED", seat, tiles: [...e.tiles], exposure: me.exposures.length - 1 });
       return;
     }
@@ -143,7 +187,7 @@ function apply(s: GameState, seat: Seat, action: Action): void {
       const e = s.seats[action.seat]!.exposures[action.exposure]!;
       e.tiles[e.tiles.lastIndexOf(JOKER)] = action.tile;
       me.rack = [...without(me.rack, [action.tile])!, JOKER];
-      s.turn.exchanged = true;
+      s.turn.gotJokers++;
       s.events.push({ type: "EXCHANGED", seat, owner: action.seat, exposure: action.exposure, tile: action.tile });
       return;
     }
@@ -178,7 +222,7 @@ function passTiles(s: GameState): void {
       done[to] = true;
       const arriving = [...sent[from]!];
       if (to !== first) {
-        while (sent[to]!.length < flow) sent[to]!.push(...arriving.splice(randInt(s, arriving.length), 1));
+        while (sent[to]!.length < flow) sent[to]!.push(...arriving.splice(rollInt(s, arriving.length), 1));
       }
       kept[to] = arriving;
       from = to;
@@ -192,6 +236,7 @@ function passTiles(s: GameState): void {
   s.events.push({ type: "PASSED", step, direction, count: flow });
   s.charleston.chosen = [null, null, null, null];
   if (step === 2) s.phase = "VOTE";
+  else if (step === 5 && !flow) startPlay(s); // nobody has a tile to spare: no courtesy pass either
   else if (step === 5) s.phase = "COURTESY";
   else s.charleston.step++;
 }
@@ -223,22 +268,33 @@ function courtesy(s: GameState): void {
     s.events.push({ type: "COURTESY", a, b, count });
   }
   s.charleston.chosen = [null, null, null, null];
+  startPlay(s);
+}
+
+/** East begins by discarding, without drawing. */
+function startPlay(s: GameState): void {
   s.phase = "TURN";
-  s.turn = { seat: s.east, via: "DEAL", drawn: -1, exchanged: false };
+  s.turn = newTurn(s.east, "DEAL");
 }
 
 // ---- turns and calls ----------------------------------------------------------
 
-/** The next living player to the right of `after` draws; an empty wall ends the hand. */
+/** It's the turn of the next living player to the right of `after`; an empty wall ends the hand. */
 function nextTurn(s: GameState, after: Seat): void {
+  const eager = s.window?.drawNext === true && s.window.from === after;
   s.window = null;
-  let seat = rightOf(after);
-  while (s.seats[seat]!.dead) seat = rightOf(seat);
-  const tile = s.wall.pop();
-  if (tile === undefined) return endHand(s, { kind: "WALL", win: null, alive: -1, mistakeBy: -1, paid: [0, 0, 0, 0] });
+  if (!s.wall.length) return endHand(s, { kind: "WALL", win: null, alive: -1, mistakeBy: -1, paid: [0, 0, 0, 0] });
+  s.phase = "DRAW";
+  s.turn = newTurn(nextAlive(s.seats, after), "DRAW");
+  if (eager) draw(s);
+}
+
+function draw(s: GameState): void {
+  const { seat } = s.turn;
+  const tile = s.wall.pop()!;
   s.seats[seat]!.rack.push(tile);
   s.phase = "TURN";
-  s.turn = { seat, via: "DRAW", drawn: tile, exchanged: false };
+  s.turn = newTurn(seat, "DRAW", tile);
   s.events.push({ type: "DREW", seat });
 }
 
@@ -249,7 +305,7 @@ function discard(s: GameState, seat: Seat, tile: Tile): void {
   s.events.push({ type: "DISCARDED", seat, tile });
   if (tile === JOKER) return nextTurn(s, seat);
   s.phase = "CALL";
-  s.window = { from: seat, tile, asked: [], answers: [null, null, null, null] };
+  s.window = { from: seat, tile, asked: [], answers: [null, null, null, null], waits: [false, false, false, false], drawNext: false };
   s.window.asked = SEATS.filter((other) => {
     if (other === seat || s.seats[other]!.dead) return false;
     if (!s.options.safetyNet) return true; // anyone may get it wrong
@@ -313,7 +369,7 @@ export function settleInPlace(s: GameState): void {
   let last = w.from;
   for (const c of claims) {
     if (c.a.type !== "MAHJONGG") break;
-    if (declare(s, c.seat)) return outranked(c.seat);
+    if (declare(s, c.seat, c.a)) return outranked(c.seat);
     if (s.result) return; // that mistake ended the hand
     last = c.seat;
   }
@@ -325,7 +381,8 @@ export function settleInPlace(s: GameState): void {
   s.discards[s.discards.length - 1]!.calledBy = call.seat;
   s.window = null;
   s.phase = "TURN";
-  s.turn = { seat: call.seat, via: "CALL", drawn: -1, exchanged: false };
+  s.turn = newTurn(call.seat, "CALL");
+  s.turn.wasComplete = winningMatch(viewOf(s, call.seat)) !== null;
   const exposure = p.exposures.length - 1;
   s.events.push({ type: "CALLED", seat: call.seat, from: w.from, tile: w.tile, tiles: [...p.exposures[exposure]!.tiles], exposure });
   outranked(call.seat);
@@ -334,9 +391,9 @@ export function settleInPlace(s: GameState): void {
 // ---- winning and dying ---------------------------------------------------------
 
 /** Say mah jongg. True if it is; if not, the hand is dead (only strict tables get here). */
-function declare(s: GameState, seat: Seat): boolean {
+function declare(s: GameState, seat: Seat, claim: Claim): boolean {
   const view = viewOf(s, seat);
-  const match = winningMatch(view);
+  const match = winningMatch(view, claim.handId);
   const p = s.seats[seat]!;
   const w = s.window;
   if (!match) {
@@ -344,22 +401,27 @@ function declare(s: GameState, seat: Seat): boolean {
     kill(s, seat, seat, "FALSE_MAHJONGG");
     return false;
   }
-  const called = !w && s.turn.via === "CALL" && !s.turn.exchanged ? p.exposures[p.exposures.length - 1]! : null;
+  // A joker exchange makes it self-picked, unless the called tile had completed the hand already.
+  const byExchange = !w && s.turn.gotJokers > 0 && !s.turn.wasComplete;
+  const called = !w && s.turn.via === "CALL" && !byExchange ? p.exposures[p.exposures.length - 1]! : null;
   const from = w ? w.from : called ? called.from : -1;
   if (w) {
     p.rack.push(w.tile);
     s.discards[s.discards.length - 1]!.calledBy = seat;
   }
+  const clean = !match.hand.noJokers && match.groups.every((g) => !g.jokers);
   const win: Win = {
     seat,
     handId: match.hand.id,
+    handName: callIt(match.hand),
     groups: match.groups,
     points: match.hand.points,
     selfPicked: from < 0,
-    byExchange: !w && s.turn.exchanged,
-    jokerless: !match.hand.noJokers && match.groups.every((g) => !g.jokers),
+    byExchange,
+    jokerless: clean && (s.options.safetyNet || claim.jokerless === true),
+    forgotJokerless: clean && !s.options.safetyNet && claim.jokerless !== true,
     from,
-    tile: w ? w.tile : called ? called.tile : s.turn.exchanged ? JOKER : s.turn.drawn,
+    tile: w ? w.tile : called ? called.tile : byExchange ? JOKER : s.turn.drawn,
   };
   p.wins++;
   endHand(s, { kind: "WIN", win, alive: -1, mistakeBy: -1, paid: payments(win) });
@@ -376,38 +438,46 @@ export function payments(win: Pick<Win, "seat" | "points" | "from" | "jokerless"
 function kill(s: GameState, seat: Seat, by: Seat, why: Extract<GameEvent, { type: "DIED" }>["why"]): void {
   const p = s.seats[seat]!;
   const card = getCard(s.options.cardId);
-  // Exposures that were right stay up; the one that was wrong, and any after it, go back.
-  let good = 0;
-  while (good < p.exposures.length && openNeeds(card, p.exposures.slice(0, good + 1)).length) good++;
-  for (const e of p.exposures.splice(good)) p.rack.push(...e.tiles);
+  // Only what was wrong goes back into the rack. Exposures that were right stay up, with their jokers.
+  const right: Exposure[] = [];
+  for (const e of p.exposures) {
+    if (openNeeds(card, [...right, e]).length) right.push(e);
+    else p.rack.push(...e.tiles);
+  }
+  p.exposures = right;
   p.dead = true;
   s.events.push({ type: "DIED", seat, by, why });
   const alive = SEATS.filter((x) => !s.seats[x]!.dead);
   if (alive.length > 1) return;
-  // One live hand left: whoever made the last mistake pays them double the hand they were nearest to.
-  const counts = countTiles(p.rack);
-  const needs = openNeeds(card, p.exposures);
-  const near = closest(needs, counts);
-  const points = Math.min(...needs.filter((n) => distance(n, counts) === near).map((n) => n.hand.points));
+  // One live hand left. After a false mah jongg they get double the hand it was nearest to; else nothing.
   const paid = [0, 0, 0, 0];
-  paid[seat] = -2 * points;
-  paid[alive[0]!] = 2 * points;
+  if (why === "FALSE_MAHJONGG") {
+    const counts = countTiles(p.rack);
+    const needs = openNeeds(card, p.exposures);
+    const near = closest(needs, counts);
+    const points = Math.min(...needs.filter((n) => distance(n, counts) === near).map((n) => n.hand.points));
+    paid[seat] = -2 * points;
+    paid[alive[0]!] = 2 * points;
+  }
   endHand(s, { kind: "LAST_ALIVE", win: null, alive: alive[0]!, mistakeBy: seat, paid });
 }
 
 function challenge(s: GameState, by: Seat, target: Seat): void {
   if (handLooksAlive(viewOf(s, by), target)) {
-    s.seats[by]!.score -= CHALLENGE_POINTS;
-    s.seats[target]!.score += CHALLENGE_POINTS;
-    s.events.push({ type: "BAD_CHALLENGE", seat: by, target, points: CHALLENGE_POINTS });
+    const points = challengePoints(s.options.cardId);
+    s.seats[by]!.wrongChallenges++;
+    s.seats[by]!.score -= points;
+    s.seats[target]!.score += points;
+    s.events.push({ type: "BAD_CHALLENGE", seat: by, target, points });
     return;
   }
   kill(s, target, by, s.seats[target]!.exposures.every(isGoodExposure) ? "IMPOSSIBLE" : "BAD_EXPOSURE");
   if (s.result) return;
-  if (s.phase === "TURN" && s.turn.seat === target) nextTurn(s, target);
+  if ((s.phase === "TURN" || s.phase === "DRAW") && s.turn.seat === target) nextTurn(s, target);
   else if (s.phase === "CALL") {
     const w = s.window!;
     w.asked = w.asked.filter((x) => x !== target);
+    if (w.drawNext && nextAlive([...s.seats.map((p, x) => ({ dead: p.dead && x !== target }))], w.from) === target) w.drawNext = false;
     w.answers[target] = null;
   }
 }
@@ -424,6 +494,7 @@ function endHand(s: GameState, result: HandResult): void {
     kind: result.kind,
     winner: result.win?.seat ?? -1,
     handId: result.win?.handId ?? "",
+    handName: result.win?.handName ?? "",
     paid: s.seats.map((p, i) => p.score - s.startScores[i]!),
   });
   s.events.push({ type: "HAND_OVER", result });

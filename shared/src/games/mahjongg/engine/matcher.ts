@@ -74,7 +74,7 @@ export function openNeeds(card: Card, exposures: readonly Pick<Exposure, "tile" 
   }
   if (!exposures.length) return all;
   if (!exposures.every(isGoodExposure)) return [];
-  const key = `${card.id}|${exposures.map((e) => e.tile * 10 + e.tiles.length).sort().join()}`;
+  const key = `${card.id}|${card.hands.length}|${exposures.map((e) => e.tile * 10 + e.tiles.length).sort().join()}`;
   const known = recent.get(key);
   if (known) return known;
   const open: Need[] = [];
@@ -122,14 +122,15 @@ export interface Match {
   groups: (WayGroup & { jokers: number })[];
 }
 
-/** The best hand these 14 tiles make, or null. */
-export function findMatch(card: Card, rack: readonly Tile[], exposures: readonly Exposure[]): Match | null {
+/** The hand these 14 tiles make, or null: the one named, else the one worth most. */
+export function findMatch(card: Card, rack: readonly Tile[], exposures: readonly Exposure[], named?: string): Match | null {
   const held = rack.length + exposures.reduce((n, e) => n + e.tiles.length, 0);
   if (held !== 14) return null;
   const counts = countTiles(rack);
   let best: Need | null = null;
+  const worth = (n: Need) => (n.hand.id === named ? Infinity : n.hand.points);
   for (const need of openNeeds(card, exposures)) {
-    if ((!best || need.hand.points > best.hand.points) && distance(need, counts) === 0) best = need;
+    if ((!best || worth(need) > worth(best)) && distance(need, counts) === 0) best = need;
   }
   return best && { hand: best.hand, way: best.way, groups: arrange(best.way, rack, exposures) };
 }
