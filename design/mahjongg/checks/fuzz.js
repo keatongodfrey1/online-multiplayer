@@ -1,7 +1,7 @@
 const g=require('./fake.js');const tag=process.argv[2],o=JSON.parse(process.argv[3]||'{}');const [w,h]=tag.split('x').map(Number);
 (async()=>{const {b,p,errs}=await g.fake([w,h],{seed:o.seed||3,speed:o.speed??.25,hands:o.hands||4,official:o.official,card:o.card,noOpening:o.noOpening??false,prefs:o.prefs});
 await p.evaluate(o=>{let r=o.seed||3;const rnd=()=>(r=r*16807%2147483647)/2147483647;window.COUNT={};
- window.FZ=setInterval(()=>{const all=[...document.querySelectorAll('.mj button:not(:disabled), .mj [data-go], .mj .choice')].filter(b=>!['leavenow','leave','pause'].includes(b.dataset.go));if(!all.length)return;
+ window.FZ=setInterval(()=>{const all=[...document.querySelectorAll('.mj button:not(:disabled), .mj [data-go], .mj .choice')].filter(b=>!['leavenow','keepandleave','leave','pause'].includes(b.dataset.go));if(!all.length)return;
   // mostly sensible, sometimes anything
   const pref=all.filter(b=>['pass','needthree','draw','discard','skip','call','mahjongg','again','stop','courtesy','ready','close','callwith','changeto','swap','jokeranyway','mahjonggsure','roll','change','swaps','challenge'].includes(b.dataset.go)||b.dataset.i);
   const list=rnd()<.75&&pref.length?pref:all;const e=list[Math.floor(rnd()*list.length)];COUNT[e.dataset.go||'tile']=(COUNT[e.dataset.go||'tile']||0)+1;e.dispatchEvent(new MouseEvent('click',{bubbles:true}))},o.every||45)},o);

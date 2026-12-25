@@ -66,7 +66,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
     const paper = (inner: string, broad = false) => `<div class="sheet ${broad ? "broad" : ""}"><div role="dialog" aria-modal="true" aria-label="Paper on the table"><div class="paper">${inner}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>`;
     const [top, side] = [el.querySelector(".paper")?.scrollTop ?? 0, el.querySelector(".folds")?.scrollLeft ?? 0];
     const which = `<nav class="tabs">${[M.STARTER_CARD, M.FULL_CARD].map((id) => `<button type="button" class="opt" data-go="whichcard" data-v="${id}" aria-pressed="${id === cardId}">${M.getCard(id).name}</button>`).join("")}</nav>`;
-    el.innerHTML = terrace(to) + PAGES[to]() + (cardId ? paper(which + card.html(), true) : "") + (help ? `<div class="sheet"><div role="dialog" aria-modal="true" aria-label="Quick help"><div class="paper">${helpSheet(help)}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>` : "");
+    el.innerHTML = terrace(to) + PAGES[to]() + (cardId ? paper(which + card.html().replace(/^<h2>.*?<\/h2>/, ""), true) : "") + (help ? `<div class="sheet"><div role="dialog" aria-modal="true" aria-label="Quick help"><div class="paper">${helpSheet(help)}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>` : "");
     if (to === "menu") reel = wireReel(el, kept && !wish ? "open" : wish || lastWish());
     if (cardId) {
       el.querySelector(".paper")!.scrollTop = top;
