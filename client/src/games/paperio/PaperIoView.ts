@@ -54,6 +54,9 @@ const SEAT_COLORS: Col[] = [
 function seatColor(seat: number): Col {
   return SEAT_COLORS[seat % SEAT_COLORS.length]!;
 }
+export function paperIoSeatColor(seat: number): string {
+  return seatColor(seat).land;
+}
 /** Bots get an ever-changing hue from their spawn seed (golden-angle spacing). */
 function botColor(seed: number): Col {
   const h = Math.round((seed * 137.508 + 25) % 360);
@@ -96,6 +99,8 @@ export class PaperIoView implements GameView {
   // Input
   private keys = new Set<string>();
   private pointerOrigin: { x: number; y: number } | null = null;
+  /** The finger that steers; any other finger is ignored. */
+  private pointerId: number | null = null;
   private pointerNow: { x: number; y: number } | null = null;
   private currentHeading: number | null = null;
   private hasSteered = false;
@@ -105,15 +110,18 @@ export class PaperIoView implements GameView {
   private wasAlive = true;
 
   private readonly onKeyDown = (e: KeyboardEvent) => {
-    if (KEY_VECTORS[e.key]) {
+    const key = keyName(e);
+    if (KEY_VECTORS[key]) {
       e.preventDefault();
-      this.keys.add(e.key);
+      this.keys.add(key);
       this.steerFromKeys();
     }
   };
   private readonly onKeyUp = (e: KeyboardEvent) => {
-    this.keys.delete(e.key); // no "stop" in paper.io: keep the current heading
+    this.keys.delete(keyName(e)); // no "stop" in paper.io: keep the current heading
   };
+  /** Another tab or window gets the key-up, so let go of everything now. */
+  private readonly onBlur = () => this.keys.clear();
   private readonly onResize = () => this.layout();
 
   mount(root: HTMLElement, room: Room<any, BaseState>, ctx: GameViewContext): void {
@@ -135,6 +143,7 @@ export class PaperIoView implements GameView {
 
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", this.onBlur);
     window.addEventListener("resize", this.onResize);
     this.canvas.addEventListener("pointerdown", this.onPointerDown);
     this.canvas.addEventListener("pointermove", this.onPointerMove);
@@ -150,6 +159,7 @@ export class PaperIoView implements GameView {
     if (this.trailingTimer) clearTimeout(this.trailingTimer);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("blur", this.onBlur);
     window.removeEventListener("resize", this.onResize);
     this.canvas?.removeEventListener("pointerdown", this.onPointerDown);
     this.canvas?.removeEventListener("pointermove", this.onPointerMove);
@@ -185,12 +195,14 @@ export class PaperIoView implements GameView {
 
   private readonly onPointerDown = (e: PointerEvent) => {
     e.preventDefault();
+    if (this.pointerId !== null) return;
+    this.pointerId = e.pointerId;
     this.pointerOrigin = { x: e.clientX, y: e.clientY };
     this.pointerNow = { x: e.clientX, y: e.clientY };
     this.canvas?.setPointerCapture?.(e.pointerId);
   };
   private readonly onPointerMove = (e: PointerEvent) => {
-    if (!this.pointerOrigin) return;
+    if (!this.pointerOrigin || e.pointerId !== this.pointerId) return;
     e.preventDefault();
     this.pointerNow = { x: e.clientX, y: e.clientY };
     const dx = e.clientX - this.pointerOrigin.x;
@@ -200,6 +212,8 @@ export class PaperIoView implements GameView {
     this.sendSteer(Math.atan2(dy, dx));
   };
   private readonly onPointerUp = (e: PointerEvent) => {
+    if (e.pointerId !== this.pointerId) return;
+    this.pointerId = null;
     this.pointerOrigin = null;
     this.pointerNow = null;
     this.canvas?.releasePointerCapture?.(e.pointerId);
@@ -563,6 +577,11 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
+/** Shift and Caps Lock turn "d" into "D"; both are the same key. */
+function keyName(e: KeyboardEvent): string {
+  return e.key.length === 1 ? e.key.toLowerCase() : e.key;
+}
+
 const KEY_VECTORS: Record<string, [number, number] | undefined> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
@@ -699,7 +718,7 @@ export function renderPaperIoGameSummary(
     winnerSeat = Number(state.endReason.slice(EndReason.WIN_PREFIX.length));
   }
   const winner = players.find((p) => p.seat === winnerSeat);
-  const title = (OUTCOME_TITLE[state.outcome] ?? OUTCOME_TITLE.draw!)(winner ? escapeHtml(winner.nickname) : "Nobody");
+  const title = (OUTCOME_TITLE[state.outcome] ?? OUTCOME_TITLE.draw!)(escapeHtml(state.winnerName || winner?.nickname || "Nobody"));
 
   players.sort((a, b) => b.cellsOwned - a.cellsOwned || a.seat - b.seat);
   const rows = players

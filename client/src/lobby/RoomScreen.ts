@@ -95,8 +95,12 @@ export class RoomScreen {
     // that follows is not: hosting proxies can turn the server's clean close
     // into an abnormal one, which the SDK would treat as a dropped connection
     // ("Reconnecting..."). So act on the message and head home now.
-    this.room.onMessage(ServerMsg.KICKED, () =>
-      this.exitToHome("You were removed from the game by the host.")
+    this.room.onMessage(ServerMsg.KICKED, (payload?: { reason?: string }) =>
+      this.exitToHome(
+        payload?.reason === "rematch"
+          ? "The others started a new game without you."
+          : "You were removed from the game by the host."
+      )
     );
 
     this.room.onLeave((code) => {
@@ -263,7 +267,7 @@ export class RoomScreen {
             <span>Players</span><span>${players.length} / ${state.maxPlayers}</span>
           </div>
           <div class="lobby-players">
-            ${players.map((p) => this.playerRow(p, isHost)).join("")}
+            ${players.map((p, i) => this.playerRow(p, i, isHost)).join("")}
           </div>
         </div>
 
@@ -312,9 +316,9 @@ export class RoomScreen {
   }
 
   /** One roster row: colour avatar + name + YOU/HOST/AI/reconnecting badges + kick. */
-  private playerRow(p: BasePlayer, isHost: boolean): string {
+  private playerRow(p: BasePlayer, index: number, isHost: boolean): string {
     const me = p.sessionId === this.room.sessionId;
-    const color = AVATAR_PALETTE[p.seat % AVATAR_PALETTE.length];
+    const color = this.game.seatColor?.(p.seat, index) ?? AVATAR_PALETTE[p.seat % AVATAR_PALETTE.length];
     const nm = (p.nickname ?? "").trim();
     // [...nm][0] is code-point aware so an emoji first letter isn't split into a
     // lone surrogate (which would render as a "�" in the avatar).
@@ -371,6 +375,9 @@ export class RoomScreen {
     const votes = players.filter((p) => p.wantsRematch).length;
     const iVoted = !!state.players.get(this.room.sessionId)?.wantsRematch;
 
+    const missing = players.filter((p) => !p.isBot && !p.wantsRematch).map((p) => p.nickname);
+    const canSkip = iVoted && state.rematchSkippable && missing.length > 0;
+
     const reason = state.endReason;
     // Below the minimum nobody can vote a new game in, so don't offer one.
     const enough = players.length >= state.minPlayers;
@@ -392,10 +399,16 @@ export class RoomScreen {
           <div id="game-summary"></div>
           ${
             enough
-              ? `<button id="rematch-btn" class="lobby-start" ${iVoted ? "disabled" : ""}>
-            ${iVoted ? "Waiting for the others&hellip;" : "▶  Play again"}
-          </button>
-          <p class="results-votes">${votes}/${players.length} want a rematch</p>`
+              ? `<button id="rematch-btn" class="lobby-start" ${iVoted && !canSkip ? "disabled" : ""}>
+                   ${
+                     canSkip
+                       ? `▶  Start without ${escapeHtml(missing.join(", "))}`
+                       : iVoted
+                         ? "Waiting for the others&hellip;"
+                         : "▶  Play again"
+                   }
+                 </button>
+                 <p class="results-votes">${votes}/${players.length} want a rematch</p>`
               : `<p class="results-votes">${gone.length ? `${escapeHtml(gone.join(" and "))} left the game.` : "Not enough players left to play again."}</p>
           <button id="done-btn" class="lobby-start">Back to the arcade</button>`
           }
@@ -408,7 +421,7 @@ export class RoomScreen {
       { mySessionId: this.room.sessionId, leave: () => this.exitToHome() }
     );
     phaseRoot.querySelector<HTMLButtonElement>("#rematch-btn")?.addEventListener("click", () => {
-      this.room.send(LobbyMsg.REMATCH, {});
+      this.room.send(canSkip ? LobbyMsg.REMATCH_SKIP : LobbyMsg.REMATCH, {});
     });
     phaseRoot.querySelector<HTMLButtonElement>("#done-btn")?.addEventListener("click", () => this.exitToHome());
   }
@@ -440,7 +453,7 @@ export class RoomScreen {
     const reason = this.room.state.endReason;
     if (reason.startsWith(EndReason.WIN_PREFIX)) {
       if (this.iWon()) return "You win!";
-      const winner = this.names.get(this.winningSeat());
+      const winner = this.room.state.winnerName || this.names.get(this.winningSeat());
       return winner ? `${winner} wins!` : "Game over";
     }
     if (reason === EndReason.DRAW) return "It's a draw!";

@@ -82,7 +82,7 @@ log, paste it to your assistant.
    It plays both games end-to-end with simulated players - 16 checks,
    including reconnection - and prints what passed.
 1. On your phone **using mobile data (Wi-Fi off)**, open the URL and
-   create a Dot Arena game.
+   create a Paper.io game.
 2. Join from a laptop with the code, start, move both players.
 3. Lock the phone for ~10 seconds, unlock - it should say
    "Reconnecting..." and drop you back into the game.
