@@ -18,6 +18,7 @@ const SHARED = {
   lookalikes: { id: "triplets", name: "Triplets", groups: "4:na 4:nb 3:nc 3:F", points: 25, tip: "The same number in all three suits, with three flowers." },
   twoDragons: { id: "two-dragons", name: "Two Dragons", groups: "3:na 3:nb 4:Da 4:Db", points: 30, tip: "One number in two suits, each with the dragon of its own suit." },
   leapfrog: { id: "leapfrog", name: "Leapfrog", groups: "2:F 3:2a 3:4b 3:6a 3:8b", points: 25, tip: "2, 4, 6, 8, hopping between two suits." },
+  evenSplit: { id: "even-split", name: "Even Split", groups: "3:2a 3:4a 3:6b 3:8b 2:Dc", points: 30, tip: "2 and 4 in one suit, 6 and 8 in another, and the third suit's dragons." },
   oddEnds: { id: "odd-ends", name: "Odd Ends", groups: "3:1a 3:3a 2:5c 3:7b 3:9b", points: 30, tip: "Low odds in one suit, high odds in another, and a pair of 5s in the third." },
   threeSixNine: { id: "tea-for-three", name: "Tea for Three", groups: "3:3a 4:6b 3:9c 4:F", points: 25, tip: "3, 6 and 9, each in its own suit, with four flowers." },
   crosswind: { id: "crosswind", name: "Crosswind", groups: "4:E 4:W 3:na 3:nb", points: 30, tip: "East and West, with one number in two suits." },
@@ -44,10 +45,10 @@ const LANTERN: CardData = {
       about: "Only 2, 4, 6 and 8.",
       hands: [
         SHARED.leapfrog,
-        { id: "middle-ground", name: "Middle Ground", groups: "4:4a 4:6a 3:Da 3:Db", points: 30, tip: "4s and 6s in one suit, their dragon, and one more dragon." },
+        { id: "middle-ground", name: "Middle Ground", groups: "3:4a 3:6a 4:Da 4:Db", points: 30, tip: "4s and 6s in one suit, their dragon, and one more dragon." },
         { id: "bookends", name: "Bookends", groups: "4:F 3:2a 3:8a 4:Db", points: 30, tip: "2s and 8s of one suit, with the dragon of another." },
-        { id: "even-split", name: "Even Split", groups: "4:2a 2:4a 2:6b 4:8b 2:Dc", points: 35, tip: "2 and 4 in one suit, 6 and 8 in another, and the third suit's dragons." },
-        { id: "double-six", name: "Double Six", groups: "4:6a 4:6b 3:2c 3:4c", points: 30, tip: "6s in two suits. The third suit has 2s and 4s." },
+        SHARED.evenSplit,
+        { id: "double-six", name: "Double Six", groups: "2:F 3:6a 3:6b 3:2c 3:4c", points: 30, tip: "6s in two suits. The third suit has 2s and 4s." },
         { id: "even-pour", name: "Even Pour", groups: "3:2a 3:4a 3:6a 3:8a 2:0", concealed: true, points: 40, tip: "2, 4, 6, 8 all in one suit, and a pair of soaps." },
       ],
     },
@@ -57,10 +58,10 @@ const LANTERN: CardData = {
       about: "Only 1, 3, 5, 7 and 9.",
       hands: [
         SHARED.oddEnds,
-        { id: "high-low", name: "High and Low", groups: "3:1a 4:5b 3:9a 4:Dc", points: 30, tip: "1s and 9s around 5s of another suit, with the third suit's dragon." },
-        { id: "inner-odds", name: "Inner Odds", groups: "2:F 4:3a 4:5b 4:7c", points: 30, tip: "3, 5 and 7, one suit each." },
-        { id: "five-spot", name: "Five Spot", groups: "4:5a 3:5b 3:1c 4:9c", points: 30, tip: "5s in two suits. The third suit has 1s and 9s." },
-        { id: "low-road", name: "Low Road", groups: "2:1a 4:3a 4:5a 4:Da", points: 35, tip: "1, 3, 5 and their own dragon, all one suit." },
+        { id: "high-low", name: "High and Low", groups: "2:F 3:1a 3:5b 3:9a 3:Dc", points: 25, tip: "1s and 9s around 5s of another suit, with the third suit's dragon." },
+        { id: "inner-odds", name: "Inner Odds", groups: "2:F 3:3a 3:5b 3:7c 3:Da", points: 30, tip: "3, 5 and 7, one suit each, with the dragon of the 3s." },
+        { id: "five-spot", name: "Five Spot", groups: "3:5a 3:5b 4:1c 4:9c", points: 30, tip: "5s in two suits. The third suit has 1s and 9s." },
+        { id: "low-road", name: "Low Road", groups: "3:1a 4:3a 4:5a 3:Da", points: 30, tip: "1, 3, 5 and their own dragon, all one suit." },
         { id: "odd-ladder", name: "Odd Ladder", groups: "3:1a 2:3a 4:5a 2:7a 3:9a", concealed: true, points: 50, tip: "Every odd number in one suit." },
       ],
     },
@@ -74,7 +75,7 @@ const LANTERN: CardData = {
         { id: "garden-path", name: "Garden Path", groups: "4:na 4:n+1a 3:n+2b 3:n+3b", points: 25, tip: "Four numbers in a row, two in one suit and two in another." },
         { id: "borrowed-dragon", name: "Borrowed Dragon", groups: "2:na 4:n+1a 4:n+2a 4:Db", points: 30, tip: "Three in a row in one suit, with a dragon that isn't theirs." },
         { id: "valley", name: "The Valley", groups: "3:na 2:n+1a 4:n+2a 2:n+3a 3:n+4a", points: 35, tip: "Five numbers in a row in one suit, with two pairs." },
-        { id: "spiral-stairs", name: "Spiral Stairs", groups: "3:na 3:n+1b 3:n+2c 3:n+3a 2:F", points: 25, tip: "Four in a row, taking the suits in turn." },
+        { id: "spiral-stairs", name: "Spiral Stairs", groups: "4:na 3:n+1b 4:n+2c 3:n+3a", points: 30, tip: "Four in a row, taking the suits in turn." },
         { id: "zigzag", name: "Zigzag", groups: "4:na 2:n+1b 4:n+2a 4:Db", points: 30, tip: "The middle number and the dragon share the other suit." },
         { id: "straight-up", name: "Straight Up", groups: "4:na 3:n+1a 3:n+2a 4:n+3a", concealed: true, points: 40, tip: "Four in a row in one suit, hidden until you win." },
       ],
@@ -85,9 +86,9 @@ const LANTERN: CardData = {
       about: "Only 3, 6 and 9.",
       hands: [
         SHARED.threeSixNine,
-        { id: "waltz", name: "Waltz", groups: "3:3a 3:6a 4:9a 4:Db", points: 30, tip: "3, 6, 9 in one suit, with another suit's dragon." },
+        { id: "waltz", name: "Waltz", groups: "2:F 3:3a 3:6a 3:9a 3:Db", points: 25, tip: "3, 6, 9 in one suit, with another suit's dragon." },
         { id: "round-dance", name: "Round Dance", groups: "4:3a 4:3b 3:6c 3:9c", points: 30, tip: "3s in two suits. The third suit has 6s and 9s." },
-        { id: "change-partners", name: "Change Partners", groups: "2:3a 4:6a 4:6b 4:9b", points: 35, tip: "Swap suits on the 6." },
+        { id: "change-partners", name: "Change Partners", groups: "3:3a 4:6a 4:6b 3:9b", points: 30, tip: "Swap suits on the 6." },
         { id: "mirror-dance", name: "Mirror Dance", groups: "2:3a 3:6a 2:9a 2:3b 3:6b 2:9b", concealed: true, points: 50, tip: "The same steps in two suits." },
       ],
     },
@@ -99,7 +100,7 @@ const LANTERN: CardData = {
         SHARED.lookalikes,
         SHARED.twoDragons,
         { id: "third-wheel", name: "Third Wheel", groups: "4:na 4:nb 2:nc 4:Dc", points: 30, tip: "One number in all three suits, with the dragon of the pair's suit." },
-        { id: "compass", name: "Compass", groups: "3:na 4:nb 3:nc 1:N 1:E 1:W 1:S", points: 35, tip: "One number in all three suits, and one of each wind." },
+        { id: "compass", name: "Compass", groups: "4:na 4:nb 2:nc 1:N 1:E 1:W 1:S", points: 40, tip: "One number in all three suits, and one of each wind." },
         { id: "bouquet", name: "Bouquet", groups: "2:na 2:nb 2:nc 4:F 4:Da", concealed: true, points: 45, tip: "Three pairs of one number, flowers and a dragon." },
       ],
     },
@@ -147,7 +148,7 @@ const LANTERN: CardData = {
 const FIRST_LIGHT: CardData = {
   id: "first-light",
   name: "The First Light Card",
-  about: "A small card for learning: 14 friendly hands. Eight of them are on the big card too.",
+  about: "A small card for learning: 14 friendly hands. Nine of them are on the big card too.",
   sections: [
     {
       id: "steps",
@@ -156,7 +157,7 @@ const FIRST_LIGHT: CardData = {
       hands: [
         SHARED.petals,
         SHARED.handoff,
-        { id: "first-steps", name: "First Steps", groups: "4:na 4:n+1a 4:n+2a 2:F", points: 25, tip: "Three numbers in a row, four of each, all in one suit." },
+        { id: "first-steps", name: "First Steps", groups: "3:na 3:n+1a 3:n+2a 3:n+3a 2:F", points: 25, tip: "Four numbers in a row, three of each, all in one suit." },
       ],
     },
     {
@@ -171,7 +172,7 @@ const FIRST_LIGHT: CardData = {
       about: "Hands that keep to certain numbers.",
       hands: [
         SHARED.leapfrog,
-        { id: "even-pair", name: "Even Neighbors", groups: "4:2a 4:4a 3:6b 3:8b", points: 25, tip: "2 and 4 in one suit, 6 and 8 in another." },
+        SHARED.evenSplit,
         SHARED.oddEnds,
         { id: "odd-trio", name: "Odd Trio", groups: "4:1a 3:5b 4:9c 3:F", points: 25, tip: "1, 5 and 9, one suit each, with three flowers." },
         SHARED.threeSixNine,
@@ -191,7 +192,7 @@ const FIRST_LIGHT: CardData = {
       name: "When You're Ready",
       about: "Two harder hands to learn from: one you keep hidden, and one that can't use jokers.",
       hands: [
-        { id: "quiet-steps", name: "Quiet Steps", groups: "3:na 3:n+1a 4:n+2a 4:Da", concealed: true, points: 40, tip: "Hidden: you may not call anything until the very last tile." },
+        { id: "quiet-steps", name: "Quiet Steps", groups: "3:na 3:n+1a 3:n+2a 3:Da 2:F", concealed: true, points: 35, tip: "Hidden: you may not call anything until the very last tile." },
         { id: "seven-pairs", name: "Seven Pairs", groups: "2:na 2:n+1a 2:n+2a 2:nb 2:n+1b 2:n+2b 2:F", concealed: true, points: 60, tip: "Only pairs, so jokers can't help. Worth trying when you're dealt many pairs." },
       ],
     },

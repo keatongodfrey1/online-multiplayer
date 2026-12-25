@@ -35,7 +35,7 @@ export type Phase =
   | "COURTESY"
   /** One player holds 14 tiles: exchange, change an exposure, declare, or discard. */
   | "TURN"
-  /** A tile was discarded. Everyone in `window.asked` calls it or lets it go. */
+  /** A tile was discarded. Everyone in `window.asked` calls it or lets it go; then it's settled (canSettle, settle). */
   | "CALL"
   /** The hand is over. Everyone says they're ready for the next one. */
   | "HAND_OVER"
@@ -171,6 +171,8 @@ export interface HandRecord {
  * is in your own SeatView: the last tile of `rack`, and `passes`.
  */
 export type GameEvent =
+  /** Everybody rolls for the first deal. One row per round of rolling (0: not rolling any more). */
+  | { type: "ROLLED_FOR_EAST"; rolls: number[][]; east: Seat }
   | { type: "DEALT"; hand: number; east: Seat; dice: number[] }
   /** Everyone passed `count` tiles. */
   | { type: "PASSED"; step: number; direction: PassDirection; count: number }
@@ -249,6 +251,8 @@ export interface GameState {
   turn: Turn;
   window: CallWindow | null;
   ready: boolean[];
+  /** Scores when this hand began. */
+  startScores: number[];
   result: HandResult | null;
   history: HandRecord[];
   /** What the last action caused. Emptied at the start of every action. */
@@ -277,6 +281,8 @@ export interface SeatView {
   window: { from: Seat; tile: Tile } | null;
   /** The game is waiting for YOU. */
   asked: boolean;
+  /** What you've already sent while the others still choose. You may send another until everyone has. */
+  answer: Action | null;
 }
 
 export type ActResult = { ok: true; state: GameState } | { ok: false; reason: Reason };

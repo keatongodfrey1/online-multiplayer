@@ -7,7 +7,7 @@
 import { ArraySchema, entity, Schema, type, view } from "@colyseus/schema";
 import { BasePlayer, BaseState } from "../../state.js";
 import { FULL_CARD, STARTER_CARD } from "./engine/cards.js";
-import type { GameEvent, HandRecord, HandResult, Pass, Phase, SeatView, Turn } from "./engine/types.js";
+import type { Action, GameEvent, HandRecord, HandResult, Pass, Phase, SeatView, Turn } from "./engine/types.js";
 
 export * as MahjonggEngine from "./engine/index.js";
 
@@ -78,6 +78,8 @@ export interface MahjonggMine {
   passes: Pass[];
   /** The game is waiting for you. */
   asked: boolean;
+  /** What you've sent while the others still choose (see SeatView.answer). */
+  answer: Action | null;
 }
 
 export class MahjonggSeat extends Schema {
@@ -153,6 +155,7 @@ export function parseHistory(state: MahjonggState): HandRecord[] {
  * helper functions. Null until your rack has arrived.
  */
 export function seatViewOf(state: MahjonggState, sessionId: string): SeatView | null {
+  if (!state?.seats) return null; // the first state hasn't arrived
   const seat = state.seats.findIndex((s) => s.sessionId === sessionId);
   const mine = parseMine(state.seats[seat]);
   if (!mine || !state.step) return null;
@@ -177,5 +180,6 @@ export function seatViewOf(state: MahjonggState, sessionId: string): SeatView | 
     turn: { seat: state.turnSeat, via: state.turnVia, exchanged: state.exchanged },
     window: state.windowTile < 0 ? null : { from: state.windowFrom, tile: state.windowTile },
     asked: mine.asked,
+    answer: mine.answer,
   };
 }
