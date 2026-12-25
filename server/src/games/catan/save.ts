@@ -15,7 +15,7 @@
  */
 import { CatanEngine } from "@backbone/shared";
 
-const { buildBoardGeometry, RESOURCES, TERRAIN_BAG, ENGINE_VERSION, assertInvariants, actingId } = CatanEngine;
+const { buildBoardGeometry, RESOURCES, TERRAIN_BAG, ENGINE_VERSION, PIECE_LIMITS, TWO_PLAYER_TOKEN_START, assertInvariants, actingId } = CatanEngine;
 type GameState = CatanEngine.GameState;
 type PlayerState = CatanEngine.PlayerState;
 type BoardState = CatanEngine.BoardState;
@@ -40,8 +40,9 @@ const PHASES = new Set<string>([
   "main", "specialBuild", "neutralBuild", "forcedTradeGive", "gameOver",
 ]);
 const PALETTE = new Set<string>(["red", "blue", "white", "orange", "green", "brown"]);
+/** Every phase the Save button shows in. A test plays through them all. */
 const RESUMABLE_PHASES = new Set<string>([
-  "setupSettlement", "setupRoad", "preRoll", "discard", "moveRobber", "steal", "main", "neutralBuild", "forcedTradeGive",
+  "rollForOrder", "setupSettlement", "setupRoad", "preRoll", "discard", "moveRobber", "steal", "main", "neutralBuild", "forcedTradeGive",
 ]);
 const TERRAIN_MULTISET = countBy([...TERRAIN_BAG]);
 
@@ -145,9 +146,14 @@ export function parseSave(raw: unknown): ParsedSave | null {
   for (const s of top.seats as Record<string, unknown>[]) {
     if (typeof s !== "object" || s === null) return null;
     const nickname = typeof s.nickname === "string" ? s.nickname.trim() : "";
-    if (nickname.length < 1 || nickname.length > 24 || names.has(nickname.toLowerCase())) return null;
-    names.add(nickname.toLowerCase());
+    if (nickname.length < 1 || nickname.length > 24) return null;
     if (!isBool(s.isBot) || !isBool(s.gone)) return null;
+    // Players are matched back to seats by name. An empty seat isn't, and may
+    // share one: its player can have come back in a different empty seat.
+    if (!s.gone) {
+      if (names.has(nickname.toLowerCase())) return null;
+      names.add(nickname.toLowerCase());
+    }
     seats.push({ nickname, isBot: s.isBot, gone: s.gone });
   }
   if (!seats.some((s) => !s.isBot && !s.gone)) return null; // somebody must actually play
@@ -321,7 +327,11 @@ export function parseSave(raw: unknown): ParsedSave | null {
   //    state is a dead end (a stuck/soft-locked save) and we refuse it.
   try {
     assertInvariants(engine);
-    const seat = engine.phase === "discard" ? +Object.keys(engine.pendingDiscards)[0]! : actingId(engine);
+    if (engine.phase === "rollForOrder" && !isOpeningRoll(engine)) return null;
+    const seat =
+      engine.phase === "discard" ? +Object.keys(engine.pendingDiscards)[0]!
+      : engine.phase === "rollForOrder" ? engine.orderContenders.find((id) => engine.orderRolls[id] === null)!
+      : actingId(engine);
     if (!Number.isInteger(seat) || seat < 0 || seat >= totalSeats) return null;
     const move = new CatanEngine.RandomPolicy(0).act(geo, engine, seat);
     if (!CatanEngine.tryReduce(geo, engine, move).ok) return null;
@@ -330,6 +340,55 @@ export function parseSave(raw: unknown): ParsedSave | null {
   }
 
   return { engine, seats, config, turnCount: top.turnCount };
+}
+
+// ---- the opening roll ---------------------------------------------------------
+
+/**
+ * Could this state really be the roll for turn order? Nothing has been placed,
+ * dealt or bought yet, so apart from the rolls themselves it must be a game as
+ * createInitialGameState leaves it.
+ */
+function isOpeningRoll(s: GameState): boolean {
+  const { orderRolls, orderContenders: contenders, neutralPlayerIds: neutrals } = s;
+  // At least two players roll against each other, and somebody still has to.
+  if (contenders.length < 2 || new Set(contenders).size !== contenders.length) return false;
+  if (!contenders.some((id) => orderRolls[id] === null)) return false;
+  // Out of a tie-break = they rolled and lost. Neutrals never roll.
+  const others = s.players.filter((p) => !contenders.includes(p.id));
+  if (others.some((p) => (orderRolls[p.id] === null) !== neutrals.includes(p.id))) return false;
+
+  const untouched = s.players.every((p) => {
+    const neutral = neutrals.includes(p.id);
+    return (
+      RESOURCES.every((r) => p.hand[r] === 0) &&
+      p.devCards.length === 0 &&
+      p.tradeTokens === (s.twoPlayerVariant && !neutral ? TWO_PLAYER_TOKEN_START : 0) &&
+      p.piecesLeft.roads === PIECE_LIMITS.roads &&
+      p.piecesLeft.cities === PIECE_LIMITS.cities &&
+      // each neutral starts with one settlement on the board
+      p.piecesLeft.settlements === PIECE_LIMITS.settlements - (neutral ? 1 : 0)
+    );
+  });
+  return (
+    untouched &&
+    s.board.hexes[s.board.robberHex]!.terrain === "desert" &&
+    s.currentPlayer === 0 &&
+    s.setupSequence.length === 0 &&
+    s.setupStep === 0 &&
+    s.lastSettlementVertex === null &&
+    s.dice === null &&
+    s.firstDice === null &&
+    s.rollsThisTurn === 0 &&
+    s.freeRoads === 0 &&
+    s.pendingNeutralBuilds === 0 &&
+    !s.devCardPlayedThisTurn &&
+    !s.knightDiscardedThisTurn &&
+    s.pendingTrade === null &&
+    Object.keys(s.pendingDiscards).length === 0 &&
+    s.longestRoadHolder === null &&
+    s.largestArmyHolder === null
+  );
 }
 
 // ---- board ------------------------------------------------------------------

@@ -1954,6 +1954,92 @@ describe("catan save: version gate + legal-move smoke", () => {
     assert.equal(parsed!.seats.length, 4);
   });
 
+  /** A real JSON trip through the browser's storage. */
+  const reopen = (engine: GameState, humans: number) => {
+    const seats: SaveSeat[] = Array.from({ length: humans }, (_, i) => ({ nickname: `P${i}`, isBot: false, gone: false }));
+    const config: SaveConfig = { useTwoPlayerVariant: true, robberBounty: engine.robberBounty };
+    return parseSave(JSON.parse(JSON.stringify(serializeSave({ engine, seats, config, turnCount: 0 }))));
+  };
+
+  it("a save opens again whatever phase it was made in", function () {
+    this.timeout(60000);
+    // Every phase, so a new one won't compile until it is decided here. The Save
+    // button shows in all of a running game; the two left out never reach a table
+    // (5-6 players only) or come after the end.
+    const canBeSaved: Record<CatanEngine.Phase, boolean> = {
+      rollForOrder: true, setupSettlement: true, setupRoad: true, preRoll: true, discard: true, moveRobber: true,
+      steal: true, main: true, neutralBuild: true, forcedTradeGive: true, specialBuild: false, gameOver: false,
+    };
+    const opened = new Set<string>();
+    const check = (engine: GameState, humans: number, where: string) => {
+      const parsed = reopen(engine, humans);
+      assert.ok(parsed, `${where}: a save in ${engine.phase} must open`);
+      assert.deepEqual(parsed.engine, { ...engine, log: [] }, `${where}: ${engine.phase} comes back unchanged`);
+      opened.add(engine.phase);
+    };
+    for (let game = 0; game < 12; game++) {
+      const humans = 2 + (game % 3);
+      let s = createInitialGameState(geo, {
+        numPlayers: humans, seed: 500 + game, numbers: "spiral", rollForOrder: true,
+        twoPlayerVariant: humans === 2 && game % 2 === 0, robberBounty: game >= 6,
+      });
+      const brains = Array.from({ length: humans }, (_, i) => new GreedyPolicy(game * 10 + i));
+      for (let n = 0; n < 1500 && s.phase !== "gameOver"; n++) {
+        check(s, humans, `game ${game} step ${n}`);
+        const forced = tryReduce(geo, s, { type: "playForcedTrade" }); // the computers never do this one
+        if (n % 40 === 0 && forced.ok) check(forced.state, humans, `game ${game} step ${n}`);
+        const seat = s.phase === "rollForOrder" ? s.orderContenders.find((p) => s.orderRolls[p] === null)!
+          : s.phase === "discard" ? +Object.keys(s.pendingDiscards)[0]! : s.currentPlayer;
+        s = reduce(geo, s, brains[seat]!.act(geo, s, seat));
+      }
+    }
+    const expected = Object.entries(canBeSaved).filter(([, yes]) => yes).map(([phase]) => phase);
+    assert.deepEqual([...opened].sort(), expected.sort(), "every phase was really tried");
+  });
+
+  it("refuses a made-up or damaged opening roll", () => {
+    const roll = (s: GameState, player: number, dice: [number, number]) =>
+      reduce(geo, s, { type: "rollForOrder", player, dice }, TRUST);
+    const start = (twoPlayerVariant = false) =>
+      createInitialGameState(geo, { numPlayers: twoPlayerVariant ? 2 : 3, seed: 9, numbers: "spiral", rollForOrder: true, twoPlayerVariant });
+    const tie = roll(roll(roll(start(), 0, [1, 1]), 1, [5, 5]), 2, [4, 6]); // seats 1 and 2 roll again
+    assert.ok(reopen(tie, 3), "the honest one opens");
+    assert.ok(reopen(start(true), 2), "so does the 2-player one");
+
+    const bad: [string, (e: any) => void, boolean?][] = [
+      ["nobody left to roll", (e) => { e.orderRolls = [[1, 1], [5, 5], [4, 5]]; }],
+      ["nobody in contention", (e) => { e.orderContenders = []; }],
+      ["one player in contention", (e) => { e.orderContenders = [1]; }],
+      ["the same player twice", (e) => { e.orderContenders = [1, 1]; }],
+      ["a player who isn't there", (e) => { e.orderContenders = [1, 3]; }],
+      ["out of the tie-break without a roll", (e) => { e.orderRolls[0] = null; }],
+      ["dice that don't exist", (e) => { e.orderRolls[1] = [6, 7]; }],
+      ["too few rolls", (e) => { e.orderRolls.pop(); }],
+      ["the turn order already decided", (e) => { e.setupSequence = [0, 1, 2, 2, 1, 0]; }],
+      ["setup already going", (e) => { e.setupStep = 2; }],
+      ["somebody else's turn", (e) => { e.currentPlayer = 1; }],
+      ["cards in hand", (e) => { e.players[0].hand.ore = 3; e.bank.ore -= 3; }],
+      ["a development card in hand", (e) => { e.players[0].devCards.push({ type: e.devDeck.pop(), boughtThisTurn: false, played: false }); }],
+      ["a settlement on the board", (e) => { e.board.vertices[0].building = { owner: 0, type: "settlement" }; e.players[0].piecesLeft.settlements--; }],
+      ["a road on the board", (e) => { e.board.edges[0].road = { owner: 0 }; e.players[0].piecesLeft.roads--; }],
+      ["the robber moved", (e) => { e.board.robberHex = e.board.hexes.findIndex((h: any) => h.terrain !== "desert"); }],
+      ["an award held", (e) => { e.longestRoadHolder = 0; }],
+      ["free roads waiting", (e) => { e.freeRoads = 2; }],
+      ["a trade open", (e) => { e.pendingTrade = { proposer: 0, give: { ore: 1 }, receive: { wool: 1 }, candidates: [1], acceptances: [], declines: [] }; }],
+      ["a discard owed", (e) => { e.pendingDiscards = { 0: 1 }; }],
+      ["dice already on the table", (e) => { e.dice = [3, 4]; }],
+      ["extra trade tokens", (e) => { e.players[0].tradeTokens = 9; e.tokenSupply -= 4; }, true],
+      ["a neutral player rolling", (e) => { e.orderRolls[2] = [6, 6]; }, true],
+    ];
+    for (const [what, damage, variant] of bad) {
+      const engine = JSON.parse(JSON.stringify(variant ? start(true) : tie));
+      damage(engine);
+      let parsed: unknown = null;
+      assert.doesNotThrow(() => (parsed = reopen(engine, variant ? 2 : 3)), what);
+      assert.equal(parsed, null, `refused: ${what}`);
+    }
+  });
+
   it("the blob carries the engine version stamp", () => {
     const { engine, seats, config } = midGameSave();
     const blob = serializeSave({ engine, seats, config, turnCount: 0 }) as Record<string, unknown>;

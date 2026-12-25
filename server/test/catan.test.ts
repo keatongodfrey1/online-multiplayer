@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { defineRoom, defineServer } from "colyseus";
-import { CATAN, CatanEngine, CatanMsg, EndReason, LobbyMsg, Phase } from "@backbone/shared";
+import { CATAN, CatanEngine, CatanMsg, EndReason, LobbyMsg, Phase, ServerMsg } from "@backbone/shared";
 import { CatanRoom } from "../src/games/catan/CatanRoom.js";
 import { sanitizeAction } from "../src/games/catan/sanitize.js";
 import { letIn, sleep, until } from "./StubRoom.js";
@@ -865,6 +865,106 @@ describe("catan", () => {
     const prev = room2.engine;
     clientFor(room2, c2, room2.engine.currentPlayer)!.send(CatanMsg.ACTION, { type: "endTurn" });
     await until(() => room2.engine !== prev);
+  });
+
+  /** Save through the host's button, then load it in a new room and press Start. */
+  async function saveAndResume(room: CatanRoom, host: any, names: string[]) {
+    let blob: any;
+    host.onMessage(ServerMsg.SAVE_DATA, (b: unknown) => (blob = b));
+    host.send(LobbyMsg.SAVE, {});
+    await until(() => blob !== undefined);
+
+    const room2 = (await colyseus.createRoom(CATAN, { seed: 995 })) as unknown as CatanRoom;
+    room2.botDelayMs = 1;
+    const c2: any[] = [];
+    for (const nickname of names) c2.push(await colyseus.connectTo(room2, { nickname }));
+    c2[0]!.send(LobbyMsg.LOAD, blob);
+    await until(() => room2.state.loadedSave !== "");
+    c2[0]!.send(LobbyMsg.START, {});
+    await until(() => room2.state.phase === Phase.PLAYING);
+    return { room2, c2 };
+  }
+
+  /** A game stopped in its opening roll. `rolls` are the dice for seats 0, 1, ... in turn. */
+  async function openingRollGame(seed: number, playerCount: number, rolls: [number, number][]) {
+    const room = (await colyseus.createRoom(CATAN, { seed })) as unknown as CatanRoom;
+    const clients: any[] = [];
+    for (let i = 0; i < playerCount; i++) clients.push(await colyseus.connectTo(room, { nickname: `Player${i}` }));
+    clients[0]!.send(LobbyMsg.START, {});
+    await until(() => room.state.phase === Phase.PLAYING);
+    rolls.forEach((dice, player) => {
+      room.engine = CatanEngine.reduce(geo, room.engine, { type: "rollForOrder", player, dice }, { trustClientRandomness: true });
+    });
+    assert.equal(room.engine.phase, "rollForOrder");
+    return { room, clients };
+  }
+
+  const names = (n: number) => Array.from({ length: n }, (_, i) => `Player${i}`);
+  const openingRolls: { when: string; players: number; rolls: [number, number][]; toRoll: number[] }[] = [
+    { when: "before anyone has rolled", players: 3, rolls: [], toRoll: [0, 1, 2] },
+    { when: "with one player rolled", players: 3, rolls: [[2, 3]], toRoll: [1, 2] },
+    { when: "during a tie-break the first seat is out of", players: 3, rolls: [[1, 1], [5, 5], [4, 6]], toRoll: [1, 2] },
+    { when: "in the 2-player variant", players: 2, rolls: [[3, 3]], toRoll: [1] },
+  ];
+  for (const { when, players, rolls, toRoll } of openingRolls) {
+    it(`a save made in the opening roll opens again: ${when}`, async () => {
+      const { room, clients } = await openingRollGame(80, players, rolls);
+      const before = room.engine;
+      const { room2, c2 } = await saveAndResume(room, clients[0], names(players));
+
+      assert.deepEqual(room2.engine, { ...before, log: [] }, "exactly the game that was saved");
+      assert.deepEqual([...room2.state.awaitingSeats], toRoll, "the same players still have to roll");
+      await driveOrderRoll(room2, c2);
+      await driveSetup(room2, c2);
+    });
+  }
+
+  it("a save made in the opening roll opens again with a seat empty and a computer player", async () => {
+    const room = (await colyseus.createRoom(CATAN, { seed: 81 })) as unknown as CatanRoom;
+    const host = await colyseus.connectTo(room, { nickname: "Ann" });
+    const ben = await colyseus.connectTo(room, { nickname: "Ben" });
+    host.send(LobbyMsg.ADD_BOT, {});
+    await until(() => room.state.players.size === 3);
+    room.botDelayMs = 60_000; // the computer has not rolled yet when we save
+    host.send(LobbyMsg.START, {});
+    await until(() => room.state.phase === Phase.PLAYING);
+    await ben.leave(true);
+    await until(() => room.state.seats[1]!.gone && room.engine.orderRolls[1] !== null);
+
+    const { room2, c2 } = await saveAndResume(room, host, ["Ann"]);
+    assert.equal(room2.state.seats[1]!.gone, true, "the empty seat stays empty");
+    c2[0]!.send(CatanMsg.ACTION, { type: "rollForOrder" });
+    // The computer and the empty seat finish their own rolls and placements; Ann does hers.
+    for (let g = 0; g < 600 && ["rollForOrder", "setupSettlement", "setupRoad"].includes(room2.engine.phase); g++) {
+      const e = room2.engine;
+      if (e.phase === "rollForOrder") {
+        if (e.orderContenders.includes(0) && e.orderRolls[0] === null) c2[0]!.send(CatanMsg.ACTION, { type: "rollForOrder" });
+      } else if (e.currentPlayer === 0) {
+        if (e.phase === "setupSettlement") {
+          c2[0]!.send(CatanMsg.ACTION, { type: "placeSetupSettlement", vertex: getValidInitialSettlements(geo, e.board)[0]! });
+        } else {
+          const edge = getValidRoads(geo, e.board, 0, { setupVertex: e.lastSettlementVertex! })[0]!;
+          c2[0]!.send(CatanMsg.ACTION, { type: "placeSetupRoad", edge });
+        }
+      }
+      await sleep(10);
+    }
+    assert.ok(!["rollForOrder", "setupSettlement", "setupRoad"].includes(room2.engine.phase), "setup finished");
+  });
+
+  it("a save opens again after a returning player took over somebody else's empty seat", async () => {
+    // Player1 and Player2 leave; Player1 comes back in Player2's seat, so two seats carry the name.
+    const { room, clients } = await startedGame(82, 4);
+    await driveSetup(room, clients);
+    await clientFor(room, clients, 1)!.leave(true);
+    await clientFor(room, clients, 2)!.leave(true);
+    await until(() => room.state.seats[1]!.gone && room.state.seats[2]!.gone);
+    await letIn(colyseus.sdk, room, clientFor(room, clients, 0), "Player1", 2);
+    await until(() => !room.state.seats[2]!.gone);
+
+    const { room2, c2 } = await saveAndResume(room, clientFor(room, clients, 0), ["Player0", "Player1", "Player3"]);
+    assert.deepEqual([...room2.state.seats].map((s) => s.gone), [false, true, false, false]);
+    assert.equal(room2.seatOrder[2], c2[1]!.sessionId, "back in the seat they were playing");
   });
 
   it("gates the start until the saved lineup returns; rematch afterward is a fresh game", async () => {
