@@ -446,3 +446,7 @@ img.wf-ico.scene { width: 1.5em; object-fit: cover; box-sizing: border-box; bord
   :root:has(.wf-seatask:not([hidden])) .wf-fight.many .wf-dock:not(.reading) .wf-say { visibility: hidden; }
 }
 @media (orientation: landscape) and (max-height: 360px) { .wf-dock.aiming:has(.wf-hand .wf-card.sel) .wf-acts { bottom: calc(var(--edge-b) + 76px); } }
+/* Three buttons in a row fit the narrowest phone, whatever the fighter's move is called. */
+@media (orientation: portrait) and (max-width: 500px) {
+  .wf-side { gap: 5px; } .wf-side .wf-key { min-width: 0; font-size: clamp(13px, 4vw, 16px); padding-inline: 0.25em 0.45em; gap: 0.2em; } .wf-side .wf-key .wf-ico { font-size: 1.7em; }
+}
