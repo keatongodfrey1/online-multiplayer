@@ -9,6 +9,7 @@ await p.evaluate(async()=>{const T=await import('/src/games/mahjongg/titleScreen
  const lobby=(o,then)=>()=>{const v=new L.LobbyScreen();v.mount(root,room(o),{mySessionId:'p0',leave(){}});then?.(v);return ()=>v.unmount()};const four=[N,'Bartholomew K','Clementine R.','Wilhelmina M.'];
  const page=k=>v=>{v.page=k;v.paint()};
  window.PAGES={title:title('title'),menu:title('menu'),error:title('menu',null,'You were removed from the game by the host.'),name:title('menu',()=>click('[data-go=rename]')),help:title('menu',()=>click('[data-go=help]')),code:title('menu',()=>click('.pick[data-id=join] .btn')),
+  look:title('menu',()=>click('.pick[data-id=card] .btn')),look2:title('menu',()=>{click('.pick[data-id=card] .btn');click('[data-v=lantern]');document.querySelectorAll('.linebtn')[2].click()}),
   card:lobby({},page('card')),rules:lobby({},page('rules')),length:lobby({},page('length')),alone:lobby({}),four:lobby({people:four}),bots:lobby({people:four,bots:true}),guest:lobby({people:four.slice(0,2),guest:true}),saved:lobby({people:four.slice(0,2),save:'Resuming a saved game (turn 2). Players needed: '+four.join(', ')}),chair:lobby({},()=>click('[data-go=chair]')),bot:lobby({people:four,bots:true},()=>document.querySelectorAll('.mj .place')[1].click()),me:lobby({},()=>click('.s0')),
   score:()=>{const v=new R.ResultsScreen();v.mount(root,room({people:four,hands:16}),{mySessionId:'p0',leave(){}});return ()=>v.unmount()}};
  window.show=k=>{close();close=PAGES[k]()}});

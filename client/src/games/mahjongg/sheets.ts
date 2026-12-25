@@ -81,45 +81,28 @@ export function sureSheet(title: string, text: string, go: string, label: string
   return `<h2>${title}</h2><p>${text}</p>${more}<div class="row">${btn(go, label, "main")}</div>`;
 }
 
-// ---- the card --------------------------------------------------------------------------
-
-const INK = ["one", "two", "three"];
-/** A hand as printed: letters and numbers, with a line under each suit so color is never the only sign. */
-export function printed(hand: M.HandDef): string {
-  return `<span class="print">${hand.printed[0]!.map((g) => `<span>${g.map((x) => `<b class="${x.suit ? INK["abc".indexOf(x.suit)] : ""}">${x.text}</b>`).join("")}</span>`).join(" ")}</span>`;
-}
-
-export function cardSheet(view: M.SeatView | null, cardId: string, help: M.Help | null, how: { spread: boolean }): string {
-  const card = M.findCard(cardId);
-  if (!card) return "<h2>The card</h2><p>This table plays with a card you hold in your hand.</p>";
-  const near = !how.spread && view && help ? help.hands.filter((h) => h.detail).slice(0, 3) : [];
-  if (near.length)
-    return `<h2>Closest to your tiles</h2>${near
-      .map((h) => {
-        const o = h.detail!;
-        const tiles = o.groups.map((g) => `<span class="grp">${Array.from({ length: g.count }, (_, k) => tileHtml(k >= g.have - g.jokers && k < g.have ? M.JOKER : g.tile, { lie: true, cls: k < g.have ? "" : "miss" })).join("")}</span>`).join("");
-        return `<section class="near"><h3>${escapeHtml(o.hand.name)}<small>${o.distance ? `${o.distance} to go` : "complete"}, ${o.hand.points} points</small></h3><div class="grps" style="--w:27px">${tiles}</div><p>${escapeHtml(o.why)}</p></section>`;
-      })
-      .join("")}<div class="row">${btn("wholecard", "See the whole card")}</div>`;
-  return `<h2>${escapeHtml(card.name)}</h2><p>Lines under the numbers show suits: the same line means the same suit, and you choose which. X may be called. C stays hidden: only the last tile may be called.</p>
-    ${card.sections.map((s) => `<section class="lines"><h3>${escapeHtml(s.name)}</h3>${s.hands.map((h) => `<div class="hand1"><div>${printed(h)}<small>${escapeHtml(h.name)}${h.note ? ` (${escapeHtml(h.note)})` : ""}</small></div><i>${h.concealed ? "C" : "X"} ${h.points}</i></div>`).join("")}</section>`).join("")}`;
-}
-
 // ---- quick help ---------------------------------------------------------------------------
 
 const t = (s: string): string => `<div class="grps" style="--w:32px">${s.split(" . ").map((g) => group(g.split(" ").map(Number))).join("")}</div>`;
+const ink = (text: string, cls: string): string => `<span class="print"><b class="${cls}">${text}</b></span>`;
+const ARROW: Record<M.PassDirection, string> = { right: "M4 12h15m-5-5 5 5-5 5", across: "M12 20V5m-5 5 5-5 5 5", left: "M20 12H5m5-5-5 5 5 5" };
+const ways = (...d: M.PassDirection[]): string => `<div class="ways">${d.map((x) => `<span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ARROW[x]}"/></svg>${x}</span>`).join("")}</div>`;
 export const HELP: Record<string, [string, () => string]> = {
   turn: ["My turn", () => `<ol><li><b>Take</b> one tile from the wall. Now you hold 14.</li><li><b>Swap</b> for a joker if you can.</li><li><b>Say mah jongg</b> if your hand is complete. If not, <b>put down</b> one tile and say its name.</li></ol><p>Play goes to the right. If you called a tile, skip the first step, because the tile you called is your draw.</p>`],
   calling: ["Calling", () => `<p>You may call the tile that was just put down when it finishes:</p><ul><li><b>three or more of the same tile</b>, together with tiles you hold. Jokers can help.</li><li><b>your whole hand</b>, for mah jongg. Then any tile is fine, even for a pair.</li></ul>${t("3 3 3")}<p>Mah jongg beats any other call. Otherwise the tile goes to whoever would have played sooner. A joker that was put down can never be called.</p><p>Hands marked C stay hidden. They can call only the winning tile.</p>`],
-  passing: ["Passing", () => `<p>Everyone passes three tiles at once: <b>right, across, left</b>.</p><p>If nobody says stop, three more: <b>left, across, right</b>.</p><ul><li>Never pass a joker.</li><li>On the third and sixth pass you may keep some of your own and send on new tiles you haven't looked at. That's a blind pass.</li><li>Last, trade zero to three tiles with the player across. The lower number counts.</li></ul>`],
+  passing: ["Passing", () => `<p>Everyone passes three tiles at the same moment:</p>${ways("right", "across", "left")}<p>If nobody says stop, three more, the other way round:</p>${ways("left", "across", "right")}<ul><li>Never pass a joker.</li><li>On the third and sixth pass you may keep some of your own and send on new tiles you haven't looked at. That's a blind pass.</li><li>Last, trade zero to three tiles with the player across. The lower number counts.</li></ul>`],
   jokers: ["Jokers", () => `<p><b>Yes:</b> in any group of three or more of the same tile.</p>${t("24 24 35")}<p><b>No:</b> never in a pair, and never for a single tile.</p><p><b>Swap:</b> on your turn, after you take a tile, trade the real tile for a joker showing on any rack, even your own.</p>`],
+  card: ["Reading the card", () => `<p>Every winning hand is a line on the card. Yours must match one of them exactly, with all 14 tiles.</p><dl><dt>${ink("222", "one")} ${ink("444", "two")}</dt><dd>Three 2s and three 4s. A different line underneath means a different suit, and you choose which suits.</dd><dt>${ink("111", "one")} ${ink("222", "one")} ${ink("333", "one")}</dt><dd>With “any 3 numbers in a row”, the numbers are only an example: 4, 5, 6 is fine too.</dd><dt>F, D, 0, NEWS</dt><dd>A flower, a dragon, a soap used as zero, and one of each wind.</dd><dt>X and C</dt><dd>X: you may call tiles for its groups. C: keep it hidden, and call only the very last tile.</dd><dt>25, 30, 35</dt><dd>What the hand is worth.</dd></dl><p>Open the card and tap any line: it's explained in plain words.</p>`],
   tiles: ["Tiles", () => `<p><b>Bam</b> has sticks, <b>crak</b> has Chinese writing, <b>dot</b> has rings. Each runs 1 to 9, four of each.</p>${t("0 4 . 9 13 . 18 22")}<p>1 bam is a bird. Each suit has its own dragon: green with bam, red with crak, soap with dot. Soap is also zero.</p>${t("31 32 33 . 34 35")}<p>All 8 flowers are the same. There are 8 jokers, and four of each wind.</p>`],
   used: ["Used tiles", () => `<p><b>Brass dots</b> beside a used tile show how many of it everyone can see, groups on racks included. Four dots means that tile is gone.</p><p>Look here before you wait for a tile, and before you put one down late in the hand: a tile that's already out is safer.</p>`],
   points: ["Points", () => `<ul><li><b>You win on a tile someone put down:</b> that player pays double, the others pay once.</li><li><b>You take the winning tile yourself:</b> everyone pays double.</li><li><b>No jokers in your winning hand:</b> everyone pays double again. With official rules you must say “jokerless”. Hands made only of singles and pairs don't get this.</li><li><b>Nobody wins:</b> nobody pays.</li></ul><p>Points only, never money.</p>`],
   words: ["Table talk", () => `<dl>${[["“Two bam”", "2 bam. Say every tile you put down."], ["“Soap”", "The white dragon."], ["The wall", "The face-down tiles nobody has yet."], ["“Wait”", "Give me a second to think. It isn't a promise."], ["Pung, kong, quint", "Three, four or five of the same tile."], ["Exposure", "A group you called, showing on your rack."], ["Hot tile", "A tile someone probably wants."], ["Wall game", "The tiles ran out and nobody won."]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl>`],
 };
-export function helpPage(phase: M.Phase | ""): string {
-  return phase === "CHARLESTON" || phase === "VOTE" || phase === "COURTESY" ? "passing" : phase === "CALL" ? "calling" : phase === "HAND_OVER" || phase === "MATCH_OVER" ? "points" : "turn";
+/** The page for this moment. */
+export function helpPage(view: M.SeatView | null): string {
+  const phase = view?.phase;
+  if (view && phase === "TURN" && M.exchangeOptions(view).length) return "jokers";
+  return phase === "CHARLESTON" || phase === "VOTE" || phase === "COURTESY" ? "passing" : phase === "CALL" ? "calling" : phase === "HAND_OVER" || phase === "MATCH_OVER" ? "points" : phase ? "turn" : "card";
 }
 export function helpSheet(page: string): string {
   return `<h2>Quick help</h2><nav class="tabs">${Object.entries(HELP).map(([k, v]) => `<button type="button" class="opt" data-go="helppage" data-v="${k}" aria-pressed="${k === page}">${v[0]}</button>`).join("")}</nav><div class="helptext">${HELP[page]![1]()}</div><p class="also">${escapeHtml(M.NOT_AFFILIATED)}</p>`;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { MahjonggEngine as M, type MahjonggState } from "@backbone/shared";
 import { adviceFrom, question } from "../../client/src/games/mahjongg/coach.js";
+import { fits, FILTERS, folds, printedGroup, readHand, tilesIn } from "../../client/src/games/mahjongg/cardText.js";
 import { controlsFor, lineFor, passFrom, passTo } from "../../client/src/games/mahjongg/controls.js";
 import { pair } from "../../client/src/games/mahjongg/dice.js";
 import { type Plan, plan } from "../../client/src/games/mahjongg/layout.js";
@@ -152,7 +153,61 @@ describe("mah jongg, the table on the screen", () => {
 
   it("reads what a device remembers without trusting it", () => {
     assert.equal(parsePrefs("not json").coach, "guide");
-    assert.deepEqual(parsePrefs('{"words":false,"emblem":5,"floor":"up","told":[1,"dots"]}'), { words: false, coach: "guide", floor: "auto", calm: false, emblem: null, told: ["dots"] });
+    assert.deepEqual(parsePrefs('{"words":false,"emblem":5,"floor":"up","told":[1,"dots"]}'), { words: false, coach: "guide", floor: "auto", calm: false, emblem: null, told: ["dots"], off: [], pins: {} });
+  });
+
+  it("keeps at most two pins a card, and only real layers", () => {
+    const p = parsePrefs('{"off":["names","x"],"pins":{"lantern":["a","b","c"],"first-light":"no"}}');
+    assert.deepEqual([p.off, p.pins], [["names"], { lantern: ["a", "b"] }]);
+  });
+
+  it("reads every line of both cards truthfully", () => {
+    for (const card of M.CARDS)
+      for (const h of card.hands) {
+        const all = readHand(h);
+        const say = (about: string) => all.filter((r) => r.about === about).map((r) => r.text).join(" ");
+        const why = `${h.name}: ${JSON.stringify(all)}`;
+        // How many suits: count them in every way the hand can be made.
+        const suits = Math.max(...h.ways.map((w) => Object.keys(w.suits).length));
+        assert.match(say("suits") || "none", { 0: /none/, 1: /one suit/, 2: /^Two different/, 3: /^Three different/ }[suits]!, why);
+        // Do the numbers slide?
+        const numbers = (w: M.Way) => w.groups.flatMap((g) => (M.tileInfo(g.tile).type === "number" ? [(g.tile % 9) + 1] : [])).join();
+        const kinds = new Set(h.ways.map(numbers));
+        const exact = /exact numbers/.test(say("numbers"));
+        if (numbers(h.ways[0]!)) assert.equal(exact, kinds.size === 1, why);
+        if (/may as well be/.test(say("numbers"))) {
+          const other = say("numbers").match(/be ([\d, ]+)\./)![1]!.split(", ").map(Number);
+          assert.ok(other.at(-1)! <= 9, why);
+          assert.ok(h.ways.some((w) => other.every((n) => numbers(w).includes(String(n)))), why);
+        }
+        // "It belongs to the numbers with the same line": then every dragon there matches a suit in the hand.
+        if (/belongs to the numbers/.test(say("dragons"))) assert.ok(h.ways.every((w) => w.groups.some((g) => M.DRAGONS.includes(g.tile) && w.groups.some((o) => o.tile < 27 && M.dragonOf(M.SUITS[Math.floor(o.tile / 9)]!) === g.tile))), why);
+        if (/another suit's dragon/.test(say("dragons"))) assert.ok(h.ways.every((w) => w.groups.every((g) => !M.DRAGONS.includes(g.tile) || !w.groups.some((o) => o.tile < 27 && M.dragonOf(M.SUITS[Math.floor(o.tile / 9)]!) === g.tile))), why);
+        // Jokers: exactly the groups under three are named.
+        const small = h.printed[0]!.map(printedGroup).filter((g) => !/^(.)\1{2,}$/.test(g));
+        if (h.noJokers) assert.match(say("jokers"), /can't help/, why);
+        else for (const g of small) assert.ok(say("jokers").includes(g), why);
+        assert.equal(h.groups.every((g) => g.count < 3), h.noJokers, why);
+        assert.match(say("calling"), h.concealed ? /^C / : /^X /, why);
+        assert.match(say("points"), new RegExp(`^${h.points} points`));
+      }
+  });
+
+  it("folds each card in three and loses nothing; every filter finds something", () => {
+    for (const card of M.CARDS) {
+      const three = folds(card);
+      assert.equal(three.length, 3);
+      assert.ok(three.every((p) => p.length));
+      assert.deepEqual(three.flat().flatMap((s) => s.hands.map((h) => h.id)), card.hands.map((h) => h.id));
+      for (const [f] of FILTERS) assert.ok(card.hands.some((h) => fits(h, f, [card.hands[3]!.id])), f);
+    }
+  });
+
+  it("shows as many missing tiles as it says there are to go", () => {
+    match(8, { hands: 1, cardId: M.FULL_CARD }, (s) => {
+      if (s.phase !== "TURN" || s.discards.length % 9) return;
+      for (const o of M.bestHands(M.viewOf(s, 0), 99)) assert.equal(tilesIn(o).flat().filter((t) => !t.have).length, o.distance, o.hand.name);
+    });
   });
 
   it("the lobby says what will be played and who is still to come", () => {
