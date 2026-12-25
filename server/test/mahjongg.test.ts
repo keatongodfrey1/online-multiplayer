@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { defineRoom, defineServer } from "colyseus";
-import { LobbyMsg, MAHJONGG, MahjonggEngine as M, type MahjonggMine, MahjonggMsg, type MahjonggState, parseHistory, parseMine, parseResult, Phase, seatViewOf, ServerMsg } from "@backbone/shared";
+import { LobbyMsg, MAHJONGG, MAHJONGG_EMBLEMS, MahjonggEngine as M, type MahjonggMine, MahjonggMsg, type MahjonggState, parseHistory, parseMine, parseResult, Phase, seatViewOf, ServerMsg } from "@backbone/shared";
 import { MahjonggRoom } from "../src/games/mahjongg/MahjonggRoom.js";
 import { checkCard, loadSecretCards } from "../src/games/mahjongg/privateCard.js";
 import { checkSave, parseSave, type ParsedSave, serializeSave } from "../src/games/mahjongg/save.js";
@@ -475,6 +475,28 @@ describe("mah jongg room", function () {
     assert.equal(room.state.config.hands, 8);
   });
 
+  it("everybody picks their own emblem, and only a real one", async () => {
+    const room = (await colyseus.createRoom(MAHJONGG, {})) as any;
+    const ann: any = await colyseus.connectTo(room, { nickname: "Ann" });
+    const ben: any = await colyseus.connectTo(room, { nickname: "Ben" });
+    ann.send(MahjonggMsg.EMBLEM, { tile: 5 });
+    ann.send(MahjonggMsg.EMBLEM, null);
+    ben.send(MahjonggMsg.EMBLEM, { tile: 33 });
+    await until(() => room.state.players.get(ben.sessionId).emblem === 33);
+    assert.equal(room.state.players.get(ann.sessionId).emblem, 34);
+    const cal: any = await colyseus.connectTo(room, { nickname: "Cal" });
+    assert.equal(room.state.players.get(cal.sessionId).emblem, 0, "a newcomer gets a free one");
+  });
+
+  it("computers play as themselves when the host likes that, each with their own emblem", async () => {
+    const { room } = await start(["Ann"], { level: "themselves" });
+    const bots = [...room.state.players.values()].filter((p: any) => p.isBot) as any[];
+    assert.deepEqual(bots.map((b) => [b.nickname, b.level]), [["Junie", "easy"], ["Mae", "medium"], ["Otis", "hard"]]);
+    const emblems = [...room.state.players.values()].map((p: any) => p.emblem);
+    assert.equal(new Set(emblems).size, 4);
+    assert.ok(bots.every((b) => !MAHJONGG_EMBLEMS.includes(b.emblem)));
+  });
+
   it("the host saves mid-game and opens it at a new table", async () => {
     const { room, people: [ann] } = await start(["Ann"], { hands: 4, clock: "relaxed", level: "hard" });
     await play(room, [ann], () => room.engine!.discards.length > 5);
@@ -558,13 +580,16 @@ describe("mah jongg room", function () {
       ann.send(LobbyMsg.START);
       await until(() => st(ann).phase === Phase.PLAYING && !!see(ann));
       const end = Date.now() + 12_000;
-      while (room.engine!.phase !== "HAND_OVER") {
+      const over = () => room.engine!.phase === "HAND_OVER" || room.engine!.phase === "MATCH_OVER";
+      while (!over()) {
         assert.ok(Date.now() < end);
         if (see(ann).asked) {
           help = null;
           ann.send(MahjonggMsg.HELP);
           await until(() => help !== null);
-          act(ann, help!.suggestion!.action);
+          // The table may have gone on while the help was on its way: then there's nothing to do, or only "ready".
+          const action = help!.suggestion?.action;
+          if (action && !over()) act(ann, action);
         }
         await sleep(12);
       }

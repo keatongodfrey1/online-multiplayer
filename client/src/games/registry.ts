@@ -9,7 +9,12 @@ import { LobbyScreen } from "./waterfight/lobbyScreen.js";
 import { ResultsScreen as WaterFightResults } from "./waterfight/results.js";
 import { drawSeatRequest as drawWaterFightSeatRequest } from "./waterfight/seatAsk.js";
 import { openTitleScreen as openWaterFightTitle } from "./waterfight/titleScreen.js";
-import { PlainView, renderPlainSettings } from "./mahjongg/PlainView.js";
+import { LobbyScreen as MahjonggLobby } from "./mahjongg/lobbyScreen.js";
+import { ResultsScreen as MahjonggResults } from "./mahjongg/results.js";
+import { keptTable } from "./mahjongg/saves.js";
+import { drawSeatRequest as drawMahjonggSeatRequest } from "./mahjongg/seatAsk.js";
+import { TableView } from "./mahjongg/TableView.js";
+import { openTitleScreen as openMahjonggTitle } from "./mahjongg/titleScreen.js";
 import { ArenaView } from "./arena/ArenaView.js";
 import { PaperIoView, paperIoSeatColor, renderPaperIoGameSummary, renderPaperIoLobbySettings } from "./paperio/PaperIoView.js";
 import { CatanView, renderCatanGameSummary, renderCatanLobbySettings } from "./catan/CatanView.js";
@@ -115,14 +120,18 @@ export const games: GameDefinition[] = [
     ownScreens: { lobby: () => new LobbyScreen(), results: () => new WaterFightResults() },
     createView: () => new FightView(),
   },
-  // Not for players yet: only on development servers, with a plain table for testing the rules.
+  // Not for players yet: only on development servers, until the lessons and the card are done.
   ...(import.meta.env.DEV
     ? [{
         gameType: MAHJONGG,
-        displayName: "Mah Jongg (test)",
-        description: "1-4 players",
-        createView: () => new PlainView(),
-        renderLobbySettings: renderPlainSettings,
+        displayName: "Mah Jongg",
+        description: "American mah jongg, 1-4 players",
+        openTitleScreen: openMahjonggTitle,
+        hasCopy: (code: string) => !!keptTable(code),
+        goneNotice: "The server no longer has that table. You can set a new one.",
+        ownScreens: { lobby: () => new MahjonggLobby(), results: () => new MahjonggResults() },
+        createView: () => new TableView(),
+        drawSeatRequest: drawMahjonggSeatRequest,
       }]
     : []),
 ];

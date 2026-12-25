@@ -43,6 +43,8 @@ export const MahjonggMsg = {
   LOOK_BACK: "mahjongg/lookBack",
   /** Everybody at a table with a secret card, in the lobby: { have: boolean } "I own this card". */
   OWN_CARD: "mahjongg/ownCard",
+  /** Yourself, any time. Payload: { tile }: the tile that stands for you, one of MAHJONGG_EMBLEMS. */
+  EMBLEM: "mahjongg/emblem",
 } as const;
 
 export type MahjonggLevel = "easy" | "medium" | "hard";
@@ -52,13 +54,30 @@ export const MAHJONGG_CLOCKS = { none: 0, relaxed: 60, quick: 25 } as const;
 export type MahjonggClock = keyof typeof MAHJONGG_CLOCKS;
 export const MAHJONGG_HANDS: readonly number[] = [1, 4, 8, 16];
 
+/** Tiles somebody can have as their emblem: flower, 1 bam, joker, soap, 1 dot, green, red, east. */
+export const MAHJONGG_EMBLEMS: readonly number[] = [34, 0, 35, 33, 18, 31, 32, 28];
+
+/** The computers, in the order they sit down. Level: how each plays as themselves. Their emblems are never a person's. */
+export const MAHJONGG_COMPUTERS: Readonly<Record<string, { level: MahjonggLevel; emblem: number }>> = {
+  Junie: { level: "easy", emblem: 22 },
+  Mae: { level: "medium", emblem: 30 },
+  Otis: { level: "hard", emblem: 7 },
+  Pearl: { level: "easy", emblem: 19 },
+  Clover: { level: "medium", emblem: 3 },
+  Maple: { level: "hard", emblem: 29 },
+};
+/** How computers on free chairs play: all at one level, or each as themselves. */
+export type MahjonggComputers = MahjonggLevel | "themselves";
+export const MAHJONGG_COMPUTERS_PLAY: readonly MahjonggComputers[] = [...MAHJONGG_LEVELS, "themselves"];
+export const computerLevel = (name: string, play: MahjonggComputers): MahjonggLevel => (play === "themselves" ? (MAHJONGG_COMPUTERS[name]?.level ?? "medium") : play);
+
 export interface MahjonggConfig {
   cardId: string;
   hands: number;
   safetyNet: boolean;
   clock: MahjonggClock;
   /** For computers that fill empty seats when the game starts. */
-  level: MahjonggLevel;
+  level: MahjonggComputers;
 }
 
 export class MahjonggConfigState extends Schema implements MahjonggConfig {
@@ -66,7 +85,7 @@ export class MahjonggConfigState extends Schema implements MahjonggConfig {
   @type("uint8") hands = 1;
   @type("boolean") safetyNet = true;
   @type("string") clock: MahjonggClock = "none";
-  @type("string") level: MahjonggLevel = "easy";
+  @type("string") level: MahjonggComputers = "easy";
 }
 export const MAHJONGG_CARD_IDS: readonly string[] = [STARTER_CARD, FULL_CARD];
 
@@ -88,6 +107,8 @@ export class MahjonggPlayer extends BasePlayer {
   @type("string") ask: "all" | "helpful" = "all";
   /** Has said that they own the League card this table plays with. */
   @type("boolean") hasCard = false;
+  /** Their emblem. People have one from MAHJONGG_EMBLEMS: a free one until they choose. */
+  @type("uint8") emblem = 34;
 }
 
 export class MahjonggExposure extends Schema {
