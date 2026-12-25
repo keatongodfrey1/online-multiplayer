@@ -22,15 +22,15 @@ One switch per table, **Learning** or **Official rules**:
 
 | | Learning | Official rules |
 |---|---|---|
-| Calling a tile | The game asks, then waits | Open until the next player racks a tile; "wait" holds it for a moment |
+| Calling a tile | The game asks whoever could use it, then waits | Everybody is asked about every tile, after the same short moment |
 | Mistakes | Stopped, with the reason | They count, and a hand can be declared dead |
-| No jokers | The game notices | The winner announces "jokerless" |
-| Changing your mind | Take back your last choice | Not once the tile is down |
+| No jokers | The game notices | The winner announces "jokerless", or isn't paid for it |
+| Changing your mind | Take back your discard once a turn, until somebody reacts | Not once the tile is down |
 | Help | Coach, closest hands, words on tiles | Rules help only |
 
 Tiles, card, Charleston, calls, jokers and points are the same in both. At a Learning table each person still sets their own help, and each kind switches off alone.
 
-To settle with the rules chat: how a call window that closes on racking stays fair on a slow phone. Proposal: racking is its own tap with a short minimum beat before it, and one tap on "Wait" always holds the table.
+Settled in `RULES.md`: speed never wins a tile. Every discard lies there for the same moment, all answers are collected, and anybody may say "Wait" once per discard, which holds it for 15 seconds. The next player taps the wall to draw, and the tile arrives once the discard is settled.
 
 ### The rituals
 
@@ -40,7 +40,7 @@ They are part of the game, so they stay, quick and lovely. Each takes a second o
 |---|---|
 | Roll for East | Everyone taps to throw two dice; highest is East |
 | The walls | Four walls slide in; East's throw breaks one and the tiles come off from there |
-| Draw and rack | Tap the wall, then slide or tap the tile onto your rack. Racking matters: it ends the chance to call |
+| Draw and rack | Tap the wall, then slide or tap the tile onto your rack. The engine racks as it draws, so the screen shows two steps and sends one |
 | Name the tile | The player's bubble says "two bam"; optional voices later |
 | Pass | You push three tiles; all four passes glide at once |
 | "Wait" and "I want that" | Two buttons that speak in your bubble |
@@ -321,14 +321,14 @@ The league player, the teacher, the first-time player (with a child) and the acc
 
 Read through search summaries only, not first hand, so treat this as a guide. Good: spare seats filled by computer players, suggested hands, short lessons, asking when a discard could help. Weak for beginners: coaches that name a tile without a reason, tiny tiles, short call windows, pressing Skip all the time, and lessons that are separate from the real game. Reviews also mention missed joker swaps going unmentioned and correct wins being refused.
 
-## What the screens need from the rules engine
+## What the rules engine gives the screens
 
-- For each hand: tiles held, tiles missing, how many of those are gone, whether it's still possible.
-- A reason for every refused action (exists: `ReasonCode`).
-- A coach suggestion with reasons, from a `SeatView`.
-- Prepared deals: a fixed wall and scripted opponents.
-- Take-back at learning tables.
-- Enough history for a private look back.
+All of it is on the rules branch (checked at d67a91d):
+
+- `help(view)`: suggestion, closest hands, a verdict and reason for each tile, call advice, joker swaps and risks. In the browser with our card; on the server, with short answers only, at a League table.
+- `whyNot(view, action)`: the reason for every refused action, before sending it.
+- Prepared deals, take-back, "Wait", drawing, the rolls for East and the break, and a private look back.
+- For each hand: the plain line in pieces with suit letters, the bracket note, section, name and tip.
 
 No shared framework change is needed for this plan so far. Any that appears goes to the main chat first.
 

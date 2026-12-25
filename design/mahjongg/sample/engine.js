@@ -47,12 +47,14 @@ var MJ = (() => {
   var WEST = 29;
   var SOUTH = 30;
   var GREEN = 31;
+  var RED = 32;
   var WHITE = 33;
   var FLOWER = 34;
   var JOKER = 35;
   var KINDS = 36;
   var TOTAL_TILES = 152;
   var WINDS = [NORTH, EAST, WEST, SOUTH];
+  var DRAGONS = [GREEN, RED, WHITE];
   function copies(tile) {
     return tile === FLOWER || tile === JOKER ? 8 : 4;
   }
@@ -110,19 +112,21 @@ var MJ = (() => {
 
   // engine/mahjongg/engine/card.ts
   var WIND_TILE = { N: NORTH, E: EAST, W: WEST, S: SOUTH };
+  var TOKEN = /^([1-6]):(?:(F)|(0)|([VU])|([NEWS])|D([abcxy]?)|([1-9])([abc])|\[([1-9]+)\]([abc])|([nm])(?:\+([1-8]))?([abc]))$/;
   function parseGroups(notation) {
     return notation.split(/\s+/).map((token) => {
-      const m = /^([1-6]):(?:(F)|(0)|(V)|([NEWS])|D([abc])|([1-9])([abc])|n(?:\+([1-8]))?([abc]))$/.exec(token);
+      const m = TOKEN.exec(token);
       if (!m) throw new Error(`bad group "${token}" in "${notation}"`);
       const count = Number(m[1]);
       let tile;
       if (m[2]) tile = { type: "flower" };
       else if (m[3]) tile = { type: "zero" };
-      else if (m[4]) tile = { type: "anyWind" };
+      else if (m[4]) tile = { type: "anyWind", which: m[4] === "V" ? 0 : 1 };
       else if (m[5]) tile = { type: "wind", wind: m[5] };
-      else if (m[6]) tile = { type: "dragon", suit: m[6] };
+      else if (m[6] !== void 0) tile = "abc".includes(m[6]) && m[6] ? { type: "dragon", suit: m[6] } : { type: "anyDragon", which: m[6] === "y" ? 1 : 0 };
       else if (m[7]) tile = { type: "number", n: Number(m[7]), suit: m[8] };
-      else tile = { type: "run", plus: Number(m[9] ?? 0), suit: m[10] };
+      else if (m[9]) tile = { type: "oneOf", numbers: [...m[9]].map(Number), suit: m[10] };
+      else tile = { type: m[11] === "n" ? "run" : "other", plus: Number(m[12] ?? 0), suit: m[13] };
       return { count, tile };
     });
   }
@@ -149,70 +153,134 @@ var MJ = (() => {
     }
     return jokers <= 8;
   }
-  function expand(handId, groups) {
-    const has = (type) => groups.some((g) => g.tile.type === type);
-    const top = Math.max(0, ...groups.map((g) => g.tile.type === "run" ? g.tile.plus : 0));
-    const numbers = has("run") ? Array.from({ length: 9 - top }, (_, i) => i + 1) : [0];
-    const winds = has("anyWind") ? WINDS : [NORTH];
-    const letters = new Set(groups.flatMap((g) => "suit" in g.tile ? [g.tile.suit] : []));
+  function expand(handId, versions, limit) {
     const seen = /* @__PURE__ */ new Set();
     const ways = [];
-    for (const n of numbers) {
-      for (const wind of winds) {
-        for (const order of SUIT_ORDERS) {
-          const suits = {};
-          for (const l of letters) suits[l] = order["abc".indexOf(l)];
-          const real = groups.map(({ count, tile }) => ({ count, tile: realTile(tile, suits, n, wind) }));
-          const key = wayKey(real);
-          if (seen.has(key) || !canBeBuilt(real)) continue;
-          seen.add(key);
-          ways.push({ handId, groups: real, suits, n });
-        }
-      }
-    }
+    versions.forEach((groups, version) => {
+      const has = (type, which) => groups.some((g) => g.tile.type === type && (which === void 0 || g.tile.which === which));
+      const starts = (type) => {
+        if (!has(type)) return [0];
+        const top = Math.max(...groups.map((g) => g.tile.type === type ? g.tile.plus : 0));
+        return Array.from({ length: 9 - top }, (_, i) => i + 1);
+      };
+      const pairsOf = (all, type) => (has(type, 0) ? all : [-1]).flatMap((x) => (has(type, 1) ? all.filter((y) => y !== x) : [-1]).map((y) => [x, y]));
+      const letters = new Set(groups.flatMap((g) => "suit" in g.tile ? [g.tile.suit] : []));
+      for (const n of starts("run").filter((x) => !x || !limit || limit.includes(x)))
+        for (const m of starts("other").filter((x) => !x || x !== n))
+          for (const winds of pairsOf(WINDS, "anyWind"))
+            for (const dragons of pairsOf(DRAGONS, "anyDragon"))
+              for (const order of SUIT_ORDERS) {
+                const suits = {};
+                for (const l of letters) suits[l] = order["abc".indexOf(l)];
+                let made = [[]];
+                for (const { count, tile } of groups) {
+                  const tiles = tile.type === "oneOf" ? tile.numbers.map((x) => numberTile(suits[tile.suit], x)) : [realTile(tile, suits, n, m, winds, dragons)];
+                  made = made.flatMap((done) => tiles.map((t) => [...done, { count, tile: t }]));
+                }
+                for (const real of made) {
+                  const key = wayKey(real);
+                  if (seen.has(key) || !canBeBuilt(real)) continue;
+                  seen.add(key);
+                  ways.push({ handId, groups: real, suits, n, version });
+                }
+              }
+    });
     return ways;
   }
-  function realTile(ref, suits, n, wind) {
+  function realTile(ref, suits, n, m, winds, dragons) {
     switch (ref.type) {
       case "number":
         return numberTile(suits[ref.suit], ref.n);
       case "run":
         return numberTile(suits[ref.suit], n + ref.plus);
+      case "other":
+        return numberTile(suits[ref.suit], m + ref.plus);
       case "dragon":
         return dragonOf(suits[ref.suit]);
+      case "anyDragon":
+        return dragons[ref.which];
       case "zero":
         return WHITE;
       case "wind":
         return WIND_TILE[ref.wind];
       case "anyWind":
-        return wind;
+        return winds[ref.which];
       case "flower":
         return FLOWER;
     }
   }
+  function printLine(groups) {
+    const line = [];
+    let single = false;
+    for (const { count, tile } of groups) {
+      const suit = "suit" in tile ? tile.suit : null;
+      const letter = tile.type === "number" ? String(tile.n) : tile.type === "run" ? String(1 + tile.plus) : tile.type === "other" ? String(5 + tile.plus) : tile.type === "oneOf" ? String(tile.numbers[0]) : tile.type === "zero" ? "0" : tile.type === "wind" ? tile.wind : tile.type === "anyWind" ? "NS"[tile.which] : tile.type === "flower" ? "F" : "D";
+      const same = count === 1 && single && line[line.length - 1];
+      const word = letter.repeat(count);
+      if (same) {
+        const last = same[same.length - 1];
+        if (last.suit === suit) last.text += word;
+        else same.push({ text: word, suit });
+      } else line.push([{ text: word, suit }]);
+      single = count === 1;
+    }
+    return line;
+  }
+  function noteFor(groups, numbers) {
+    const suits = new Set(groups.flatMap((g) => "suit" in g.tile ? [g.tile.suit] : []));
+    const inSuits = new Set(groups.flatMap((g) => "suit" in g.tile && g.tile.type !== "dragon" ? [g.tile.suit] : []));
+    const runs = new Set(groups.flatMap((g) => g.tile.type === "run" ? [g.tile.plus] : []));
+    const notes = [];
+    if (inSuits.size) notes.push(["any 1 suit", "any 2 suits", "any 3 suits"][suits.size - 1]);
+    else if (suits.size) notes.push(suits.size === 3 ? "all 3 dragons" : `any ${suits.size} dragon${suits.size > 1 ? "s" : ""}`);
+    const kind = !numbers ? "" : numbers.every((x) => x % 2) ? "odd " : numbers.every((x) => x % 2 === 0) ? "even " : "";
+    if (runs.size > 1) notes.push(`any ${runs.size} numbers in a row`);
+    else if (runs.size) notes.push(inSuits.size > 1 ? `any like ${kind}number` : `any ${kind}number`);
+    const dragons = groups.flatMap((g) => g.tile.type === "dragon" ? [g.tile.suit] : []);
+    if (inSuits.size && dragons.length) {
+      const matching = dragons.filter((d) => inSuits.has(d)).length;
+      notes.push(matching === dragons.length ? dragons.length > 1 ? "matching dragons" : "matching dragon" : matching ? "matching and opposite dragon" : dragons.length > 1 ? "opposite dragons" : "opposite dragon");
+    }
+    if (groups.some((g) => g.tile.type === "anyDragon")) notes.push("any dragon");
+    if (groups.some((g) => g.tile.type === "anyWind")) notes.push("any wind");
+    return notes.join(", ");
+  }
   function wayKey(groups) {
     return groups.map((g) => g.tile * 10 + g.count).sort((a, b) => a - b).join(",");
   }
-  function buildCard(data) {
+  function buildCard(data, secret = false) {
     const sections = data.sections.map((s) => ({
       ...s,
-      hands: s.hands.map((line) => {
-        const groups = parseGroups(line.groups);
+      hands: s.hands.map((line, i) => {
+        const notation = typeof line.groups === "string" ? [line.groups] : line.groups;
+        const versions = notation.map(parseGroups);
+        const groups = versions[0];
         return {
           ...line,
           section: s.id,
-          notation: line.groups,
+          sectionName: s.name,
+          line: i + 1,
+          notation,
           groups,
+          printed: versions.map(printLine),
+          note: line.note ?? noteFor(groups, line.numbers),
           concealed: line.concealed === true,
-          noJokers: groups.every((g) => g.count < 3),
-          ways: expand(line.id, groups)
+          noJokers: versions.every((v) => v.every((g) => g.count < 3)),
+          ways: expand(line.id, versions, line.numbers)
         };
       })
     }));
-    return { id: data.id, name: data.name, about: data.about, sections, hands: sections.flatMap((s) => s.hands) };
+    return { id: data.id, name: data.name, about: data.about, sections, hands: sections.flatMap((s) => s.hands), secret };
+  }
+  function placeOf(hand) {
+    return `${hand.sectionName}, line ${hand.line}`;
+  }
+  function callIt(hand) {
+    return hand.name || placeOf(hand);
   }
 
   // engine/mahjongg/engine/cards.ts
+  var CARD_YEAR = 2027;
   var SHARED = {
     petals: { id: "petals", name: "Petals and Steps", groups: "4:F 3:na 4:n+1b 3:n+2c", points: 25, tip: "Three numbers in a row, each in a different suit, with four flowers." },
     handoff: { id: "handoff", name: "The Handoff", groups: "4:na 3:n+1a 3:n+1b 4:n+2b", points: 25, tip: "Start in one suit, then hand over to another at the middle number." },
@@ -231,7 +299,7 @@ var MJ = (() => {
     sections: [
       {
         id: "year",
-        name: "This Year",
+        name: String(CARD_YEAR),
         about: "Hands that spell the year. The soap is the zero.",
         hands: [
           { id: "fireworks", name: "Fireworks", groups: "4:F 1:2a 1:0 1:2a 1:7a 3:2b 3:7c", points: 35, tip: "The year in one suit, then its 2s and 7s in the other two." },
@@ -241,7 +309,7 @@ var MJ = (() => {
       },
       {
         id: "evens",
-        name: "Even Keel",
+        name: "2468",
         about: "Only 2, 4, 6 and 8.",
         hands: [
           SHARED.leapfrog,
@@ -253,21 +321,32 @@ var MJ = (() => {
         ]
       },
       {
-        id: "odds",
-        name: "Odd Company",
-        about: "Only 1, 3, 5, 7 and 9.",
+        id: "alike",
+        name: "Any Like Numbers",
+        about: "One number, in more than one suit. Pick any number.",
         hands: [
-          SHARED.oddEnds,
-          { id: "high-low", name: "High and Low", groups: "2:F 3:1a 3:5b 3:9a 3:Dc", points: 25, tip: "1s and 9s around 5s of another suit, with the third suit's dragon." },
-          { id: "inner-odds", name: "Inner Odds", groups: "2:F 3:3a 3:5b 3:7c 3:Da", points: 30, tip: "3, 5 and 7, one suit each, with the dragon of the 3s." },
-          { id: "five-spot", name: "Five Spot", groups: "3:5a 3:5b 4:1c 4:9c", points: 30, tip: "5s in two suits. The third suit has 1s and 9s." },
-          { id: "low-road", name: "Low Road", groups: "3:1a 4:3a 4:5a 3:Da", points: 30, tip: "1, 3, 5 and their own dragon, all one suit." },
-          { id: "odd-ladder", name: "Odd Ladder", groups: "3:1a 2:3a 4:5a 2:7a 3:9a", concealed: true, points: 50, tip: "Every odd number in one suit." }
+          SHARED.lookalikes,
+          SHARED.twoDragons,
+          { id: "third-wheel", name: "Third Wheel", groups: "4:na 4:nb 2:nc 4:Dc", points: 30, tip: "One number in all three suits, with the dragon of the pair's suit." },
+          { id: "compass", name: "Compass", groups: "4:na 4:nb 2:nc 1:N 1:E 1:W 1:S", points: 40, tip: "One number in all three suits, and one of each wind." },
+          { id: "bouquet", name: "Bouquet", groups: "2:na 2:nb 2:nc 4:F 4:Da", concealed: true, points: 45, tip: "Three pairs of one number, flowers and a dragon." }
+        ]
+      },
+      {
+        id: "fives",
+        name: "Quints",
+        about: "Groups of five or six. There are only four of most tiles, so you need jokers.",
+        hands: [
+          { id: "two-hands", name: "Two Hands", groups: "5:na 5:n+1b 4:F", points: 40, tip: "Two neighbours in different suits, five of each." },
+          { id: "gale", name: "Gale", groups: "5:V 5:Da 4:na", points: 45, tip: "Five of a wind and five of a dragon, with a number in the dragon's suit." },
+          { id: "bridge", name: "The Bridge", groups: "2:na 5:n+1a 5:n+2a 2:n+3a", points: 50, tip: "Four in a row in one suit. The pairs at the ends need real tiles." },
+          { id: "garland", name: "Garland", groups: "5:F 4:na 5:n+1a", points: 40, tip: "Five flowers. There are eight in the set, so they're easier than they look." },
+          { id: "six-pack", name: "Six Pack", groups: "6:na 4:nb 4:F", points: 45, tip: "Six of one tile: that's at least two jokers." }
         ]
       },
       {
         id: "steps",
-        name: "Stepping Stones",
+        name: "Consecutive Run",
         about: "Numbers in a row. Start on any number that fits.",
         hands: [
           SHARED.petals,
@@ -281,32 +360,21 @@ var MJ = (() => {
         ]
       },
       {
-        id: "threes",
-        name: "Triple Time",
-        about: "Only 3, 6 and 9.",
+        id: "odds",
+        name: "13579",
+        about: "Only 1, 3, 5, 7 and 9.",
         hands: [
-          SHARED.threeSixNine,
-          { id: "waltz", name: "Waltz", groups: "2:F 3:3a 3:6a 3:9a 3:Db", points: 25, tip: "3, 6, 9 in one suit, with another suit's dragon." },
-          { id: "round-dance", name: "Round Dance", groups: "4:3a 4:3b 3:6c 3:9c", points: 30, tip: "3s in two suits. The third suit has 6s and 9s." },
-          { id: "change-partners", name: "Change Partners", groups: "3:3a 4:6a 4:6b 3:9b", points: 30, tip: "Swap suits on the 6." },
-          { id: "mirror-dance", name: "Mirror Dance", groups: "2:3a 3:6a 2:9a 2:3b 3:6b 2:9b", concealed: true, points: 50, tip: "The same steps in two suits." }
-        ]
-      },
-      {
-        id: "alike",
-        name: "Lookalikes",
-        about: "One number, in more than one suit. Pick any number.",
-        hands: [
-          SHARED.lookalikes,
-          SHARED.twoDragons,
-          { id: "third-wheel", name: "Third Wheel", groups: "4:na 4:nb 2:nc 4:Dc", points: 30, tip: "One number in all three suits, with the dragon of the pair's suit." },
-          { id: "compass", name: "Compass", groups: "4:na 4:nb 2:nc 1:N 1:E 1:W 1:S", points: 40, tip: "One number in all three suits, and one of each wind." },
-          { id: "bouquet", name: "Bouquet", groups: "2:na 2:nb 2:nc 4:F 4:Da", concealed: true, points: 45, tip: "Three pairs of one number, flowers and a dragon." }
+          SHARED.oddEnds,
+          { id: "high-low", name: "High and Low", groups: "2:F 3:1a 3:5b 3:9a 3:Dc", points: 25, tip: "1s and 9s around 5s of another suit, with the third suit's dragon." },
+          { id: "inner-odds", name: "Inner Odds", groups: "2:F 3:3a 3:5b 3:7c 3:Da", points: 30, tip: "3, 5 and 7, one suit each, with the dragon of the 3s." },
+          { id: "five-spot", name: "Five Spot", groups: "3:5a 3:5b 4:1c 4:9c", points: 30, tip: "5s in two suits. The third suit has 1s and 9s." },
+          { id: "low-road", name: "Low Road", groups: "3:1a 4:3a 4:5a 3:Da", points: 30, tip: "1, 3, 5 and their own dragon, all one suit." },
+          { id: "odd-ladder", name: "Odd Ladder", groups: "3:1a 2:3a 4:5a 2:7a 3:9a", concealed: true, points: 50, tip: "Every odd number in one suit." }
         ]
       },
       {
         id: "honors",
-        name: "Wind and Fire",
+        name: "Winds and Dragons",
         about: "Winds and dragons.",
         hands: [
           SHARED.crosswind,
@@ -319,20 +387,20 @@ var MJ = (() => {
         ]
       },
       {
-        id: "fives",
-        name: "High Fives",
-        about: "Groups of five or six. There are only four of most tiles, so you need jokers.",
+        id: "threes",
+        name: "369",
+        about: "Only 3, 6 and 9.",
         hands: [
-          { id: "two-hands", name: "Two Hands", groups: "5:na 5:n+1b 4:F", points: 40, tip: "Two neighbours in different suits, five of each." },
-          { id: "gale", name: "Gale", groups: "5:V 5:Da 4:na", points: 45, tip: "Five of a wind and five of a dragon, with a number in the dragon's suit." },
-          { id: "bridge", name: "The Bridge", groups: "2:na 5:n+1a 5:n+2a 2:n+3a", points: 50, tip: "Four in a row in one suit. The pairs at the ends need real tiles." },
-          { id: "garland", name: "Garland", groups: "5:F 4:na 5:n+1a", points: 40, tip: "Five flowers. There are eight in the set, so they're easier than they look." },
-          { id: "six-pack", name: "Six Pack", groups: "6:na 4:nb 4:F", points: 45, tip: "Six of one tile: that's at least two jokers." }
+          SHARED.threeSixNine,
+          { id: "waltz", name: "Waltz", groups: "2:F 3:3a 3:6a 3:9a 3:Db", points: 25, tip: "3, 6, 9 in one suit, with another suit's dragon." },
+          { id: "round-dance", name: "Round Dance", groups: "4:3a 4:3b 3:6c 3:9c", points: 30, tip: "3s in two suits. The third suit has 6s and 9s." },
+          { id: "change-partners", name: "Change Partners", groups: "3:3a 4:6a 4:6b 3:9b", points: 30, tip: "Swap suits on the 6." },
+          { id: "mirror-dance", name: "Mirror Dance", groups: "2:3a 3:6a 2:9a 2:3b 3:6b 2:9b", concealed: true, points: 50, tip: "The same steps in two suits." }
         ]
       },
       {
         id: "pairs",
-        name: "Two by Two",
+        name: "Singles and Pairs",
         about: "Only pairs and single tiles. Jokers can't help here, so these are worth the most.",
         hands: [
           { id: "twin-steps", name: "Twin Steps", groups: "2:na 2:n+1a 2:n+2a 2:nb 2:n+1b 2:n+2b 2:Dc", concealed: true, points: 75, tip: "The same three pairs in two suits, and the third suit's dragons." },
@@ -347,39 +415,43 @@ var MJ = (() => {
   var FIRST_LIGHT = {
     id: "first-light",
     name: "The First Light Card",
-    about: "A small card for learning: 14 friendly hands. Nine of them are on the big card too.",
+    about: "A small card for learning: 14 friendly hands, written like the big ones. Nine of them are on the big card too.",
     sections: [
       {
-        id: "steps",
-        name: "Stepping Stones",
-        about: "Numbers in a row. Start on any number that fits.",
-        hands: [
-          SHARED.petals,
-          SHARED.handoff,
-          { id: "first-steps", name: "First Steps", groups: "3:na 3:n+1a 3:n+2a 3:n+3a 2:F", points: 25, tip: "Four numbers in a row, three of each, all in one suit." }
-        ]
+        id: "evens",
+        name: "2468",
+        about: "Only 2, 4, 6 and 8.",
+        hands: [SHARED.leapfrog, SHARED.evenSplit]
       },
       {
         id: "alike",
-        name: "Lookalikes",
+        name: "Any Like Numbers",
         about: "One number, in more than one suit. Pick any number.",
         hands: [SHARED.lookalikes, SHARED.twoDragons]
       },
       {
-        id: "patterns",
-        name: "Evens, Odds and Threes",
-        about: "Hands that keep to certain numbers.",
+        id: "steps",
+        name: "Consecutive Run",
+        about: "Numbers in a row. Start on any number that fits.",
         hands: [
-          SHARED.leapfrog,
-          SHARED.evenSplit,
+          SHARED.petals,
+          SHARED.handoff,
+          { id: "first-steps", name: "First Steps", groups: "3:na 3:n+1a 3:n+2a 3:n+3a 2:F", points: 25, tip: "Four numbers in a row, three of each, all in one suit." },
+          { id: "quiet-steps", name: "Quiet Steps", groups: "3:na 3:n+1a 3:n+2a 3:Da 2:F", concealed: true, points: 35, tip: "Hidden: you may not call anything until the very last tile." }
+        ]
+      },
+      {
+        id: "odds",
+        name: "13579",
+        about: "Only 1, 3, 5, 7 and 9.",
+        hands: [
           SHARED.oddEnds,
-          { id: "odd-trio", name: "Odd Trio", groups: "4:1a 3:5b 4:9c 3:F", points: 25, tip: "1, 5 and 9, one suit each, with three flowers." },
-          SHARED.threeSixNine
+          { id: "odd-trio", name: "Odd Trio", groups: "4:1a 3:5b 4:9c 3:F", points: 25, tip: "1, 5 and 9, one suit each, with three flowers." }
         ]
       },
       {
         id: "honors",
-        name: "Wind and Fire",
+        name: "Winds and Dragons",
         about: "Winds and dragons.",
         hands: [
           SHARED.crosswind,
@@ -387,20 +459,29 @@ var MJ = (() => {
         ]
       },
       {
-        id: "stretch",
-        name: "When You're Ready",
-        about: "Two harder hands to learn from: one you keep hidden, and one that can't use jokers.",
+        id: "threes",
+        name: "369",
+        about: "Only 3, 6 and 9.",
+        hands: [SHARED.threeSixNine]
+      },
+      {
+        id: "pairs",
+        name: "Singles and Pairs",
+        about: "Only pairs and single tiles. Jokers can't help here, so these are the hardest and worth the most.",
         hands: [
-          { id: "quiet-steps", name: "Quiet Steps", groups: "3:na 3:n+1a 3:n+2a 3:Da 2:F", concealed: true, points: 35, tip: "Hidden: you may not call anything until the very last tile." },
           { id: "seven-pairs", name: "Seven Pairs", groups: "2:na 2:n+1a 2:n+2a 2:nb 2:n+1b 2:n+2b 2:F", concealed: true, points: 60, tip: "Only pairs, so jokers can't help. Worth trying when you're dealt many pairs." }
         ]
       }
     ]
   };
   var CARDS = [buildCard(FIRST_LIGHT), buildCard(LANTERN)];
+  var secretCards = /* @__PURE__ */ new Map();
+  function findCard(id) {
+    return CARDS.find((c) => c.id === id) ?? secretCards.get(id);
+  }
   function getCard(id) {
-    const card = CARDS.find((c) => c.id === id);
-    if (!card) throw new Error(`no such card: ${id}`);
+    const card = findCard(id);
+    if (!card) throw new Error(`no such card here: ${id}`);
     return card;
   }
 
@@ -445,7 +526,7 @@ var MJ = (() => {
     }
     if (!exposures.length) return all;
     if (!exposures.every(isGoodExposure)) return [];
-    const key = `${card.id}|${exposures.map((e) => e.tile * 10 + e.tiles.length).sort().join()}`;
+    const key = `${card.id}|${card.hands.length}|${exposures.map((e) => e.tile * 10 + e.tiles.length).sort().join()}`;
     const known2 = recent.get(key);
     if (known2) return known2;
     const open = [];
@@ -481,13 +562,14 @@ var MJ = (() => {
     for (const n of needs) best = Math.min(best, distance(n, counts));
     return best;
   }
-  function findMatch(card, rack, exposures) {
+  function findMatch(card, rack, exposures, named) {
     const held = rack.length + exposures.reduce((n, e) => n + e.tiles.length, 0);
     if (held !== 14) return null;
     const counts = countTiles(rack);
     let best = null;
+    const worth = (n) => n.hand.id === named ? Infinity : n.hand.points;
     for (const need of openNeeds(card, exposures)) {
-      if ((!best || need.hand.points > best.hand.points) && distance(need, counts) === 0) best = need;
+      if ((!best || worth(need) > worth(best)) && distance(need, counts) === 0) best = need;
     }
     return best && { hand: best.hand, way: best.way, groups: arrange(best.way, rack, exposures) };
   }
@@ -526,183 +608,6 @@ var MJ = (() => {
     return seen;
   }
 
-  // engine/mahjongg/engine/types.ts
-  var ENGINE_VERSION = 1;
-  var PASSES = ["right", "across", "left", "left", "across", "right"];
-  var BLIND_PASSES = [2, 5];
-
-  // engine/mahjongg/engine/legal.ts
-  var no = (code, text) => ({ code, text });
-  function whyNot(view, action) {
-    const me = view.seats[view.seat];
-    if (view.phase === "MATCH_OVER") return no("NOT_NOW", "The match is over.");
-    if (action.type === "READY") {
-      if (view.phase !== "HAND_OVER") return no("NOT_NOW", "This hand isn't over yet.");
-      return view.asked ? null : no("ALREADY_ANSWERED", "You're ready. The others are still looking.");
-    }
-    if (view.phase === "HAND_OVER") return no("NOT_NOW", "This hand is over. Tap Ready for the next one.");
-    if (me.dead) return no("DEAD", "Your hand is dead, so you sit out until the next hand.");
-    if (action.type === "CHALLENGE") return whyNotChallenge(view, action.seat);
-    switch (view.phase) {
-      case "CHARLESTON":
-        if (action.type === "PASS") return whyNotPass(view, action.tiles);
-        if (action.type === "MAHJONGG" && view.charlestonStep === 0 && !view.passes.length && view.seat === view.east && winningMatch(view)) return null;
-        return no("NOT_NOW", "Everyone is passing tiles. Choose three to pass.");
-      case "VOTE":
-        if (action.type !== "VOTE") return no("NOT_NOW", "First decide together whether to do the second Charleston.");
-        return view.asked || view.answer ? null : no("ALREADY_ANSWERED", "You've already answered.");
-      case "COURTESY":
-        if (action.type !== "COURTESY") return no("NOT_NOW", "Choose 0 to 3 tiles for the player across from you.");
-        if (action.tiles.length > 3) return no("WRONG_COUNT", "You can pass up to three tiles across.");
-        return tilesToPass(view, action.tiles);
-      case "CALL":
-        return whyNotAnswer(view, action);
-      case "TURN":
-        return whyNotTurn(view, action);
-    }
-  }
-  function tilesToPass(view, tiles) {
-    if (tiles.includes(JOKER)) return no("JOKER_PASS", "Jokers can never be passed. Keep it: it's the most useful tile there is.");
-    return whyNotInRack(view, tiles);
-  }
-  function whyNotInRack(view, tiles) {
-    if (without(view.rack, tiles)) return null;
-    return no("NOT_IN_RACK", "You don't have those tiles in your rack.");
-  }
-  function whyNotPass(view, tiles) {
-    if (tiles.length > 3) return no("WRONG_COUNT", "Pass three tiles, no more.");
-    if (tiles.length < 3 && !BLIND_PASSES.includes(view.charlestonStep)) {
-      return no("NO_BLIND", "Pass three tiles. You may only pass fewer, and send arriving tiles on unseen, on the last pass of a Charleston.");
-    }
-    return tilesToPass(view, tiles);
-  }
-  function whyNotAnswer(view, action) {
-    const { window } = view;
-    if (action.type !== "CALL" && action.type !== "MAHJONGG" && action.type !== "SKIP") {
-      return no("NOT_NOW", "A tile was just discarded. Wait until everyone has decided about it.");
-    }
-    if (!window) return no("NOT_NOW", "There's no tile to call.");
-    if (window.from === view.seat) return no("NOT_ASKED", "You discarded this tile, so you can't call it.");
-    if (action.type === "SKIP") return view.asked || view.answer ? null : no("NOT_ASKED", "There's nothing for you to decide.");
-    if (action.type === "MAHJONGG") {
-      if (!view.options.safetyNet || winningMatch(view)) return null;
-      return no("NOT_MAHJONGG", `With the ${tileName(window.tile)}, ${notYet(view, [...view.rack, window.tile])}`);
-    }
-    return whyNotExpose(view, window.tile, action.tiles, view.rack, view.seats[view.seat].exposures);
-  }
-  function whyNotExpose(view, called, tiles, rack, earlier) {
-    if (called === JOKER) return no("JOKER_DISCARDED", "A discarded joker is dead. Nobody can call it.");
-    if (!without(rack, tiles)) return no("NOT_IN_RACK", "You don't have those tiles in your rack.");
-    if (tiles.length < 1 || tiles.length > 5) return no("BAD_REQUEST", "Choose the tiles from your rack that go with it.");
-    if (!view.options.safetyNet) return null;
-    const name = tileName(called);
-    const wrong = tiles.find((t) => t !== called && t !== JOKER);
-    if (wrong !== void 0) return no("CALL_MIXED", `A called group must be all the same tile. You can add ${name}s and jokers, not ${countName(wrong, 1)}.`);
-    if (tiles.length < 2) return no("CALL_PAIR_ONLY", "You can't call a tile for a pair or a single, unless it gives you mah jongg. A called group needs at least three.");
-    const exposure = { tile: called, tiles: [called, ...tiles] };
-    const card = getCard(view.options.cardId);
-    if (openNeeds(card, [...earlier, exposure]).length) return null;
-    const size = NUMBER_WORDS[exposure.tiles.length];
-    const hidden = card.hands.some((h) => h.concealed && h.ways.some((w) => w.groups.some((g) => g.tile === called && g.count === exposure.tiles.length)));
-    if (!earlier.length && hidden) {
-      return no("CONCEALED_ONLY", `Only concealed hands use ${size} ${name}s, and those may not call anything but their last tile.`);
-    }
-    return no(
-      "NO_HAND",
-      earlier.length ? `No hand on the card has ${size} ${name}s together with what you've already shown.` : `No hand on the card uses a group of ${size} ${name}s.`
-    );
-  }
-  function whyNotTurn(view, action) {
-    if (view.turn.seat !== view.seat) return no("NOT_YOUR_TURN", `It's ${view.seats[view.turn.seat].name}'s turn.`);
-    const mine = view.seats[view.seat].exposures;
-    switch (action.type) {
-      case "DISCARD":
-        return whyNotInRack(view, [action.tile]);
-      case "MAHJONGG":
-        if (!view.options.safetyNet || winningMatch(view)) return null;
-        return no("NOT_MAHJONGG", `Not yet: ${notYet(view, view.rack)}`);
-      case "CHANGE": {
-        if (view.turn.via !== "CALL") return no("NOTHING_TO_CHANGE", "You can only change a group you called this turn. Earlier ones are fixed.");
-        if (view.turn.exchanged) return no("NOTHING_TO_CHANGE", "You've exchanged a joker since, so this group is fixed now.");
-        const last = mine[mine.length - 1];
-        return whyNotExpose(view, last.tile, action.tiles, [...view.rack, ...last.tiles.slice(1)], mine.slice(0, -1));
-      }
-      case "EXCHANGE": {
-        const target = view.seats[action.seat]?.exposures[action.exposure];
-        if (!target || !target.tiles.includes(JOKER)) return no("NO_JOKER_THERE", "There's no joker in that group.");
-        if (action.tile !== target.tile || !isGoodExposure(target)) return no("WRONG_TILE", `That joker stands for ${countName(target.tile, 1)}. Only the real tile can take its place.`);
-        if (!view.rack.includes(action.tile)) return no("NOT_IN_RACK", `You need ${countName(target.tile, 1)} in your rack to take that joker.`);
-        return null;
-      }
-      case "CALL":
-      case "SKIP":
-        return no("NOT_NOW", "There's no discard to call right now.");
-      default:
-        return no("NOT_NOW", "The Charleston is over.");
-    }
-  }
-  function whyNotChallenge(view, seat) {
-    if (view.options.safetyNet) return no("SAFETY_NET", "At this table the game itself prevents mistakes, so no hand can be dead.");
-    if (view.phase !== "TURN" && view.phase !== "CALL") return no("NOT_NOW", "You can only do that while tiles are being discarded.");
-    const target = view.seats[seat];
-    if (!target || seat === view.seat) return no("BAD_REQUEST", "You can't declare your own hand dead.");
-    if (target.dead) return no("BAD_REQUEST", "That hand is dead already.");
-    if (!target.exposures.length) return no("BAD_REQUEST", `${target.name} hasn't shown any tiles, so there's nothing to go by.`);
-    return null;
-  }
-  function winningMatch(view) {
-    const rack = view.phase === "CALL" && view.window ? [...view.rack, view.window.tile] : view.rack;
-    if (view.phase === "CALL" && view.window?.tile === JOKER) return null;
-    return findMatch(getCard(view.options.cardId), rack, view.seats[view.seat].exposures);
-  }
-  function notYet(view, rack) {
-    const held = rack.length + view.seats[view.seat].exposures.reduce((n, e) => n + e.tiles.length, 0);
-    return held === 14 ? "your 14 tiles don't match any hand on the card." : "you need 14 tiles that match a hand on the card.";
-  }
-  function callOptions(view) {
-    const { window } = view;
-    if (!window || window.from === view.seat || window.tile === JOKER || view.seats[view.seat].dead) return [];
-    const real = view.rack.filter((t) => t === window.tile).length;
-    const jokers = view.rack.filter((t) => t === JOKER).length;
-    const options = [];
-    const safe = { ...view, options: { ...view.options, safetyNet: true } };
-    for (let size = 2; size <= 5; size++) {
-      for (let r = Math.min(real, size); r >= Math.max(0, size - jokers); r--) {
-        const tiles = [...new Array(r).fill(window.tile), ...new Array(size - r).fill(JOKER)];
-        if (whyNotExpose(safe, window.tile, tiles, view.rack, view.seats[view.seat].exposures)) break;
-        options.push(tiles);
-      }
-    }
-    return options;
-  }
-  function exchangeOptions(view) {
-    if (view.phase !== "TURN" || view.turn.seat !== view.seat || view.seats[view.seat].dead) return [];
-    return view.seats.flatMap(
-      (p, seat) => p.exposures.flatMap(
-        (e, exposure) => isGoodExposure(e) && e.tiles.includes(JOKER) && view.rack.includes(e.tile) ? [{ type: "EXCHANGE", seat, exposure, tile: e.tile }] : []
-      )
-    );
-  }
-
-  // engine/mahjongg/engine/rng.ts
-  function rand(s) {
-    const a = s.rng + 1831565813 | 0;
-    s.rng = a >>> 0;
-    let t = Math.imul(a ^ a >>> 15, 1 | a);
-    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  }
-  function randInt(s, n) {
-    return Math.floor(rand(s) * n);
-  }
-  function shuffle(list, s) {
-    for (let i = list.length - 1; i > 0; i--) {
-      const j = randInt(s, i + 1);
-      [list[i], list[j]] = [list[j], list[i]];
-    }
-    return list;
-  }
-
   // engine/mahjongg/engine/view.ts
   var rightOf = (seat) => (seat + 1) % 4;
   var turnsAfter = (from, seat) => (seat - from + 4) % 4;
@@ -713,6 +618,7 @@ var MJ = (() => {
         return !s.charleston.chosen[seat];
       case "VOTE":
         return s.charleston.votes[seat] === null;
+      case "DRAW":
       case "TURN":
         return s.turn.seat === seat;
       case "CALL":
@@ -745,8 +651,8 @@ var MJ = (() => {
       seats: s.seats.map((p) => ({ name: p.name, exposures: p.exposures, count: p.rack.length, dead: p.dead, score: p.score })),
       discards: s.discards,
       charlestonStep: s.charleston.step,
-      turn: { seat: s.turn.seat, via: s.turn.via, exchanged: s.turn.exchanged },
-      window: s.window && { from: s.window.from, tile: s.window.tile },
+      turn: { seat: s.turn.seat, via: s.turn.via, gotJokers: s.turn.gotJokers },
+      window: s.window && { from: s.window.from, tile: s.window.tile, waits: s.window.waits },
       asked: isAsked(s, seat),
       answer: answerOf(s, seat)
     };
@@ -761,32 +667,282 @@ var MJ = (() => {
     const loose = copies(JOKER) - view.discards.filter((d) => d.tile === JOKER).length;
     return { gone, loose };
   }
+  function nextAlive(seats, after) {
+    let seat = rightOf(after);
+    while (seats[seat].dead && seat !== after) seat = rightOf(seat);
+    return seat;
+  }
   function handLooksAlive(view, seat) {
-    const { gone, loose } = goneTiles(view);
-    const { exposures } = view.seats[seat];
-    const own = exposures.reduce((n, e) => n + e.tiles.filter((t) => t === JOKER).length, 0);
-    const nothing = new Array(KINDS).fill(0);
-    return openNeeds(getCard(view.options.cardId), exposures).some((need) => stillPossible(need, nothing, gone, loose - own));
+    const open = view.window && view.window.from !== seat;
+    const seen = visibleTiles(open ? view.discards.slice(0, -1) : view.discards, view.seats.flatMap((p) => p.exposures));
+    return openNeeds(getCard(view.options.cardId), view.seats[seat].exposures).some((need) => need.tiles.every((t, i) => copies(t) - seen[t] >= need.real[i]));
+  }
+
+  // engine/mahjongg/engine/types.ts
+  var ENGINE_VERSION = 1;
+  var PASSES = ["right", "across", "left", "left", "across", "right"];
+  var BLIND_PASSES = [2, 5];
+
+  // engine/mahjongg/engine/legal.ts
+  var no = (code, text) => ({ code, text });
+  function whyNot(view, action) {
+    const me = view.seats[view.seat];
+    if (view.phase === "MATCH_OVER") return no("NOT_NOW", "The match is over.");
+    if (action.type === "READY") {
+      if (view.phase !== "HAND_OVER") return no("NOT_NOW", "This hand isn't over yet.");
+      return view.asked ? null : no("ALREADY_ANSWERED", "You're ready. The others are still looking.");
+    }
+    if (view.phase === "HAND_OVER") return no("NOT_NOW", "This hand is over. Tap Ready for the next one.");
+    if (me.dead) return no("DEAD", "Your hand is dead, so you sit out until the next hand.");
+    if (action.type === "CHALLENGE") return whyNotChallenge(view, action.seat);
+    switch (view.phase) {
+      case "CHARLESTON":
+        if (action.type === "PASS") return whyNotPass(view, action.tiles);
+        if (action.type === "MAHJONGG" && view.charlestonStep === 0 && !view.passes.length && view.seat === view.east && winningMatch(view)) return null;
+        return no("NOT_NOW", "Everyone is passing tiles. Choose three to pass.");
+      case "VOTE":
+        if (action.type !== "VOTE") return no("NOT_NOW", "First decide together whether to do the second Charleston.");
+        return view.asked || view.answer ? null : no("ALREADY_ANSWERED", "You've already answered.");
+      case "COURTESY":
+        if (action.type !== "COURTESY") return no("NOT_NOW", "Choose 0 to 3 tiles for the player across from you.");
+        if (action.tiles.length > 3) return no("WRONG_COUNT", "You can pass up to three tiles across.");
+        return tilesToPass(view, action.tiles);
+      case "CALL":
+        return whyNotAnswer(view, action);
+      case "DRAW":
+        if (action.type !== "DRAW") return no("NOT_NOW", view.turn.seat === view.seat ? "Draw a tile first." : `Wait for ${view.seats[view.turn.seat].name} to draw.`);
+        return view.turn.seat === view.seat ? null : no("NOT_YOUR_TURN", `It's ${view.seats[view.turn.seat].name}'s turn to draw.`);
+      case "TURN":
+        return whyNotTurn(view, action);
+    }
+  }
+  function tilesToPass(view, tiles) {
+    if (tiles.includes(JOKER)) return no("JOKER_PASS", "Jokers can never be passed. Keep it: it's the most useful tile there is.");
+    return whyNotInRack(view, tiles);
+  }
+  function whyNotInRack(view, tiles) {
+    if (without(view.rack, tiles)) return null;
+    return no("NOT_IN_RACK", "You don't have those tiles in your rack.");
+  }
+  function whyNotPass(view, tiles) {
+    if (tiles.length > 3) return no("WRONG_COUNT", "Pass three tiles, no more.");
+    if (tiles.length < 3 && !BLIND_PASSES.includes(view.charlestonStep)) {
+      return no("NO_BLIND", "Pass three tiles. You may only pass fewer, and send arriving tiles on unseen, on the last pass of a Charleston.");
+    }
+    return tilesToPass(view, tiles);
+  }
+  function whyNotAnswer(view, action) {
+    const { window } = view;
+    if (!window) return no("NOT_NOW", "There's no tile to call.");
+    switch (action.type) {
+      case "CALL":
+      case "MAHJONGG":
+      case "SKIP":
+        break;
+      case "TAKE_BACK":
+        if (window.from !== view.seat) return no("NOT_NOW", "That isn't your discard.");
+        return view.options.safetyNet ? null : no("TOO_LATE", "At an Official table a tile that's down stays down.");
+      case "WAIT":
+        if (window.from === view.seat) return no("NOT_ASKED", "You discarded this tile, so there's nothing to think about.");
+        return window.waits[view.seat] ? no("ALREADY_ANSWERED", "You've already asked everyone to wait.") : null;
+      case "DRAW":
+        return nextAlive(view.seats, window.from) === view.seat ? null : no("NOT_YOUR_TURN", "You're not the next to draw.");
+      default:
+        return no("NOT_NOW", "A tile was just discarded. Wait until everyone has decided about it.");
+    }
+    if (window.from === view.seat) return no("NOT_ASKED", "You discarded this tile, so you can't call it.");
+    if (action.type === "SKIP") return view.asked || view.answer ? null : no("NOT_ASKED", "There's nothing for you to decide.");
+    if (action.type === "MAHJONGG") {
+      if (!judge(view) || winningMatch(view)) return null;
+      return no("NOT_MAHJONGG", `With the ${tileName(window.tile)}, ${notYet(view, [...view.rack, window.tile])}`);
+    }
+    return whyNotExpose(view, window.tile, action.tiles, view.rack, view.seats[view.seat].exposures);
+  }
+  function whyNotExpose(view, called, tiles, rack, earlier) {
+    if (called === JOKER) return no("JOKER_DISCARDED", "A discarded joker is dead. Nobody can call it.");
+    if (!without(rack, tiles)) return no("NOT_IN_RACK", "You don't have those tiles in your rack.");
+    if (tiles.length < 1 || tiles.length > 5) return no("BAD_REQUEST", "Choose the tiles from your rack that go with it.");
+    if (tiles.length === rack.length) return no("CALL_TOO_BIG", "Keep a tile to discard. If this completes your hand, say mah jongg instead.");
+    if (!view.options.safetyNet) return null;
+    const name = tileName(called);
+    const wrong = tiles.find((t) => t !== called && t !== JOKER);
+    if (wrong !== void 0) return no("CALL_MIXED", `A called group must be all the same tile. You can add ${name}s and jokers, not ${countName(wrong, 1)}.`);
+    if (tiles.length < 2) return no("CALL_PAIR_ONLY", "You can't call a tile for a pair or a single, unless it gives you mah jongg. A called group needs at least three.");
+    const exposure = { tile: called, tiles: [called, ...tiles] };
+    const card = findCard(view.options.cardId);
+    if (!card || openNeeds(card, [...earlier, exposure]).length) return null;
+    if (card.secret) return no("NO_HAND", "That group doesn't fit a hand you may still call for. Check the line on your card, and its X or C.");
+    const size = NUMBER_WORDS[exposure.tiles.length];
+    const hidden = card.hands.some((h) => h.concealed && h.ways.some((w) => w.groups.some((g) => g.tile === called && g.count === exposure.tiles.length)));
+    if (!earlier.length && hidden) {
+      return no("CONCEALED_ONLY", `Only concealed hands use ${size} ${name}s, and those may not call anything but their last tile.`);
+    }
+    return no(
+      "NO_HAND",
+      earlier.length ? `No hand on the card has ${size} ${name}s together with what you've already shown.` : `No hand on the card uses a group of ${size} ${name}s.`
+    );
+  }
+  function whyNotTurn(view, action) {
+    if (view.turn.seat !== view.seat) return no("NOT_YOUR_TURN", `It's ${view.seats[view.turn.seat].name}'s turn.`);
+    const mine = view.seats[view.seat].exposures;
+    switch (action.type) {
+      case "DISCARD":
+        return whyNotInRack(view, [action.tile]);
+      case "MAHJONGG":
+        if (!judge(view) || winningMatch(view)) return null;
+        return no("NOT_MAHJONGG", `Not yet: ${notYet(view, view.rack)}`);
+      case "CHANGE": {
+        if (view.turn.via !== "CALL") return no("NOTHING_TO_CHANGE", "You can only change a group you called this turn. Earlier ones are fixed.");
+        const last = mine[mine.length - 1];
+        const jokers = [...view.rack, ...last.tiles].filter((t) => t === JOKER).length - view.turn.gotJokers;
+        if (action.tiles.filter((t) => t === JOKER).length > jokers) return no("NEW_JOKER", "A joker you've just exchanged can't go into the group you called this turn.");
+        return whyNotExpose(view, last.tile, action.tiles, [...view.rack, ...last.tiles.slice(1)], mine.slice(0, -1));
+      }
+      case "EXCHANGE": {
+        const target = view.seats[action.seat]?.exposures[action.exposure];
+        if (!target || !target.tiles.includes(JOKER)) return no("NO_JOKER_THERE", "There's no joker in that group.");
+        if (!isGoodExposure(target)) return no("WRONG_TILE", "That group is a mistake, so its jokers can't be exchanged.");
+        if (action.tile !== target.tile) return no("WRONG_TILE", `That joker stands for ${countName(target.tile, 1)}. Only the real tile can take its place.`);
+        if (!view.rack.includes(action.tile)) return no("NOT_IN_RACK", `You need ${countName(target.tile, 1)} in your rack to take that joker.`);
+        return null;
+      }
+      case "CALL":
+      case "SKIP":
+      case "WAIT":
+        return no("NOT_NOW", "There's no discard to call right now.");
+      case "DRAW":
+        return no("NOT_NOW", "You already have 14 tiles. Discard one.");
+      case "TAKE_BACK":
+        return no("TOO_LATE", "The others have already decided about it.");
+      default:
+        return no("NOT_NOW", "The Charleston is over.");
+    }
+  }
+  function whyNotChallenge(view, seat) {
+    if (view.options.safetyNet) return no("SAFETY_NET", "At this table the game itself prevents mistakes, so no hand can be dead.");
+    if (view.phase !== "TURN" && view.phase !== "CALL" && view.phase !== "DRAW") return no("NOT_NOW", "You can only do that while tiles are being discarded.");
+    const target = view.seats[seat];
+    if (!target || seat === view.seat) return no("BAD_REQUEST", "You can't declare your own hand dead.");
+    if (target.dead) return no("BAD_REQUEST", "That hand is dead already.");
+    if (view.phase === "TURN" && view.turn.seat === seat && view.turn.via === "CALL") return no("NOT_NOW", `${target.name} may still put that group right until they discard.`);
+    if (!target.exposures.length) return no("BAD_REQUEST", `${target.name} hasn't shown any tiles, so there's nothing to go by.`);
+    return null;
+  }
+  var judge = (view) => view.options.safetyNet && findCard(view.options.cardId) !== void 0;
+  function winningMatch(view, named) {
+    const card = findCard(view.options.cardId);
+    if (!card) return null;
+    const rack = view.phase === "CALL" && view.window ? [...view.rack, view.window.tile] : view.rack;
+    if (view.phase === "CALL" && view.window?.tile === JOKER) return null;
+    return findMatch(card, rack, view.seats[view.seat].exposures, named);
+  }
+  function notYet(view, rack) {
+    const held = rack.length + view.seats[view.seat].exposures.reduce((n, e) => n + e.tiles.length, 0);
+    return held === 14 ? "your 14 tiles don't match any hand on the card." : "you need 14 tiles that match a hand on the card.";
+  }
+  function callOptions(view) {
+    const { window } = view;
+    if (!window || window.from === view.seat || window.tile === JOKER || view.seats[view.seat].dead) return [];
+    const real = view.rack.filter((t) => t === window.tile).length;
+    const jokers = view.rack.filter((t) => t === JOKER).length;
+    const options = [];
+    const safe = { ...view, options: { ...view.options, safetyNet: true } };
+    for (let size = 2; size <= 5; size++) {
+      for (let r = Math.min(real, size); r >= Math.max(0, size - jokers); r--) {
+        const tiles = [...new Array(r).fill(window.tile), ...new Array(size - r).fill(JOKER)];
+        if (whyNotExpose(safe, window.tile, tiles, view.rack, view.seats[view.seat].exposures)) break;
+        options.push(tiles);
+      }
+    }
+    return options;
+  }
+  function exchangeOptions(view) {
+    if (view.phase !== "TURN" || view.turn.seat !== view.seat || view.seats[view.seat].dead) return [];
+    return view.seats.flatMap(
+      (p, seat) => p.exposures.flatMap(
+        (e, exposure) => isGoodExposure(e) && e.tiles.includes(JOKER) && view.rack.includes(e.tile) ? [{ type: "EXCHANGE", seat, exposure, tile: e.tile }] : []
+      )
+    );
+  }
+
+  // engine/mahjongg/engine/rng.ts
+  function keyFrom(seed) {
+    if (typeof seed !== "number") {
+      if (seed.length !== 8) throw new Error("a key is eight numbers");
+      return seed.map((x) => x >>> 0);
+    }
+    const small = { rng: seed >>> 0 };
+    return Array.from({ length: 8 }, () => Math.floor(rand(small) * 4294967296));
+  }
+  var words = new Uint32Array(16);
+  var start = new Uint32Array(16);
+  function quarter(a, b, c, d) {
+    const mix = (x, y, z, by) => {
+      words[x] += words[y];
+      const v = words[z] ^ words[x];
+      words[z] = v << by | v >>> 32 - by;
+    };
+    mix(a, b, d, 16);
+    mix(c, d, b, 12);
+    mix(a, b, d, 8);
+    mix(c, d, b, 7);
+  }
+  function roll(s) {
+    const { key, used } = s.random;
+    start.set([1634760805, 857760878, 2036477234, 1797285236, ...key, used >>> 4, 0, 0, 0]);
+    words.set(start);
+    for (let i = 0; i < 10; i++) {
+      quarter(0, 4, 8, 12);
+      quarter(1, 5, 9, 13);
+      quarter(2, 6, 10, 14);
+      quarter(3, 7, 11, 15);
+      quarter(0, 5, 10, 15);
+      quarter(1, 6, 11, 12);
+      quarter(2, 7, 8, 13);
+      quarter(3, 4, 9, 14);
+    }
+    const at = used & 15;
+    s.random.used++;
+    return (words[at] + start[at] >>> 0) / 4294967296;
+  }
+  function rollInt(s, n) {
+    return Math.floor(roll(s) * n);
+  }
+  function rand(s) {
+    const a = s.rng + 1831565813 | 0;
+    s.rng = a >>> 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  }
+  function shuffleWith(list, next) {
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = next(i + 1);
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
   }
 
   // engine/mahjongg/engine/engine.ts
   var SEATS = [0, 1, 2, 3];
-  var CHALLENGE_POINTS = 50;
-  function createGame(names, seed, options) {
+  function challengePoints(cardId) {
+    return 2 * Math.min(...getCard(cardId).hands.map((h) => h.points));
+  }
+  function createGame(names, seed, options, setup = {}) {
     if (names.length !== 4) throw new Error("mah jongg needs 4 seats");
     const s = {
       version: ENGINE_VERSION,
       options: { ...options },
-      rng: seed >>> 0,
+      random: { key: keyFrom(seed), used: 0 },
       phase: "CHARLESTON",
       hand: 0,
       east: 0,
       dice: [],
       wall: [],
-      seats: names.map((name) => ({ name, rack: [], exposures: [], dead: false, score: 0, wins: 0, passes: [] })),
+      seats: names.map((name) => ({ name, rack: [], exposures: [], dead: false, score: 0, wins: 0, wrongChallenges: 0, passes: [] })),
       charleston: { step: 0, chosen: [null, null, null, null], votes: [null, null, null, null], secondStopped: false },
       discards: [],
-      turn: { seat: 0, via: "DEAL", drawn: -1, exchanged: false },
+      turn: newTurn(0, "DEAL"),
       window: null,
       ready: [false, false, false, false],
       startScores: [0, 0, 0, 0],
@@ -794,11 +950,12 @@ var MJ = (() => {
       history: [],
       events: []
     };
-    s.east = rollForEast(s);
-    deal(s);
+    s.east = setup.east ?? rollForEast(s);
+    deal(s, setup.tiles);
     return s;
   }
-  var die = (s) => 1 + randInt(s, 6);
+  var newTurn = (seat, via, drawn = -1) => ({ seat, via, drawn, gotJokers: 0, wasComplete: false, tookBack: false });
+  var die = (s) => 1 + rollInt(s, 6);
   function rollForEast(s) {
     const rolls = [];
     let still = [...SEATS];
@@ -811,12 +968,13 @@ var MJ = (() => {
     s.events.push({ type: "ROLLED_FOR_EAST", rolls, east: still[0] });
     return still[0];
   }
-  function deal(s) {
+  function deal(s, tiles) {
+    if (tiles && [...tiles].sort((a, b) => a - b).join() !== fullSet().join()) throw new Error("a prepared deal needs exactly the 152 tiles of the set");
     s.hand++;
     s.dice = [die(s), die(s)];
-    s.wall = shuffle(fullSet(), s);
+    s.wall = tiles ? [...tiles].reverse() : shuffleWith(fullSet(), (n) => rollInt(s, n));
     const order = SEATS.map((i) => (s.east + i) % 4);
-    for (const p of s.seats) Object.assign(p, { rack: [], exposures: [], dead: false, passes: [] });
+    for (const p of s.seats) Object.assign(p, { rack: [], exposures: [], dead: false, wrongChallenges: 0, passes: [] });
     const take = (seat, n) => s.seats[seat].rack.push(...s.wall.splice(-n).reverse());
     for (let round = 0; round < 3; round++) for (const seat of order) take(seat, 4);
     for (const seat of order) take(seat, 1);
@@ -825,7 +983,7 @@ var MJ = (() => {
     s.phase = "CHARLESTON";
     s.charleston = { step: 0, chosen: [null, null, null, null], votes: [null, null, null, null], secondStopped: false };
     s.discards = [];
-    s.turn = { seat: s.east, via: "DEAL", drawn: -1, exchanged: false };
+    s.turn = newTurn(s.east, "DEAL");
     s.window = null;
     s.ready = [false, false, false, false];
     s.result = null;
@@ -835,8 +993,16 @@ var MJ = (() => {
   function waitingFor(s) {
     return SEATS.filter((seat) => isAsked(s, seat));
   }
-  function act(s, seat, action) {
+  function refusal(s, seat, action) {
     const reason = whyNot(viewOf(s, seat), action);
+    if (!reason && action.type === "CHALLENGE" && s.seats[seat].wrongChallenges >= 3) return { code: "TOO_LATE", text: "You've been wrong three times this hand. That's enough." };
+    if (reason || action.type !== "TAKE_BACK") return reason;
+    if (s.turn.tookBack) return { code: "TOO_LATE", text: "You can take back a discard once in a turn." };
+    const w = s.window;
+    return w.drawNext || w.answers.some(Boolean) || w.waits.some(Boolean) ? { code: "TOO_LATE", text: "Too late: the others are already going on." } : null;
+  }
+  function act(s, seat, action) {
+    const reason = refusal(s, seat, action);
     if (reason) return { ok: false, reason };
     const next = structuredClone(s);
     apply(next, seat, action);
@@ -859,22 +1025,46 @@ var MJ = (() => {
         return;
       case "DISCARD":
         return discard(s, seat, action.tile);
+      case "DRAW":
+        if (s.phase === "DRAW") return draw(s);
+        s.window.drawNext = true;
+        if (s.window.asked.includes(seat)) s.window.answers[seat] = { type: "SKIP" };
+        return;
+      case "WAIT": {
+        const w = s.window;
+        w.waits[seat] = true;
+        w.answers[seat] = null;
+        if (!w.asked.includes(seat)) w.asked = SEATS.filter((x) => x === seat || w.asked.includes(x));
+        if (nextAlive(s.seats, w.from) === seat) w.drawNext = false;
+        s.events.push({ type: "WAITED", seat });
+        return;
+      }
+      case "TAKE_BACK": {
+        const { tile } = s.discards.pop();
+        me.rack.push(tile);
+        s.window = null;
+        s.phase = "TURN";
+        s.turn.tookBack = true;
+        s.events.push({ type: "TOOK_BACK", seat, tile });
+        return;
+      }
       case "CALL":
       case "SKIP":
         s.window.answers[seat] = action.type === "CALL" ? { type: "CALL", tiles: [...action.tiles] } : { type: "SKIP" };
         return;
       case "MAHJONGG":
         if (s.phase === "CALL") {
-          s.window.answers[seat] = { type: "MAHJONGG" };
+          s.window.answers[seat] = { ...action };
           return;
         }
-        if (declare(s, seat)) return;
+        if (declare(s, seat, action)) return;
         if (!s.result) nextTurn(s, seat);
         return;
       case "CHANGE": {
         const e = me.exposures[me.exposures.length - 1];
         me.rack = without([...me.rack, ...e.tiles.slice(1)], action.tiles);
         e.tiles = [e.tile, ...action.tiles];
+        s.turn.wasComplete ||= s.turn.gotJokers === 0 && winningMatch(viewOf(s, seat)) !== null;
         s.events.push({ type: "CHANGED", seat, tiles: [...e.tiles], exposure: me.exposures.length - 1 });
         return;
       }
@@ -882,7 +1072,7 @@ var MJ = (() => {
         const e = s.seats[action.seat].exposures[action.exposure];
         e.tiles[e.tiles.lastIndexOf(JOKER)] = action.tile;
         me.rack = [...without(me.rack, [action.tile]), JOKER];
-        s.turn.exchanged = true;
+        s.turn.gotJokers++;
         s.events.push({ type: "EXCHANGED", seat, owner: action.seat, exposure: action.exposure, tile: action.tile });
         return;
       }
@@ -912,7 +1102,7 @@ var MJ = (() => {
         done[to] = true;
         const arriving = [...sent[from]];
         if (to !== first) {
-          while (sent[to].length < flow) sent[to].push(...arriving.splice(randInt(s, arriving.length), 1));
+          while (sent[to].length < flow) sent[to].push(...arriving.splice(rollInt(s, arriving.length), 1));
         }
         kept[to] = arriving;
         from = to;
@@ -926,6 +1116,7 @@ var MJ = (() => {
     s.events.push({ type: "PASSED", step, direction, count: flow });
     s.charleston.chosen = [null, null, null, null];
     if (step === 2) s.phase = "VOTE";
+    else if (step === 5 && !flow) startPlay(s);
     else if (step === 5) s.phase = "COURTESY";
     else s.charleston.step++;
   }
@@ -955,18 +1146,26 @@ var MJ = (() => {
       s.events.push({ type: "COURTESY", a, b, count });
     }
     s.charleston.chosen = [null, null, null, null];
+    startPlay(s);
+  }
+  function startPlay(s) {
     s.phase = "TURN";
-    s.turn = { seat: s.east, via: "DEAL", drawn: -1, exchanged: false };
+    s.turn = newTurn(s.east, "DEAL");
   }
   function nextTurn(s, after) {
+    const eager = s.window?.drawNext === true && s.window.from === after;
     s.window = null;
-    let seat = rightOf(after);
-    while (s.seats[seat].dead) seat = rightOf(seat);
+    if (!s.wall.length) return endHand(s, { kind: "WALL", win: null, alive: -1, mistakeBy: -1, paid: [0, 0, 0, 0] });
+    s.phase = "DRAW";
+    s.turn = newTurn(nextAlive(s.seats, after), "DRAW");
+    if (eager) draw(s);
+  }
+  function draw(s) {
+    const { seat } = s.turn;
     const tile = s.wall.pop();
-    if (tile === void 0) return endHand(s, { kind: "WALL", win: null, alive: -1, mistakeBy: -1, paid: [0, 0, 0, 0] });
     s.seats[seat].rack.push(tile);
     s.phase = "TURN";
-    s.turn = { seat, via: "DRAW", drawn: tile, exchanged: false };
+    s.turn = newTurn(seat, "DRAW", tile);
     s.events.push({ type: "DREW", seat });
   }
   function discard(s, seat, tile) {
@@ -976,7 +1175,7 @@ var MJ = (() => {
     s.events.push({ type: "DISCARDED", seat, tile });
     if (tile === JOKER) return nextTurn(s, seat);
     s.phase = "CALL";
-    s.window = { from: seat, tile, asked: [], answers: [null, null, null, null] };
+    s.window = { from: seat, tile, asked: [], answers: [null, null, null, null], waits: [false, false, false, false], drawNext: false };
     s.window.asked = SEATS.filter((other) => {
       if (other === seat || s.seats[other].dead) return false;
       if (!s.options.safetyNet) return true;
@@ -1022,7 +1221,7 @@ var MJ = (() => {
     let last = w.from;
     for (const c of claims) {
       if (c.a.type !== "MAHJONGG") break;
-      if (declare(s, c.seat)) return outranked(c.seat);
+      if (declare(s, c.seat, c.a)) return outranked(c.seat);
       if (s.result) return;
       last = c.seat;
     }
@@ -1034,14 +1233,15 @@ var MJ = (() => {
     s.discards[s.discards.length - 1].calledBy = call.seat;
     s.window = null;
     s.phase = "TURN";
-    s.turn = { seat: call.seat, via: "CALL", drawn: -1, exchanged: false };
+    s.turn = newTurn(call.seat, "CALL");
+    s.turn.wasComplete = winningMatch(viewOf(s, call.seat)) !== null;
     const exposure = p.exposures.length - 1;
     s.events.push({ type: "CALLED", seat: call.seat, from: w.from, tile: w.tile, tiles: [...p.exposures[exposure].tiles], exposure });
     outranked(call.seat);
   }
-  function declare(s, seat) {
+  function declare(s, seat, claim) {
     const view = viewOf(s, seat);
-    const match = winningMatch(view);
+    const match = winningMatch(view, claim.handId);
     const p = s.seats[seat];
     const w = s.window;
     if (!match) {
@@ -1049,22 +1249,26 @@ var MJ = (() => {
       kill(s, seat, seat, "FALSE_MAHJONGG");
       return false;
     }
-    const called = !w && s.turn.via === "CALL" && !s.turn.exchanged ? p.exposures[p.exposures.length - 1] : null;
+    const byExchange = !w && s.turn.gotJokers > 0 && !s.turn.wasComplete;
+    const called = !w && s.turn.via === "CALL" && !byExchange ? p.exposures[p.exposures.length - 1] : null;
     const from = w ? w.from : called ? called.from : -1;
     if (w) {
       p.rack.push(w.tile);
       s.discards[s.discards.length - 1].calledBy = seat;
     }
+    const clean = !match.hand.noJokers && match.groups.every((g) => !g.jokers);
     const win = {
       seat,
       handId: match.hand.id,
+      handName: callIt(match.hand),
       groups: match.groups,
       points: match.hand.points,
       selfPicked: from < 0,
-      byExchange: !w && s.turn.exchanged,
-      jokerless: !match.hand.noJokers && match.groups.every((g) => !g.jokers),
+      byExchange,
+      jokerless: clean && (s.options.safetyNet || claim.jokerless === true),
+      forgotJokerless: clean && !s.options.safetyNet && claim.jokerless !== true,
       from,
-      tile: w ? w.tile : called ? called.tile : s.turn.exchanged ? JOKER : s.turn.drawn
+      tile: w ? w.tile : called ? called.tile : byExchange ? JOKER : s.turn.drawn
     };
     p.wins++;
     endHand(s, { kind: "WIN", win, alive: -1, mistakeBy: -1, paid: payments(win) });
@@ -1078,35 +1282,43 @@ var MJ = (() => {
   function kill(s, seat, by, why) {
     const p = s.seats[seat];
     const card = getCard(s.options.cardId);
-    let good = 0;
-    while (good < p.exposures.length && openNeeds(card, p.exposures.slice(0, good + 1)).length) good++;
-    for (const e of p.exposures.splice(good)) p.rack.push(...e.tiles);
+    const right = [];
+    for (const e of p.exposures) {
+      if (openNeeds(card, [...right, e]).length) right.push(e);
+      else p.rack.push(...e.tiles);
+    }
+    p.exposures = right;
     p.dead = true;
     s.events.push({ type: "DIED", seat, by, why });
     const alive = SEATS.filter((x) => !s.seats[x].dead);
     if (alive.length > 1) return;
-    const counts = countTiles(p.rack);
-    const needs = openNeeds(card, p.exposures);
-    const near = closest(needs, counts);
-    const points = Math.min(...needs.filter((n) => distance(n, counts) === near).map((n) => n.hand.points));
     const paid = [0, 0, 0, 0];
-    paid[seat] = -2 * points;
-    paid[alive[0]] = 2 * points;
+    if (why === "FALSE_MAHJONGG") {
+      const counts = countTiles(p.rack);
+      const needs = openNeeds(card, p.exposures);
+      const near = closest(needs, counts);
+      const points = Math.min(...needs.filter((n) => distance(n, counts) === near).map((n) => n.hand.points));
+      paid[seat] = -2 * points;
+      paid[alive[0]] = 2 * points;
+    }
     endHand(s, { kind: "LAST_ALIVE", win: null, alive: alive[0], mistakeBy: seat, paid });
   }
   function challenge(s, by, target) {
     if (handLooksAlive(viewOf(s, by), target)) {
-      s.seats[by].score -= CHALLENGE_POINTS;
-      s.seats[target].score += CHALLENGE_POINTS;
-      s.events.push({ type: "BAD_CHALLENGE", seat: by, target, points: CHALLENGE_POINTS });
+      const points = challengePoints(s.options.cardId);
+      s.seats[by].wrongChallenges++;
+      s.seats[by].score -= points;
+      s.seats[target].score += points;
+      s.events.push({ type: "BAD_CHALLENGE", seat: by, target, points });
       return;
     }
     kill(s, target, by, s.seats[target].exposures.every(isGoodExposure) ? "IMPOSSIBLE" : "BAD_EXPOSURE");
     if (s.result) return;
-    if (s.phase === "TURN" && s.turn.seat === target) nextTurn(s, target);
+    if ((s.phase === "TURN" || s.phase === "DRAW") && s.turn.seat === target) nextTurn(s, target);
     else if (s.phase === "CALL") {
       const w = s.window;
       w.asked = w.asked.filter((x) => x !== target);
+      if (w.drawNext && nextAlive([...s.seats.map((p, x) => ({ dead: p.dead && x !== target }))], w.from) === target) w.drawNext = false;
       w.answers[target] = null;
     }
   }
@@ -1120,6 +1332,7 @@ var MJ = (() => {
       kind: result.kind,
       winner: result.win?.seat ?? -1,
       handId: result.win?.handId ?? "",
+      handName: result.win?.handName ?? "",
       paid: s.seats.map((p, i) => p.score - s.startScores[i])
     });
     s.events.push({ type: "HAND_OVER", result });
@@ -1163,12 +1376,13 @@ var MJ = (() => {
       const want = (passing ? seat === s.east : s.phase === "TURN" && s.turn.seat === seat) ? 14 : 13;
       if (held !== want) fail(`seat ${seat} holds ${held}, not ${want}`);
     });
-    if (s.phase === "TURN" && s.seats[s.turn.seat].dead) fail("a dead player's turn");
+    if ((s.phase === "TURN" || s.phase === "DRAW") && s.seats[s.turn.seat].dead) fail("a dead player's turn");
     if (s.window) {
       if (s.window.tile === JOKER) fail("a window nobody can use");
       if (s.discards[s.discards.length - 1]?.tile !== s.window.tile) fail("the window isn't about the last discard");
       if (s.window.asked.some((x) => x === s.window.from || s.seats[x].dead)) fail("asking the wrong player");
     }
+    if (s.phase === "DRAW" && !s.wall.length) fail("nothing to draw");
     if (s.phase !== "MATCH_OVER" && !waitingFor(s).length && !canSettle(s)) fail("nobody can act");
   }
 
@@ -1312,6 +1526,10 @@ var MJ = (() => {
       else missing.push({ tile: g.tile, count: g.count - g.have, jokerOk, unseen: o.unseen[g.tile] });
     }
     const away = missing.reduce((n, m) => n + m.count, 0);
+    if (getCard(view.options.cardId).secret) {
+      const why = away ? `You need ${countWord(away, "more tile")}. Read that line on your card.` : "It's complete!";
+      return { hand: need.hand, way: need.way, groups, distance: away, missing, score, why };
+    }
     const jokers = groups.reduce((n, g) => n + g.jokers, 0);
     const bits = [away === 0 ? "It's complete!" : `You need ${countWord(away, "more tile")}.`];
     const scarce = missing.find((m) => m.unseen <= m.count && (!m.jokerOk || m.unseen < m.count));
@@ -1323,8 +1541,9 @@ var MJ = (() => {
     return { hand: need.hand, way: need.way, groups, distance: away, missing, score, why: bits.join(" ") };
   }
   var countWord = (n, noun) => `${NUMBER_WORDS[n] ?? n} ${noun}${n === 1 ? "" : "s"}`;
-  var listWords = (words) => words.length < 2 ? words[0] ?? "" : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+  var listWords = (words2) => words2.length < 2 ? words2[0] ?? "" : `${words2.slice(0, -1).join(", ")} and ${words2[words2.length - 1]}`;
   function tileAdvice(view) {
+    const { secret } = getCard(view.options.cardId);
     const hands = bestHands(view, 4);
     const counts = countTiles(view.rack);
     return [...new Set(view.rack)].map((tile) => {
@@ -1335,10 +1554,11 @@ var MJ = (() => {
       const wants = (h) => h.groups.reduce((n, g) => n + (g.tile === tile && !g.exposed ? g.count : 0), 0);
       if (using.includes(hands[0])) {
         const extra = counts[tile] - wants(hands[0]);
+        if (extra > 0 && secret) return { tile, verdict: "maybe", usedBy, why: `You have more of these than ${callIt(hands[0].hand)} can use.` };
         if (extra > 0) return { tile, verdict: "maybe", usedBy, why: `${hands[0].hand.name} only needs ${NUMBER_WORDS[wants(hands[0])]}, so you have ${NUMBER_WORDS[extra]} to spare.` };
-        return { tile, verdict: "keep", usedBy, why: using.length > 1 ? `Part of ${listWords(using.map((h) => h.hand.name))}.` : `Part of ${using[0].hand.name}, your best hand.` };
+        return { tile, verdict: "keep", usedBy, why: using.length > 1 ? `Part of ${listWords(using.map((h) => callIt(h.hand)))}.` : `Part of ${callIt(using[0].hand)}, your best hand.` };
       }
-      return { tile, verdict: "maybe", usedBy, why: `Not in your best hand, but ${listWords(using.map((h) => h.hand.name))} could use it.` };
+      return { tile, verdict: "maybe", usedBy, why: `Not in your best hand, but ${listWords(using.map((h) => callIt(h.hand)))} could use it.` };
     });
   }
   var guesses = /* @__PURE__ */ new WeakMap();
@@ -1379,7 +1599,7 @@ var MJ = (() => {
     const level = amount < 0.03 ? "safe" : amount < 0.12 ? "low" : amount < 0.35 ? "medium" : "high";
     const w = worst;
     const name = w && w.shown ? view.seats[w.seat].name : "";
-    const why = level === "safe" ? "Very unlikely to help anyone right now." : name && w.share > 0 ? `${name} has shown ${countWord(w.shown, "tile")}, and ${w.share > 0.6 ? "most" : w.share > 0.25 ? "some" : "a few"} of the hands that fit use this one.` : view.wallCount < 40 ? "It's late, so somebody may be waiting for it." : "Nobody has shown much yet.";
+    const why = level === "safe" ? "Very unlikely to help anyone right now." : name && getCard(view.options.cardId).secret ? `${name} has shown ${countWord(w.shown, "tile")} and may be waiting for it.` : name && w.share > 0 ? `${name} has shown ${countWord(w.shown, "tile")}, and ${w.share > 0.6 ? "most" : w.share > 0.25 ? "some" : "a few"} of the hands that fit use this one.` : view.wallCount < 40 ? "It's late, so somebody may be waiting for it." : "Nobody has shown much yet.";
     return { level, amount, seats, why };
   }
   var HELPER_STYLE = { care: 0.8 };
@@ -1396,8 +1616,8 @@ var MJ = (() => {
   function leastUseful(view, n) {
     const o = outlook(view);
     let rack = view.rack;
-    const start = rackValue(o, countTiles(rack)) || 1e-9;
-    let before = start;
+    const start2 = rackValue(o, countTiles(rack)) || 1e-9;
+    let before = start2;
     const tiles = [];
     const losses = [];
     while (tiles.length < n) {
@@ -1442,13 +1662,18 @@ var MJ = (() => {
     const pick = list[0];
     if (!pick) return { action: { type: "DISCARD", tile: JOKER }, why: "You only have jokers left to discard.", risk: discardRisk(view, JOKER) };
     const useful = [...list].sort((a, b) => b.value - a.value)[0];
-    const why = useful.tile !== pick.tile && useful.risk.amount > pick.risk.amount ? `You need the ${tileName(useful.tile)} even less, but that one could help ${useful.risk.seats.length ? listWords(useful.risk.seats.map((s) => view.seats[s].name)) : "somebody"}. This is safer.` : bestHands(view, 3).every((h) => !h.groups.some((g) => g.tile === pick.tile && !g.exposed)) ? "None of your best hands need it." : "Of all your tiles, you'll miss this one least.";
+    const why = !outlook(view).needs.length ? "The tiles for every hand you could make are gone, so you can't win this one. Just throw what helps the others least." : useful.tile !== pick.tile && useful.risk.amount > pick.risk.amount ? `You need the ${tileName(useful.tile)} even less, but that one could help ${useful.risk.seats.length ? listWords(useful.risk.seats.map((s) => view.seats[s].name)) : "somebody"}. This is safer.` : bestHands(view, 3).every((h) => !h.groups.some((g) => g.tile === pick.tile && !g.exposed)) ? "None of your best hands need it." : "Of all your tiles, you'll miss this one least.";
     return { action: { type: "DISCARD", tile: pick.tile }, why, risk: pick.risk };
   }
+  function claimFor(win) {
+    const jokerless = !win.hand.noJokers && win.groups.every((g) => !g.jokers);
+    return { type: "MAHJONGG", handId: win.hand.id, ...jokerless ? { jokerless } : {} };
+  }
+  var sayIt = (win) => claimFor(win).jokerless ? "Say mah jongg, and say jokerless too: that doubles the points!" : "That's mah jongg!";
   function callAdvice(view, eager = 1) {
     const win = winningMatch(view);
     if (view.phase !== "CALL" || !view.window || view.window.from === view.seat) return null;
-    if (win) return { action: { type: "MAHJONGG" }, worthIt: true, givesUp: [], why: `It completes ${win.hand.name}. That's mah jongg!` };
+    if (win) return { action: claimFor(win), worthIt: true, givesUp: [], why: `It completes ${callIt(win.hand)}. ${sayIt(win)}` };
     const options = callOptions(view);
     if (!options.length) return null;
     const { tile, from } = view.window;
@@ -1458,19 +1683,20 @@ var MJ = (() => {
     for (const tiles of options) {
       const exposures = [...view.seats[view.seat].exposures, { tile, tiles: [tile, ...tiles], from }];
       const o = outlook({ ...view, discards: view.discards.slice(0, -1) }, exposures);
-      const value = rateDiscards(o, without(view.rack, tiles))[0]?.value ?? 0;
-      if (!best || value > best.value) best = { tiles, value, needs: o.needs };
+      const rest = without(view.rack, tiles);
+      const value = rateDiscards(o, rest)[0]?.value ?? 0;
+      if (!best || value > best.value) best = { tiles, value, needs: o.needs, away: closest(o.needs, countTiles(rest)) };
     }
     const left = new Set(best.needs.map((n) => n.hand.id));
     const givesUp = bestHands(view, 4).filter((h) => !left.has(h.hand.id)).map((h) => h.hand);
     const worthIt = best.value * eager > before * TUNING.call;
     const size = NUMBER_WORDS[best.tiles.length + 1];
-    const lost = givesUp.length ? ` It gives up ${listWords(givesUp.map((h) => h.name))}.` : "";
+    const lost = givesUp.length ? ` It gives up ${listWords(givesUp.map(callIt))}.` : "";
     return {
       action: worthIt ? { type: "CALL", tiles: best.tiles } : { type: "SKIP" },
       worthIt,
       givesUp,
-      why: worthIt ? `Call it for a group of ${size}: that brings you a tile closer.${lost}` : `Let it go. You could make a group of ${size}, but it wouldn't help your best hands enough.${lost}`
+      why: worthIt ? `Call it for a group of ${size}: ${best.away < closest(now.needs, countTiles(view.rack)) ? "that brings you closer" : "that suits your most promising hands"}.${lost}` : `Let it go. You could make a group of ${size}, but it wouldn't help your best hands enough.${lost}`
     };
   }
   function exchangeAdvice(view) {
@@ -1480,15 +1706,18 @@ var MJ = (() => {
       const value = rackValue(o, countTiles([...without(view.rack, [action.tile]), JOKER]));
       const whose = action.seat === view.seat ? "your own rack" : `${view.seats[action.seat].name}'s rack`;
       const worthIt = value >= now;
-      const why = worthIt ? `Give your ${tileName(action.tile)} and take the joker from ${whose}. A joker fits more hands.` : `You could take the joker from ${whose}, but you need that ${tileName(action.tile)} for a pair or a single.`;
+      const why = worthIt ? `Give your ${tileName(action.tile)} and take the joker from ${whose}. A joker fits more hands.` : `You could take the joker from ${whose}, but your best hand needs that real ${tileName(action.tile)}.`;
       return { action, worthIt, why, value };
     }).sort((a, b) => b.value - a.value).map(({ action, worthIt, why }) => ({ action, worthIt, why }));
   }
   function suggest(view, style = HELPER_STYLE) {
-    if (!view.asked) return null;
+    const s = view.asked ? suggestion(view, style) : null;
+    return s && { action: s.action, why: s.why };
+  }
+  function suggestion(view, style) {
     switch (view.phase) {
       case "CHARLESTON":
-        if (!whyNot(view, { type: "MAHJONGG" })) return { action: { type: "MAHJONGG" }, why: "You were dealt a complete hand. That almost never happens!" };
+        if (!whyNot(view, { type: "MAHJONGG" })) return { action: claimFor(winningMatch(view)), why: "You were dealt a complete hand. That almost never happens!" };
         return suggestPass(view);
       case "VOTE":
         return suggestVote(view);
@@ -1496,9 +1725,11 @@ var MJ = (() => {
         return suggestCourtesy(view);
       case "CALL":
         return callAdvice(view) ?? { action: { type: "SKIP" }, why: "You can't use this tile." };
+      case "DRAW":
+        return { action: { type: "DRAW" }, why: "Nobody took the discard. Draw your tile from the wall." };
       case "TURN": {
         const win = winningMatch(view);
-        if (win) return { action: { type: "MAHJONGG" }, why: `Your 14 tiles make ${win.hand.name}. That's mah jongg!` };
+        if (win) return { action: claimFor(win), why: `Your 14 tiles make ${callIt(win.hand)}. ${sayIt(win)}` };
         const swap = exchangeAdvice(view).find((x) => x.worthIt);
         return swap ?? suggestDiscard(view, style);
       }
