@@ -590,11 +590,16 @@ describe("mah jongg room", function () {
     assert.deepEqual(loadSecretCards(file), { cards: [], problems: [] });
     writeFileSync(file, '{ "id": "x", oops 4:F 3:1a');
     assert.deepEqual(loadSecretCards(file).problems, ["the card file can't be read"]);
-    const card = (id: string, points: number) => ({ id, name: `Card ${id}`, sections: [{ name: "Part", hands: [{ groups: "4:F 4:1a 4:2a 2:3a", x: "C", points }] }] });
+    const card = (id: string, points: number, more = {}) => ({ id, name: `Card ${id}`, ...more, sections: [{ name: "Part", hands: [{ groups: "4:F 4:1a 4:2a 2:3a", x: "C", points }] }] });
     writeFileSync(file, JSON.stringify([card("one", 25), card("two", 0), card("lantern", 25)]));
     const { cards, problems } = loadSecretCards(file);
-    assert.deepEqual(cards, [{ id: "one", name: "Card one" }]);
+    assert.deepEqual(cards, [{ id: "one", name: "Card one", year: 0, until: "" }]);
     assert.deepEqual(problems, ["card 2, section 1, line 1: points", "card 3, its id is taken"]);
+    writeFileSync(file, JSON.stringify([card("old", 25, { year: 2030, until: "2031-04-01" }), card("next", 25, { year: 2031, until: "2032-04-01" }), card("bad", 25, { until: "spring" })]));
+    assert.deepEqual(loadSecretCards(file).problems, ["card 3, until: a date like 2031-04-01"]);
+    assert.deepEqual(M.listSecretCards("2030-12-25").map((c) => c.id), ["next", "old"]);
+    assert.deepEqual(M.listSecretCards("2031-04-01").map((c) => c.id), ["next", "old"]);
+    assert.deepEqual(M.listSecretCards("2032-05-01").map((c) => c.id), ["next", "old"]);
     M.removeSecretCards();
     rmSync(dir, { recursive: true });
   });

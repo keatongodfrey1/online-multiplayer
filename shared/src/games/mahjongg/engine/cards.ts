@@ -215,22 +215,33 @@ export const STARTER_CARD = "first-light";
 export const FULL_CARD = "lantern";
 
 /** Cards only this server has. Always empty in a browser. */
-const secretCards = new Map<string, Card>();
-export function addSecretCard(card: Card): void {
+const secretCards = new Map<string, { card: Card; info: SecretCardInfo }>();
+/** What everybody may know about such a card. */
+export interface SecretCardInfo {
+  id: string;
+  name: string;
+  /** 0: not given. */
+  year: number;
+  /** The first day it's no longer the current card, "2031-04-01", or "". */
+  until: string;
+}
+export function addSecretCard(card: Card, { year = 0, until = "" } = {}): void {
   if (!card.secret || CARDS.some((c) => c.id === card.id)) throw new Error("not a secret card");
-  secretCards.set(card.id, card);
+  secretCards.set(card.id, { card, info: { id: card.id, name: card.name, year, until } });
 }
 export function removeSecretCards(): void {
   secretCards.clear();
 }
 
-export function listSecretCards(): { id: string; name: string }[] {
-  return [...secretCards.values()].map(({ id, name }) => ({ id, name }));
+/** The current ones first, the newest before older ones. */
+export function listSecretCards(today = new Date().toISOString().slice(0, 10)): SecretCardInfo[] {
+  const over = (c: SecretCardInfo) => Number(c.until !== "" && c.until <= today);
+  return [...secretCards.values()].map((c) => c.info).sort((a, b) => over(a) - over(b) || b.year - a.year);
 }
 
 /** The card, if this side has it. A browser never has the card of a League table. */
 export function findCard(id: string): Card | undefined {
-  return CARDS.find((c) => c.id === id) ?? secretCards.get(id);
+  return CARDS.find((c) => c.id === id) ?? secretCards.get(id)?.card;
 }
 export function getCard(id: string): Card {
   const card = findCard(id);

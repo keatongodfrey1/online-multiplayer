@@ -143,7 +143,7 @@ export class PlainView implements GameView {
       ${tip ? `<div data-tip>${cap(tip.action.type.toLowerCase())}: ${escapeHtml(tip.why)} ${button(tip.action, "Do that")}</div>` : ""}
       ${(help?.hands ?? []).slice(0, 3).map((h) => `<div>${escapeHtml(h.name || h.place)} (${h.distance} away): ${escapeHtml(h.why)}${h.detail ? ` <code>${h.detail.hand.printed[0]!.map((g) => g.map((x) => x.text).join("")).join(" ")}</code> (${h.detail.hand.note}) ${h.detail.hand.concealed ? "C" : "X"} ${h.detail.hand.points}` : ""}</div>`).join("")}
       <details><summary>Last events</summary>${[...st.events].slice(-8).map((e) => `<div>${escapeHtml(JSON.stringify(parseEvent(e)))}</div>`).join("")}</details>
-      <div>${send("pause", st.pausedBy ? "Go on" : "Pause")} ${send("save", "Save")}</div></div>`;
+      <div>${send("pause", st.pausedBy ? "Go on" : "Pause")} ${st.canSave ? send("save", "Save") : "Saving is off: the server has no save key yet."}</div></div>`;
     if (html === this.html) return;
     this.html = html;
     const open = this.root.querySelector("details")?.open;

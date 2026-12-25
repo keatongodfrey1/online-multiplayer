@@ -15,3 +15,7 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Locks saved mah jongg games, so the host's device can't read other racks.
+      # Render makes up a value when there is none, and never changes it.
+      - key: MAHJONGG_SAVE_KEY
+        generateValue: true

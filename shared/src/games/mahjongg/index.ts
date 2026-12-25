@@ -147,8 +147,10 @@ export class MahjonggEvent extends Schema {
 }
 
 export class MahjonggState extends BaseState {
-  /** Cards only the server has (League cards), as JSON: { id, name }[]. Empty: none here. */
+  /** Cards only the server has (League cards), as JSON: SecretCardInfo[], current ones first. Empty: none here. */
   @type("string") secretCards = "[]";
+  /** This server can keep saves secret. If not, there's no saving: MAHJONGG_SAVE_KEY isn't set. */
+  @type("boolean") canSave = true;
   /** This table plays with one of those: its lines are never sent. */
   @type("boolean") secretCard = false;
   @type(MahjonggConfigState) config = new MahjonggConfigState();

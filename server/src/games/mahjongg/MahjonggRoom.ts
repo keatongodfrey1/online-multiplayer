@@ -21,6 +21,7 @@ import {
 } from "@backbone/shared";
 import { BaseGameRoom } from "../../framework/BaseGameRoom.js";
 import { grantPrivateView, revokePrivateView } from "../../framework/privateState.js";
+import { checkPassword } from "./password.js";
 import { loadSecretCards } from "./privateCard.js";
 import { canSave, type ParsedSave, parseSave, type SaveSeat, serializeSave } from "./save.js";
 
@@ -48,6 +49,15 @@ function refill<T>(list: { clear(): void; push(...x: T[]): number; [Symbol.itera
 const CALL_SECONDS: Record<MahjonggClock, number> = { none: 0, relaxed: 15, quick: 8 };
 
 export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
+  /** Colyseus asks this before it makes a room or keeps a seat, so nobody gets further without the password. */
+  static override async onAuth(_token: string, options: { password?: unknown } | undefined, context: { ip?: string | string[] }): Promise<true> {
+    const given = options?.password;
+    if (options) delete options.password; // the room itself never sees it
+    // Behind the host's proxy the address comes from a header anyone can write: good enough to slow somebody down, no more.
+    await checkPassword(given, String(context?.ip ?? "").split(",")[0]!.trim());
+    return true;
+  }
+
   state = new MahjonggState();
   readonly minPlayers = 1;
   readonly maxPlayers = 4;
@@ -118,6 +128,7 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
     this.onMessage(MahjonggMsg.HELP, (client) => this.handleHelp(client));
     this.onMessage(MahjonggMsg.LOOK_BACK, (client) => this.handleLookBack(client));
     this.onMessage(MahjonggMsg.OWN_CARD, (client, payload) => this.handleOwnCard(client, payload));
+    this.state.canSave = canSave();
     this.state.secretCards = JSON.stringify(M.listSecretCards());
   }
 

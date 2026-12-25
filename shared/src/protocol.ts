@@ -123,6 +123,13 @@ export const JoinError = {
   SEAT_OPEN: 4109,
   /** This device's seat was given to the same player on another device. */
   SEAT_MOVED: 4110,
+  // The next ones are answered before there is a room (a static onAuth), as an HTTP status.
+  // Only 400-599 get through that way; the browser sees anything else as a plain 500.
+  /** This game asks for a password before it lets anybody create or join. */
+  PASSWORD_NEEDED: 461,
+  PASSWORD_WRONG: 462,
+  /** The game needs a setting on the server first; the message says so. */
+  NOT_SET_UP: 463,
 } as const;
 
 /** End-of-game reasons written to BaseState.endReason. */
@@ -143,6 +150,8 @@ export interface JoinOptions {
    * asking. As good as a key to that seat: never sync, save, log or send it on.
    */
   deviceId?: string;
+  /** Only sent to a game that answered PASSWORD_NEEDED. Never sync, save, log or send it on. */
+  password?: string;
 }
 
 /** An empty seat somebody could take, and whose it was. */

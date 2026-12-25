@@ -170,6 +170,11 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
   and move anything keyed by the old sessionId); `reclaimSeat` and
   `onPlayerReconnected` then run as usual. Device ids are private: never sync,
   save or log them.
+- **A game behind a password** (only mah jongg does this): the room class has a static
+  `onAuth`, which Colyseus runs before it makes a room or keeps a seat. It throws
+  `JoinError.PASSWORD_NEEDED`, and the page asks, retries and remembers
+  (`client/src/framework/password.ts`). The page sends a password only to a game that asked.
+  Errors from `onAuth` travel as an HTTP status: codes outside 400-599 arrive as a plain 500.
 - **Winner's name**: `state.winnerName` is stamped by `endGame`. Show it
   instead of looking the seat up - the winner may have left the results.
 - **Turn alerts** (client, `framework/turnAlert.ts`) and **slept-tablet
