@@ -58,9 +58,9 @@ console.log(`Smoke-testing ${URL}\n`);
 
   // X:0  O:3, then B "refreshes the page" and resumes by token.
   a.send("ttt/move", { cell: 0 });
-  await until(() => b.state.board[0] === 1);
+  await until(() => b.state.xMarks === "0");
   b.send("ttt/move", { cell: 3 });
-  await until(() => a.state.board[3] === 2);
+  await until(() => a.state.oMarks === "3");
 
   const token = b.reconnectionToken;
   const bSession = b.sessionId;
@@ -71,25 +71,23 @@ console.log(`Smoke-testing ${URL}\n`);
   const b2 = await new ColyseusSDK(URL).reconnect(token);
   await until(() => a.state.players.get(bSession)?.connected === true);
   ok(b2.sessionId === bSession, "refresh-style reconnect resumed the same seat");
-  await until(() => b2.state?.board?.[0] === 1);
-  ok(b2.state.board[3] === 2, "resumed client sees the full board");
+  await until(() => b2.state?.xMarks === "0");
+  ok(b2.state.oMarks === "3", "resumed client sees the full board");
 
-  // Finish: X wins the top row.
+  // X takes the top row, then B quits: the match goes to A.
   a.send("ttt/move", { cell: 1 });
-  await until(() => b2.state.board[1] === 1);
+  await until(() => b2.state.xMarks === "01");
   b2.send("ttt/move", { cell: 4 });
-  await until(() => a.state.board[4] === 2);
+  await until(() => a.state.oMarks === "34");
   a.send("ttt/move", { cell: 2 });
-  await until(() => a.state.phase === "ended");
-  ok(a.state.endReason === "win:0", "win detected for seat 0");
-
-  a.send("lobby/rematch", {});
-  b2.send("lobby/rematch", {});
-  await until(() => a.state.phase === "playing");
-  ok([...a.state.board].every((v) => v === 0), "unanimous rematch resets the board");
-
-  await a.leave(true);
+  await until(() => a.state.roundResult === "x");
+  ok(a.state.players.get(a.sessionId).score === 1, "three in a row scores the round");
+  await until(() => a.state.round === 2);
+  ok(a.state.xMarks.length === 2 && a.state.oMarks.length === 2, "round 2 opens with two marks each");
   await b2.leave(true);
+  await until(() => a.state.phase === "ended");
+  ok(a.state.endReason === "win:0", "quitting gives the match to the player who stayed");
+  await a.leave(true);
 }
 
 // ---------- Dot Arena flow --------------------------------------------

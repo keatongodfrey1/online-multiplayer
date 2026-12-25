@@ -32,14 +32,16 @@ import {
   renderSplendorLobbySettings,
   SplendorView,
 } from "./splendor/SplendorView.js";
-import { TicTacToeView } from "./tictactoe/TicTacToeView.js";
+import { renderTicTacToeLobbySettings, renderTicTacToeSummary, TicTacToeView } from "./tictactoe/TicTacToeView.js";
 
 export const games: GameDefinition[] = [
   {
     gameType: TICTACTOE,
     displayName: "Tic-Tac-Toe",
-    description: "2 players",
-    endingHoldMs: 2200,
+    renderLobbySettings: renderTicTacToeLobbySettings,
+    renderGameSummary: renderTicTacToeSummary,
+    description: "2 players, or play the computer",
+    endingHoldMs: 2600,
     createView: () => new TicTacToeView(),
   },
   {

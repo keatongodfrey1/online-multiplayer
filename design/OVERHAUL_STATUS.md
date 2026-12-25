@@ -32,7 +32,7 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 | Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs. The owner approved fixing all 22 plus four improvements (new history, board signs, looking around the board, bigger dice); merged as #67. Seven follow-up fixes were approved on Dec 24; see below. |
 | Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64, with the 12 review fixes the owner approved. Five art runs are left. |
 | The Perfect Palace (`perfectpalace`) | Gameplay review in progress. Likely the next overhaul. |
-| Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. The owner chose a new version, **Fade**. Shared bugs first, then its rules. Look not chosen yet. |
+| Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. Now plays **Fade**, with computer players. Look: Temple of Embers. The board is a stand-in; the style test, art and full-screen screens are next. |
 | Catan, Splendor, Paper.io | Not started. They open Game Night's old lobby after START. |
 | Dot Arena (`arena`) | **Retired Dec 24, 2026** by the owner after its review. No arcade cabinet. The code, tests and cabinet art stay, because it is the framework's real-time example. Don't rebuild it unless the owner asks. |
 | Old Space Chase (`spacechase`) | Kept on purpose, with no arcade cabinet. Don't delete it until the owner asks. |
@@ -74,8 +74,9 @@ Ideas from the review that are **not approved**: three zones on the board (needs
 - **From round 2** each round opens with two X and two O already on the board, picked only from layouts the solver proved fair.
 - **Quitting** gives the other player the win. Losing signal pauses your clock, up to two minutes in total per match.
 - **Computer opponents:** easy, medium and hard, starting on easy.
-- **Order:** the shared bugs from the review, then the rules and computer players, then the look.
-- **Still open:** the look. Mockups of Reactor, Monster Lockers and Temple of Embers are with the owner.
+- **Look:** Temple of Embers. X is two crossed fire swords, O is a water serpent biting its tail, and the oldest mark cracks and crumbles. The owner wants really good generated images. The style test prompts are in `art-prompts/fade-style-tests.md`.
+- **Chosen while building, easy to change:** 15 seconds a turn (then the game places a mark for you), at most 30 marks a round, at most 7 rounds.
+- **Next:** pick the painting style, write the art list, then Fade's own full-screen title, waiting, match and results screens. The arcade cabinet still shows neon machinery and will need a new picture.
 
 ## Water Fight: open items
 
