@@ -12,7 +12,7 @@
  * one blob-shape difference between games stays in the game).
  */
 import type { Room } from "@colyseus/sdk";
-import { LobbyMsg, ServerMsg } from "@backbone/shared";
+import { LobbyMsg, ServerMsg } from "@backbone/shared/protocol";
 import { escapeHtml } from "./dom.js";
 
 const MAX_SAVE_SLOTS = 12;

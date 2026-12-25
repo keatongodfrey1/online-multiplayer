@@ -12,6 +12,7 @@ import {
   Phase,
   SC2_CARD_INFO,
   SC2Msg,
+  type SC2Player,
   ServerMsg,
   SPACE_CHASE_2,
   SpaceChase2Engine,
@@ -148,7 +149,7 @@ describe("space chase 2 room", () => {
   after(async () => colyseus.shutdown());
   beforeEach(async () => await colyseus.cleanup());
 
-  async function lobby(humans = 2, seed = 42) {
+  async function lobby(humans = 2, seed = 42, ready = true) {
     const room = (await colyseus.createRoom(SPACE_CHASE_2, { seed })) as unknown as SpaceChase2Room;
     const clients: SdkRoom[] = [];
     for (let i = 0; i < humans; i++) clients.push(await colyseus.connectTo(room as any, { nickname: `Player${i}` }));
@@ -156,6 +157,9 @@ describe("space chase 2 room", () => {
     room.animationScale = 0; // don't wait for on-screen animations
     room.revealHoldMs = 60;
     room.state.config.choiceTimerSeconds = 0; // tests drive every choice
+    if (!ready) return { room, clients };
+    for (const c of clients) c.send(SC2Msg.PICK, { ready: true });
+    await until(() => [...room.state.players.values()].every((p) => (p as SC2Player).ready));
     return { room, clients };
   }
 
@@ -469,7 +473,7 @@ describe("space chase 2 room", () => {
   });
 
   it("shows who has finished choosing a ship; computers are always ready", async () => {
-    const { room, clients } = await lobby(2);
+    const { room, clients } = await lobby(2, 42, false);
     clients[0]!.send(LobbyMsg.ADD_BOT, {});
     await until(() => room.state.players.size === 3);
     const ready = () => [...room.state.players.values()].map((p: any) => p.ready);

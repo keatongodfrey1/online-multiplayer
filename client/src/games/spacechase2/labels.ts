@@ -2,8 +2,6 @@
 import { SC2_COLOR_INFO, type SC2ColorScheme } from "@backbone/shared";
 import { ART } from "./boardSvg.js";
 
-export const SAVES_KEY = "spacechase2-saves";
-
 export function colorOf(scheme: string) {
   return SC2_COLOR_INFO[scheme as SC2ColorScheme] ?? SC2_COLOR_INFO.cobalt_dart;
 }

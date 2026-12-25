@@ -29,13 +29,31 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 
 | Game | State |
 |---|---|
-| Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs. The owner approved fixing all 22 plus four improvements (new history, board signs, looking around the board, bigger dice); they are on the pull request from branch `claude/spacechase2-review`. |
+| Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs. The owner approved fixing all 22 plus four improvements (new history, board signs, looking around the board, bigger dice); merged as #67. Seven follow-up fixes were approved on Dec 24; see below. |
 | Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64. Five art runs are left. |
 | The Perfect Palace (`perfectpalace`) | Gameplay review in progress. Likely the next overhaul. |
 | Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. The owner chose a new version, **Fade**. Shared bugs first, then its rules. Look not chosen yet. |
 | Catan, Splendor, Paper.io | Not started. They open Game Night's old lobby after START. |
 | Dot Arena (`arena`) | **Retired Dec 24, 2026** by the owner after its review. No arcade cabinet. The code, tests and cabinet art stay, because it is the framework's real-time example. Don't rebuild it unless the owner asks. |
 | Old Space Chase (`spacechase`) | Kept on purpose, with no arcade cabinet. Don't delete it until the owner asks. |
+
+## Space Chase: follow-up fixes (Dec 24, 2026)
+
+A panel of seven reviewers looked at the merged version and listed 25 items (numbers 23 to 47).
+The owner approved seven ("Make all seven") and, for 24, "Save when paused".
+
+- **23** A rematch after a saved race no longer freezes when a computer had a player's color: people keep theirs.
+- **24** A paused race holds everyone's ship for 2 hours. The free host sleeps after about 15 idle minutes and
+  forgets every race, so each pause also saves the race on the host's device (one slot, replaced each time,
+  cleared when the race ends). If the race is gone, the host's page offers it; it opens with a new code.
+- **25** A saved race starts with people missing: a computer flies for them. The host is asked first.
+- **27** Launching while someone is choosing asks "Start without them?". They are told, not pulled in.
+- **30** The victory screen fits a sideways phone, with the reason and the finishing order.
+- **31** The board rests when nothing moves, and stops while paused.
+- **26 (still to do)** The host approves anyone taking an empty ship, except the same player on the same device.
+  The approval itself is being built for every game in the framework; Space Chase connects to it afterwards.
+
+Not approved, don't build without asking: 28, 29, 32 to 47.
 
 ## Space Chase: fix round (Dec 24, 2026)
 

@@ -46,6 +46,12 @@ export const SC2Msg = {
   CONTINUE: "spacechase2/continue",
   /** The player who drew the card on show: I've read it. Nobody else has to wait any longer. */
   CARD_OK: "spacechase2/card-ok",
+  /**
+   * Host-only, lobby-only, sent just before LobbyMsg.START: go without these people. Payload:
+   * { ids: string[] } (sessionIds). Only people the race can't start with are removed: still
+   * choosing, or not in the saved race.
+   */
+  LEAVE_BEHIND: "spacechase2/leave-behind",
   /** Server -> the host: the saved race couldn't be opened. */
   LOAD_FAILED: "spacechase2/load-failed",
   /** Server -> ONE client: the Satellite peek. Payload: { card: number, peek: number[] } (next draw first). */
@@ -240,6 +246,8 @@ export class SC2Result extends Schema {
 
 export class SC2State extends BaseState {
   @type(SC2Config) config = new SC2Config();
+  /** Lobby, with a saved race staged (loadedSave set): the people who were flying in it. */
+  @type(["string"]) savedPilots = new ArraySchema<string>();
 
   // ---- board ----
   @type([SC2Link]) tubes = new ArraySchema<SC2Link>();

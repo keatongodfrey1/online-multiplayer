@@ -4884,6 +4884,32 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   flex-direction: column;
   gap: 8px;
 }
+/* A race this device kept when it was paused, after the server lost it. */
+.sc2-pausedrace {
+  padding: 10px 12px;
+  border: 20px solid transparent;
+  border-image: url("/games/spacechase2/ui/ui_panel.png") 64 / 20px stretch;
+  background: rgba(16, 16, 26, 0.92);
+  background-clip: padding-box;
+}
+.sc2-pausedrace h2 {
+  font-size: 1.7rem;
+}
+.sc2-pausedwho {
+  color: var(--accent);
+}
+.sc2-pausedhint {
+  color: var(--muted);
+}
+.sc2-pausebox > .sc2-kept {
+  color: #7fe3a0;
+}
+.sc2-pausebox > .sc2-kept.bad {
+  color: var(--warn);
+}
+.sc2-ask .sc2-modal p {
+  margin: 0 0 10px;
+}
 /* Above the form, so a message never pushes a button off a small screen. */
 .sc2-playform .sc2-front-error {
   position: absolute;
@@ -5846,7 +5872,7 @@ button.sc2-bay:hover .sc2-bayin,
   }
   .sc2-pausebox > :is(h2, p) {
     flex-basis: 100%;
-    max-width: none;
+    max-width: 96vw;
   }
   .sc2-playform {
     gap: 3px;

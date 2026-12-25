@@ -21,7 +21,6 @@ import type { Room } from "@colyseus/sdk";
 import { meLast } from "./picks.js";
 import {
   type BaseState,
-  LobbyMsg,
   SC2_ABILITY_INFO,
   SC2_CARD_INFO,
   SC2_CARD_KEY_BY_ID,
@@ -45,7 +44,6 @@ import {
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import { infoButton, wireInfoButtons } from "../../framework/infoPopover.js";
-import { hookSaveData } from "../../framework/saveSlots.js";
 import { flashToast, turnChime } from "../../framework/turnAlert.js";
 import { cardTextHtml, headlineHtml } from "./cardFace.js";
 import { type BannerName, bannerImg, cutsceneHtml, preloadScenes } from "./cutscene.js";
@@ -54,15 +52,15 @@ import { GameClock } from "./clock.js";
 import { historyHtml } from "./history.js";
 import { closeHowToPlay, openHowToPlay } from "./howToPlay.js";
 import { ART, BAND_H, boardSvg, cardArt, PARALLAX, shipSvg } from "./boardSvg.js";
-import { abilityIcon, colorOf, ordinal, SAVES_KEY, spaceLabel } from "./labels.js";
+import { abilityIcon, colorOf, ordinal, spaceLabel } from "./labels.js";
 import { icon } from "./menuButton.js";
 import { pauseHtml } from "./pauseMenu.js";
 import { placeSigns, type Sign, TAG_H, TAG_W, tagOffset } from "./signs.js";
+import { askForSave, clearPausedRace, hookSaves } from "./saves.js";
 import { closeSettings, isSettingsOpen, openSettings } from "./settings.js";
 import { installAudioUnlock, play, wantMusic } from "./sfx.js";
 import { type Curve, curveHeading, curvePoint, dockPoint, getTrack, linkCurve, type Pt, restPoint, WORLD_W } from "./track.js";
 
-const saveTurnLabel = (blob: any) => Math.max(1, Number(blob?.engine?.round) || 1);
 /** More than this many events waiting (a tab that fell far behind): jump to now. One long turn can reach the twenties. */
 const BURST_SNAP = 40;
 /** After sending a choice, ignore more taps until the server answers (or this long, if it never does). */
@@ -138,6 +136,8 @@ export class SpaceChase2View implements GameView {
   private menuOpen = false;
   /** The pause menu is asking "Leave the race?". */
   private leaving = false;
+  /** Host: has this pause been saved on this device? ("" = not asked yet) */
+  private kept: "" | "asked" | "yes" | "no" = "";
   /** What is open over the board (phones). */
   private panel: "" | "crew" | "history" = "";
   private clock = new GameClock();
@@ -270,7 +270,12 @@ export class SpaceChase2View implements GameView {
         this.renderSide();
       }),
     );
-    hookSaveData(room, SAVES_KEY, saveTurnLabel, () => flashToast(this.root, "Game saved!"));
+    hookSaves(room, (kind, ok) => {
+      if (kind === "paused") {
+        this.kept = ok ? "yes" : "no";
+        this.renderPause();
+      } else flashToast(this.root, ok ? "Game saved!" : "Not saved: this device has no room for it.");
+    });
     document.addEventListener("visibilitychange", this.onVisibility);
     installAudioUnlock();
     wantMusic(true);
@@ -280,6 +285,7 @@ export class SpaceChase2View implements GameView {
     this.resized.observe(this.svg);
     this.wake();
     this.renderAll();
+    this.keepPausedRace();
   }
 
   unmount(): void {
@@ -321,6 +327,7 @@ export class SpaceChase2View implements GameView {
       }
     }
     this.catchUp = false;
+    this.keepPausedRace();
     // The drawer has read the card: nobody waits any longer (but everyone gets a moment with it).
     const c = this.card;
     if (c && !c.mine && this.state.cardOkSeq >= c.seq) {
@@ -1180,7 +1187,7 @@ export class SpaceChase2View implements GameView {
       case "howto":
         return openHowToPlay(btn);
       case "save":
-        return this.room.send(LobbyMsg.SAVE, {});
+        return askForSave(this.room, "hand");
       case "settings":
         play("tick");
         return openSettings(btn);
@@ -1253,6 +1260,21 @@ export class SpaceChase2View implements GameView {
 
   // ---- pause ---------------------------------------------------------------
 
+  /**
+   * The server forgets every race when it goes to sleep, and a break is when that
+   * happens. So whoever paused it, the host's page keeps a copy (also when the
+   * host comes back to a race that's already paused).
+   */
+  private keepPausedRace(): void {
+    const s = this.state;
+    if (s.result?.pending) return clearPausedRace(s.roomCode); // over: nothing left to come back to
+    if (s.pausedBy === "") this.kept = "";
+    else if (this.kept === "" && s.hostSessionId === this.me) {
+      this.kept = "asked";
+      askForSave(this.room, "paused");
+    }
+  }
+
   private isPaused(): boolean {
     return this.menuOpen || this.state.pausedBy !== "";
   }
@@ -1277,6 +1299,7 @@ export class SpaceChase2View implements GameView {
             canSave: s.hostSessionId === this.me && s.gamePhase === "playing",
             canResume: this.menuOpen || !!this.myShip(),
             leaving: this.leaving,
+            kept: s.hostSessionId === this.me ? this.kept : "",
           })
         : "";
     if (this.pauseHost.dataset.html === html) return;
