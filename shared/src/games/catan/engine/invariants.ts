@@ -4,10 +4,9 @@
 //
 // These are the conservation + limit + win-detection checks that lived as a
 // private `invariantsOk` helper inside server/test/catanEngine.test.ts; they are
-// MOVED here verbatim (same conditions, same messages) so the runtime save path
-// reuses the exact net the fuzz relies on. The 2-player variant fuzz keeps its
-// own extra token/neutral checks inline — those are variant-only and not part of
-// this shared net.
+// moved here so the runtime save path reuses the exact net the fuzz relies on.
+// The 2-player variant fuzz keeps its own extra token/neutral checks inline —
+// those are variant-only and not part of this shared net.
 
 import { RESOURCES, WINNING_VP } from "./types.js";
 import type { GameState } from "./types.js";
@@ -29,9 +28,13 @@ export function assertInvariants(s: GameState, where = "invariant"): void {
     if (!(p.piecesLeft.roads >= 0 && p.piecesLeft.settlements >= 0 && p.piecesLeft.cities >= 0))
       throw new Error(`[${where}] negative pieces p${p.id}`);
   }
-  if (s.phase !== "gameOver") {
-    for (const p of s.players)
-      if (!(victoryPoints(s, p.id) < WINNING_VP))
-        throw new Error(`[${where}] missed win: p${p.id} at ${victoryPoints(s, p.id)} VP`);
+  // You win on your own turn, so only the player on turn can have missed a win:
+  // the engine checks when their turn starts and whenever they gain a point.
+  // Anyone else may sit on 10, because Longest Road or Largest Army can pass to
+  // them on another player's turn. Between turns (specialBuild) that goes for
+  // the player who just ended theirs too.
+  if (s.phase !== "gameOver" && s.phase !== "specialBuild") {
+    const vp = victoryPoints(s, s.currentPlayer);
+    if (!(vp < WINNING_VP)) throw new Error(`[${where}] missed win: p${s.currentPlayer} at ${vp} VP`);
   }
 }
