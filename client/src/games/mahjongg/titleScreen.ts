@@ -45,7 +45,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
   ];
   const PAGES: Record<Page, () => string> = {
     title: () => `<main class="hello"><h1>Mah Jongg</h1><div class="orn"></div>${row([33, 0, 34, 32, 31], 58)}${btn("in", "Sit down", "main")}${alert()}<p class="fine">Our own game and our own cards. Not affiliated with the National Mah Jongg League.</p></main>${topBar("Back to the arcade", false)}`,
-    menu: () => `${chooserHtml("What brings you here?", menu(), "wish")}${alert()}<button type="button" class="iam" data-go="rename">${name ? `${tileHtml(prefs().emblem, { face: "p", quiet: true })}<span>You are <b>${escapeHtml(name)}</b></span>` : "<span>Your name</span>"}</button>${topBar("Back to the arcade")}`,
+    menu: () => `${chooserHtml("What brings you here?", menu(), "wish", `${alert()}<button type="button" class="iam" data-go="rename">${name ? `${prefs().emblem === null ? "" : tileHtml(prefs().emblem!, { face: "p", quiet: true })}<span>You are <b>${escapeHtml(name)}</b></span>` : "<span>Your name</span>"}</button>`)}${topBar("Back to the arcade")}`,
     name: () => `<form class="paperform"><h1>Your place card</h1><label for="mj-name">Your name</label>
         <input id="mj-name" name="name" maxlength="${NICKNAME_MAX_LENGTH}" autocomplete="off" value="${escapeAttr(name)}">
         <p id="mj-em">Your tile</p><div class="emblems" role="group" aria-labelledby="mj-em">${MAHJONGG_EMBLEMS.map((t) => `<button type="button" data-go="emblem" data-v="${t}" aria-pressed="${t === prefs().emblem}" aria-label="${M.tileName(t)}">${tileHtml(t, { face: "p", quiet: true })}</button>`).join("")}</div>

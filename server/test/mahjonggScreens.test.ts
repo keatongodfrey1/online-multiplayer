@@ -152,7 +152,7 @@ describe("mah jongg, the table on the screen", () => {
 
   it("reads what a device remembers without trusting it", () => {
     assert.equal(parsePrefs("not json").coach, "guide");
-    assert.deepEqual(parsePrefs('{"words":false,"emblem":5,"floor":"up","told":[1,"dots"]}'), { words: false, coach: "guide", floor: "auto", calm: false, emblem: 34, told: ["dots"] });
+    assert.deepEqual(parsePrefs('{"words":false,"emblem":5,"floor":"up","told":[1,"dots"]}'), { words: false, coach: "guide", floor: "auto", calm: false, emblem: null, told: ["dots"] });
   });
 
   it("the lobby says what will be played and who is still to come", () => {

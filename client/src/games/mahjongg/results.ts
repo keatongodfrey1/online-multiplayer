@@ -1,10 +1,10 @@
 /** The score card: everybody's total, and every hand of the match. */
 import "./mahjongg.css";
 import type { Room } from "@colyseus/sdk";
-import { EndReason, LobbyMsg, MahjonggEngine as M, type MahjonggPlayer, type MahjonggState, parseHistory } from "@backbone/shared";
+import { EndReason, LobbyMsg, MAHJONGG_COMPUTERS, MahjonggEngine as M, type MahjonggPlayer, type MahjonggState, parseHistory } from "@backbone/shared";
 import { escapeHtml } from "../../framework/dom.js";
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
-import { COMPUTER_EMBLEM, terrace } from "./front.js";
+import { terrace } from "./front.js";
 import { listed } from "./controls.js";
 import { forgetTable } from "./saves.js";
 import { btn, signed } from "./scene.js";
@@ -48,10 +48,10 @@ export class ResultsScreen implements GameView {
     const best = seats[order[0]!]?.score ?? 0;
     const firsts = order.filter((i) => seats[i]!.score === best);
     const abandoned = s.endReason === EndReason.ABANDONED;
-    const title = abandoned ? "The table broke up" : firsts.length > 1 ? "A shared first place" : firsts[0] === me ? "You win" : `${escapeHtml(seats[firsts[0]!]?.nickname ?? "")} wins`;
+    const title = abandoned ? "The table broke up" : history.every((h) => h.winner < 0) ? "Nobody won this time" : firsts.length > 1 ? "A shared first place" : firsts[0] === me ? "You win" : `${escapeHtml(seats[firsts[0]!]?.nickname ?? "")} wins`;
     const emblem = (i: number): M.Tile => {
       const p = s.players.get(seats[i]!.sessionId) as MahjonggPlayer | undefined;
-      return p && !p.isBot ? p.emblem : (COMPUTER_EMBLEM[seats[i]!.nickname] ?? M.FLOWER);
+      return p?.emblem ?? MAHJONGG_COMPUTERS[seats[i]!.nickname]?.emblem ?? M.FLOWER;
     };
     const totals = order.map((i) => `<li class="${i === me ? "me" : ""}">${tileHtml(emblem(i), { face: "p", quiet: true })}<b>${escapeHtml(seats[i]!.nickname)}</b><span>${seats[i]!.wins ? `${M.NUMBER_WORDS[seats[i]!.wins] ?? seats[i]!.wins} won` : ""}</span><strong>${signed(seats[i]!.score)}</strong></li>`).join("");
     const rows = history

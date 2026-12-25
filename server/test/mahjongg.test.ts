@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { defineRoom, defineServer } from "colyseus";
-import { LobbyMsg, MAHJONGG, MahjonggEngine as M, type MahjonggMine, MahjonggMsg, type MahjonggState, parseHistory, parseMine, parseResult, Phase, seatViewOf, ServerMsg } from "@backbone/shared";
+import { LobbyMsg, MAHJONGG, MAHJONGG_EMBLEMS, MahjonggEngine as M, type MahjonggMine, MahjonggMsg, type MahjonggState, parseHistory, parseMine, parseResult, Phase, seatViewOf, ServerMsg } from "@backbone/shared";
 import { MahjonggRoom } from "../src/games/mahjongg/MahjonggRoom.js";
 import { checkCard, loadSecretCards } from "../src/games/mahjongg/privateCard.js";
 import { checkSave, parseSave, type ParsedSave, serializeSave } from "../src/games/mahjongg/save.js";
@@ -484,6 +484,17 @@ describe("mah jongg room", function () {
     ben.send(MahjonggMsg.EMBLEM, { tile: 33 });
     await until(() => room.state.players.get(ben.sessionId).emblem === 33);
     assert.equal(room.state.players.get(ann.sessionId).emblem, 34);
+    const cal: any = await colyseus.connectTo(room, { nickname: "Cal" });
+    assert.equal(room.state.players.get(cal.sessionId).emblem, 0, "a newcomer gets a free one");
+  });
+
+  it("computers play as themselves when the host likes that, each with their own emblem", async () => {
+    const { room } = await start(["Ann"], { level: "themselves" });
+    const bots = [...room.state.players.values()].filter((p: any) => p.isBot) as any[];
+    assert.deepEqual(bots.map((b) => [b.nickname, b.level]), [["Junie", "easy"], ["Mae", "medium"], ["Otis", "hard"]]);
+    const emblems = [...room.state.players.values()].map((p: any) => p.emblem);
+    assert.equal(new Set(emblems).size, 4);
+    assert.ok(bots.every((b) => !MAHJONGG_EMBLEMS.includes(b.emblem)));
   });
 
   it("the host saves mid-game and opens it at a new table", async () => {

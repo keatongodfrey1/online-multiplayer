@@ -12,13 +12,13 @@ export interface Choice {
   ready?: boolean;
 }
 
-export function chooserHtml(title: string, choices: readonly Choice[], action: string): string {
+export function chooserHtml(title: string, choices: readonly Choice[], action: string, below = ""): string {
   return `<section class="ask"><h1>${title}</h1><div class="reel" role="group" aria-label="${title}">${choices
     .map(
       (c) => `<article class="pick" data-id="${c.id}"><div class="art" aria-hidden="true">${c.art}</div><h2>${c.name}</h2><div class="say">${c.text}</div>
         <button type="button" class="btn main" data-go="${action}" data-v="${c.id}">${c.go}</button></article>`
     )
-    .join("")}</div>${choices.length > 1 ? `<div class="step">${round("prev", "back", "The one before")}${round("next", "back", "The next one")}</div>` : ""}</section>`;
+    .join("")}</div>${choices.length > 1 ? `<div class="step">${round("prev", "back", "The one before")}${round("next", "back", "The next one")}</div>` : ""}${below}</section>`;
 }
 
 /** Bring the reel to life: starts at `now`, and the arrows and arrow keys move it. */

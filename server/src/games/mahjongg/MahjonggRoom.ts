@@ -16,8 +16,8 @@ import { randomBytes } from "node:crypto";
 import type { Client } from "colyseus";
 import type { Delayed } from "@colyseus/timer";
 import {
-  EndReason, MAHJONGG_CLOCKS, MAHJONGG_EMBLEMS, MAHJONGG_HANDS, MAHJONGG_LEVELS, MahjonggDiscard, MahjonggEngine as M, MahjonggEvent, MahjonggExposure,
-  type MahjonggClock, type MahjonggLevel, type MahjonggLookBack, type MahjonggMine, MahjonggMsg, MahjonggPlayer, MahjonggSeat, MahjonggState, Phase, type SeatOption,
+  computerLevel, EndReason, MAHJONGG_CLOCKS, MAHJONGG_COMPUTERS, MAHJONGG_COMPUTERS_PLAY, MAHJONGG_EMBLEMS, MAHJONGG_HANDS, MAHJONGG_LEVELS, MahjonggDiscard, MahjonggEngine as M, MahjonggEvent, MahjonggExposure,
+  type MahjonggClock, type MahjonggComputers, type MahjonggLevel, type MahjonggLookBack, type MahjonggMine, MahjonggMsg, MahjonggPlayer, MahjonggSeat, MahjonggState, Phase, type SeatOption,
 } from "@backbone/shared";
 import { BaseGameRoom } from "../../framework/BaseGameRoom.js";
 import { grantPrivateView, revokePrivateView } from "../../framework/privateState.js";
@@ -65,7 +65,7 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
   override allowLateJoin = true;
   override supportsReclaim = true;
   protected override supportsSaves = true;
-  protected override botNicknames = ["Junie", "Mae", "Otis", "Pearl", "Clover", "Maple"];
+  protected override botNicknames = Object.keys(MAHJONGG_COMPUTERS);
 
   /** Server only: racks, wall and all. */
   public engine: M.GameState | null = null;
@@ -110,7 +110,13 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
   private lostTime = 0;
 
   protected createPlayer(): MahjonggPlayer {
-    return new MahjonggPlayer();
+    const player = new MahjonggPlayer();
+    const taken = this.people().map((p) => p.emblem);
+    player.emblem = MAHJONGG_EMBLEMS.find((t) => !taken.includes(t)) ?? player.emblem;
+    return player;
+  }
+  private giveEmblem(bot: MahjonggPlayer): void {
+    bot.emblem = MAHJONGG_COMPUTERS[bot.nickname]?.emblem ?? bot.emblem;
   }
 
   private people(): MahjonggPlayer[] {
@@ -148,7 +154,7 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
     if (MAHJONGG_HANDS.includes(hands as number)) c.hands = hands as number;
     if (typeof safetyNet === "boolean") c.safetyNet = safetyNet;
     if (typeof clock === "string" && Object.hasOwn(MAHJONGG_CLOCKS, clock)) c.clock = clock as MahjonggClock;
-    if (MAHJONGG_LEVELS.includes(level as MahjonggLevel)) c.level = level as MahjonggLevel;
+    if (MAHJONGG_COMPUTERS_PLAY.includes(level as MahjonggComputers)) c.level = level as MahjonggComputers;
   }
 
   private handleLevel(client: Client, payload: unknown): void {
@@ -185,7 +191,8 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
 
   protected override onBotAdded(bot: MahjonggPlayer, options: unknown): void {
     const level = (options as { level?: unknown } | null)?.level;
-    bot.level = MAHJONGG_LEVELS.includes(level as MahjonggLevel) ? (level as MahjonggLevel) : this.state.config.level;
+    bot.level = MAHJONGG_LEVELS.includes(level as MahjonggLevel) ? (level as MahjonggLevel) : computerLevel(bot.nickname, this.state.config.level);
+    this.giveEmblem(bot);
   }
 
   // ---- start and saves ------------------------------------------------------------
@@ -255,6 +262,7 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
     this.state.secretCard = M.getCard(config.cardId).secret;
   }
   protected override onLoadedBotSeated(bot: MahjonggPlayer, saved: SaveSeat): void {
+    this.giveEmblem(bot);
     bot.level = saved.level;
   }
   protected override serializeSave(): object | null {

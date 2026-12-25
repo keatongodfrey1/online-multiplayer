@@ -2,13 +2,13 @@
 import "./mahjongg.css";
 import type { Room } from "@colyseus/sdk";
 import {
-  LobbyMsg, type MahjonggClock, type MahjonggConfig, MahjonggEngine as M, type MahjonggLevel, MAHJONGG_CARD_IDS, MAHJONGG_EMBLEMS, MAHJONGG_LEVELS, MahjonggMsg, type MahjonggPlayer, type MahjonggState,
+  computerLevel, LobbyMsg, MAHJONGG_COMPUTERS, type MahjonggClock, type MahjonggComputers, type MahjonggConfig, MahjonggEngine as M, type MahjonggLevel, MAHJONGG_CARD_IDS, MAHJONGG_EMBLEMS, MAHJONGG_LEVELS, MahjonggMsg, type MahjonggPlayer, type MahjonggState,
 } from "@backbone/shared";
 import { escapeHtml } from "../../framework/dom.js";
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { type Choice, chooserHtml, wireReel } from "./chooser.js";
 import { listed } from "./controls.js";
-import { COMPUTER_EMBLEM, placeCard, row, terrace, topBar } from "./front.js";
+import { placeCard, row, terrace, topBar } from "./front.js";
 import { prefs, setPrefs } from "./prefs.js";
 import { forgetTable, keepTable, keptTable, takePlan } from "./saves.js";
 import { btn, round } from "./scene.js";
@@ -18,7 +18,9 @@ import { tileHtml } from "./tiles.js";
 
 type Page = "card" | "rules" | "length" | "table";
 const ORDER: readonly Page[] = ["card", "rules", "length", "table"];
-const COMPUTERS = ["Junie", "Mae", "Otis", "Pearl", "Clover", "Maple"];
+const COMPUTERS = Object.keys(MAHJONGG_COMPUTERS);
+/** How the free chairs play, as the host picks it. */
+const PLAY: [MahjonggComputers, string][] = [["easy", "All gently"], ["themselves", "As themselves"], ["hard", "All sharply"]];
 
 export class LobbyScreen implements GameView {
   private room!: Room<any, MahjonggState>;
@@ -46,7 +48,8 @@ export class LobbyScreen implements GameView {
         forgetTable(plan.code);
       }
     }
-    room.send(MahjonggMsg.EMBLEM, { tile: prefs().emblem });
+    const { emblem } = prefs();
+    if (emblem !== null) room.send(MahjonggMsg.EMBLEM, { tile: emblem });
     this.el.addEventListener("click", this.onClick);
     document.addEventListener("keydown", this.onKey);
     room.onStateChange(this.paint);
@@ -108,7 +111,7 @@ export class LobbyScreen implements GameView {
     else {
       const c = this.choices();
       now = c.now;
-      html = `${chooserHtml(c.title, c.list, "choose")}${this.page === "length" ? this.clockRow() : ""}${topBar("Back")}`;
+      html = `${chooserHtml(c.title, c.list, "choose", this.page === "length" ? this.clockRow() : "")}${topBar("Back")}`;
     }
     html = terrace(this.page) + html + this.sheetHtml();
     if (html === this.painted) return;
@@ -139,19 +142,19 @@ export class LobbyScreen implements GameView {
       if (!p) {
         const name = fill[i - all.length];
         if (!name) return placeCard({ name: "Free", line: "nobody yet", emblem: null, cls: `${cls} empty` });
-        return placeCard({ name, line: `will play, ${LEVEL_WORDS[s.config.level][1].replace("plays ", "")}`, emblem: COMPUTER_EMBLEM[name] ?? M.FLOWER, cls: `${cls} empty`, ...(host ? { go: "chair", v: name } : {}) });
+        return placeCard({ name, line: `computer, ${LEVEL_WORDS[computerLevel(name, s.config.level)][1]}`, emblem: MAHJONGG_COMPUTERS[name]!.emblem, cls: `${cls} empty`, ...(host ? { go: "chair", v: name } : {}) });
       }
       const line = p.isBot ? `computer, ${LEVEL_WORDS[p.level][1]}` : [p.sessionId === this.ctx.mySessionId ? "you" : p.connected ? "here" : "away", p.isHost ? "host" : ""].filter(Boolean).join(", ");
       const mine = p.sessionId === this.ctx.mySessionId;
-      return placeCard({ name: p.nickname, line, emblem: p.isBot ? (COMPUTER_EMBLEM[p.nickname] ?? M.FLOWER) : p.emblem, cls, ...(mine || host ? { go: "who", v: p.sessionId } : {}) });
+      return placeCard({ name: p.nickname, line, emblem: p.emblem, cls, ...(mine || host ? { go: "who", v: p.sessionId } : {}) });
     };
     const missing = this.missing();
     const hostName = all.find((p) => p.isHost)?.nickname ?? "the host";
     const middle = s.loadedSave
-      ? `<p>Your table is still set. ${missing.length ? `Still to come: ${escapeHtml(listed(missing))}. The code is new, so send it again.` : "Everyone is here."}</p>`
+      ? `<p>${missing.length ? `Your table is still set. Still to come: ${escapeHtml(listed(missing))}.` : "Your table is still set, and everyone is here."}</p>`
       : `<p>${escapeHtml(tableLine(s.config))}.</p>`;
     return `<main class="settable">${[2, 3, 1, 0].map(seat).join("")}
-      <section class="invite"><p class="lead">Friends join with this code</p><h1 class="bigcode" aria-label="Code ${s.roomCode.split("").join(" ")}">${escapeHtml(s.roomCode)}</h1>
+      <section class="invite"><p class="lead">Friends join with this ${s.loadedSave && missing.length ? "new " : ""}code</p><h1 class="bigcode" aria-label="Code ${s.roomCode.split("").join(" ")}">${escapeHtml(s.roomCode)}</h1>
         <button type="button" class="link" data-go="copy">${this.note || "Copy the invitation"}</button>${middle}
         <div class="row">${host ? `${s.loadedSave ? btn("clearsave", "New table") : btn("changetable", "Change")}${btn("start", "Start", "main", missing.length ? "disabled" : "")}` : `<p class="lead" aria-live="polite">Waiting for ${escapeHtml(hostName)} to start</p>`}</div></section></main>${topBar("Leave the table")}`;
   }
@@ -163,7 +166,7 @@ export class LobbyScreen implements GameView {
     let inner = "";
     if (kind === "help") inner = helpSheet(v);
     if (kind === "leave") inner = `<h2>Leave the table?</h2><p>${this.isHost() ? "Somebody else who is here becomes the host." : "You can come back with the same code."}</p><div class="row">${btn("leavenow", "Leave")}</div>`;
-    if (kind === "chair") inner = `<h2>${v}'s chair</h2><p>A friend can sit here until you start. Otherwise a computer called ${v} plays. How should the computers on free chairs play?</p>${levels("fill", this.state.config.level)}`;
+    if (kind === "chair") inner = `<h2>${v}'s chair</h2><p>A friend can sit here until you start. Otherwise ${v} plays, a computer. How should the computers on free chairs play?</p><div class="opts">${PLAY.map(([id, label]) => `<button type="button" class="opt" data-go="fill" data-v="${id}" aria-pressed="${id === this.state.config.level}">${label}</button>`).join("")}</div><p class="also">As themselves: Junie plays gently, Mae steadily, Otis sharply.</p>`;
     if (kind === "who") {
       const p = this.state.players.get(v) as MahjonggPlayer | undefined;
       if (!p) return "";
@@ -196,7 +199,11 @@ export class LobbyScreen implements GameView {
         return this.reel.move(go === "next" ? 1 : -1);
       case "choose":
         if (this.page === "card") config({ cardId: v });
-        else if (this.page === "rules") config({ safetyNet: v === "learning" });
+        else if (this.page === "rules") {
+          const safetyNet = v === "learning";
+          // Gentle company while learning, everybody as themselves at an official table. The host can change it.
+          config({ safetyNet, ...(safetyNet !== this.state.config.safetyNet ? { level: safetyNet ? "easy" : "themselves" } : {}) });
+        }
         else config({ hands: Number(v) });
         this.page = ORDER[ORDER.indexOf(this.page) + 1]!;
         break;
@@ -227,7 +234,7 @@ export class LobbyScreen implements GameView {
         this.sheet = `who|${v}`;
         break;
       case "fill":
-        config({ level: v.split("|")[1] as MahjonggLevel });
+        config({ level: v as MahjonggComputers });
         this.sheet = "";
         break;
       case "level": {

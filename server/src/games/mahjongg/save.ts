@@ -10,7 +10,7 @@
  * What comes out is checked field by field all the same.
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { MAHJONGG_CLOCKS, MAHJONGG_HANDS, MAHJONGG_LEVELS, MahjonggEngine as M, type MahjonggClock, type MahjonggConfig, type MahjonggLevel } from "@backbone/shared";
+import { MAHJONGG_CLOCKS, MAHJONGG_COMPUTERS_PLAY, MAHJONGG_HANDS, MAHJONGG_LEVELS, MahjonggEngine as M, type MahjonggClock, type MahjonggConfig, type MahjonggLevel } from "@backbone/shared";
 import type { FrameworkSaveSeat } from "../../framework/BaseGameRoom.js";
 
 export interface SaveSeat extends FrameworkSaveSeat {
@@ -96,7 +96,7 @@ export function checkSave(raw: unknown): ParsedSave {
     hands: oneOf(c.hands, MAHJONGG_HANDS),
     safetyNet: bool(c.safetyNet),
     clock: oneOf(c.clock, Object.keys(MAHJONGG_CLOCKS) as MahjonggClock[]),
-    level: oneOf(c.level, MAHJONGG_LEVELS),
+    level: oneOf(c.level, MAHJONGG_COMPUTERS_PLAY),
   };
   const seats = four(o.seats, (x): SaveSeat => {
     const s = obj(x);

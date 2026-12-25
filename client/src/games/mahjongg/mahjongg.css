@@ -151,7 +151,7 @@
 .mj .sheet>div { max-width:520px;max-height:100%;padding:0;overflow:visible;display:flex }
 .mj .sheet>div:not(:has(.paper)), .mj .paper { padding:40px 44px 38px }
 .mj .sheet>div:not(:has(.paper)) { display:block }
-.mj .paper { flex:1;overflow:auto;overscroll-behavior:contain;margin:18px 0;padding:22px 44px 20px;scrollbar-width:thin;scrollbar-color:#b98f45 transparent }
+.mj .paper { flex:1;overflow:auto;overscroll-behavior:contain;margin:30px 0;padding:10px 44px 8px;-webkit-mask:linear-gradient(#0000,#000 12px calc(100% - 14px),#0000);mask:linear-gradient(#0000,#000 12px calc(100% - 14px),#0000);scrollbar-width:thin;scrollbar-color:#b98f45 transparent }
 .mj .sheet .close { left:-6px;top:-8px }
 .mj .sheet p+p, .mj .sheet ul, .mj .sheet ol { margin-top:8px }
 .mj .sheet ul, .mj .sheet ol { padding-left:20px }
@@ -207,7 +207,7 @@
 }
 @media(max-width:480px) {
 .mj .sheet { padding:12px }
-.mj .paper { padding-left:28px;padding-right:26px }
+
 .mj .sheet>div:not(:has(.paper)) { padding:34px 30px 32px }
 .mj .sheet .close { left:-2px;top:-4px }
 }
@@ -250,9 +250,9 @@
 .mj .stage .round, .mj .round.tl, .mj .round.tr, .mj .round.close { position:absolute }
 .mj .step .round:last-child svg { transform:scaleX(-1) }
 .mj .round:disabled { opacity:.35;cursor:default }
-.mj .iam { position:absolute;left:50%;bottom:14px;translate:-50% 0;display:flex;align-items:center;gap:9px;min-height:44px;--w:24px;white-space:nowrap }
+.mj .iam { align-self:center;flex:none;max-width:calc(100% - 20px);display:flex;align-items:center;gap:9px;min-height:44px;--w:24px;white-space:nowrap }
 .mj .iam b, .mj .place b { font-weight:500 }
-.mj .under-reel { display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 20px;position:absolute;left:0;right:0;bottom:10px;padding:0 12px }
+.mj .under-reel { display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 20px;align-self:center;flex:none }
 .mj .paperform { position:absolute;left:50%;top:50%;translate:-50% -50%;width:min(470px,calc(100% - 24px));max-height:calc(100% - 20px);display:flex;flex-direction:column;align-items:center;gap:9px;text-align:center;padding:44px 44px 40px;isolation:isolate;filter:drop-shadow(0 14px 20px #3b210c59) }
 .mj .paperform::before, .mj .invite::before, .mj .scorecard::before { content:"";position:absolute;inset:0;z-index:-1;border:52px solid transparent;border-image:url(/games/mahjongg/panel.webp) 100 fill/52px stretch }
 .mj .paperform h1 { padding:0 }
@@ -313,7 +313,6 @@
 .mj .pick .art { grid-row:1/span 3 }.mj .pick h2 { font-size:24px }.mj .pick .btn { justify-self:start }
 .mj .pick .lines3 .print { font-size:16px }
 .mj .step { position:absolute;left:8px;right:8px;top:50%;justify-content:space-between;pointer-events:none }.mj .step .round { pointer-events:auto }
-.mj .iam { bottom:0 }.mj .under-reel { bottom:0 }
 .mj .settable { gap:6px 14px;padding:6px 62px;grid-template-columns:minmax(0,1fr) minmax(0,390px) minmax(0,1fr) }
 .mj .invite { padding:26px 38px 22px;gap:0 }.mj .invite .bigcode { font-size:40px }.mj .place { min-height:44px;min-width:0 }.mj .invite .row { margin-top:4px }
 .mj .paperform { padding:24px 34px 20px;gap:4px }.mj .paperform h1 { font-size:26px }.mj .emblems { margin:0;grid-template-columns:repeat(8,auto);--w:32px;gap:8px }
@@ -328,8 +327,8 @@ body:has(.mj) .overlay-box button.primary { border-image-source:url(/games/mahjo
 .mj input:not([type=checkbox]):focus-visible { outline:0;border-bottom:3px solid var(--coral) }
 .mj .hello h1, .mj .ask>h1 { text-shadow:0 0 5px #fffaf0,0 0 16px #fffaf0,0 0 30px #fffaf0 }
 .mj .iam, .mj .under-reel { border:7px solid transparent;border-image:url(/games/mahjongg/plate.webp) 18 fill/7px stretch;padding:0 10px }
-.mj .under-reel { left:50%;right:auto;translate:-50% 0;width:max-content;max-width:calc(100% - 12px) }
-@media(orientation:landscape) and (min-height:561px) { .mj .hello { padding-top:20vh }.mj .iam, .mj .under-reel { bottom:16vh } }
+.mj .under-reel { max-width:calc(100% - 12px) }
+@media(orientation:landscape) and (min-height:561px) { .mj .hello { padding-top:20vh } }
 .mj .note { z-index:6;padding-top:5px;padding-bottom:6px }
 .mj .tight .note { padding-top:0;padding-bottom:1px }
 .mj .tight .note .ln { gap:0 }
@@ -346,3 +345,38 @@ body:has(.mj) .overlay-box button.primary { border-image-source:url(/games/mahjo
 .mj .tight .note:not(:has(.ln button)) { padding-top:6px;padding-bottom:7px }
 @media(max-width:380px) { .mj .acts.crowded { gap:3px }.mj .acts.crowded .btn { padding:0 11px 2px } }
 .mj .note .ln:empty { display:none }
+.mj .paper { scrollbar-gutter:auto }
+@media(max-width:480px) { .mj .paper { padding-left:36px;padding-right:36px } }
+.mj .btn.notyet { color:#22363fa6;filter:drop-shadow(0 2px 2px #5b3a2030) }
+.mj .btn.notyet::before { opacity:.62 }
+@media(max-height:400px) and (orientation:landscape) {
+.mj .invite .lead:first-child { display:none }
+.mj .invite { padding:22px 38px 18px }.mj .invite p { line-height:1.22 }
+.mj .place { min-height:38px;border-width:7px }.mj .settable { gap:4px 12px }
+}
+@media(max-height:340px) and (orientation:landscape) {
+.mj .pick { padding:18px 30px 14px }.mj .pick .say { line-height:1.22;font-size:16px }.mj .ask>h1 { font-size:22px }.mj .ask { padding:2px 0 }
+.mj .invite { padding:16px 38px 12px }.mj .invite .bigcode { font-size:32px }.mj .link { min-height:32px }.mj .place .who { font-size:16px;line-height:1.05 }.mj .settable { padding-top:2px;padding-bottom:2px }
+.mj .pick li+li { margin-top:0 }
+}
+@media(max-width:380px) and (max-height:580px) { .mj .invite { padding:32px 34px 26px;gap:2px }.mj .invite p { line-height:1.25;font-size:16px }.mj .settable { gap:6px } }
+@media(max-height:340px) and (orientation:landscape) { .mj .reel { padding-top:0;padding-bottom:24px }.mj .pick .btn { margin-top:2px;height:38px } }
+@media(max-height:340px) and (orientation:landscape) { .mj .pick ul { font-size:15px;line-height:1.12 } }
+.mj .pick .btn, .mj .reel { flex:none }
+.mj .place .who b { display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.mj .scorecard thead th { max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+@media(max-width:620px) {
+/* The hand's name gets a line of its own above the four numbers. */
+.mj .scorecard .paper { padding:6px 36px }
+.mj .scorecard table, .mj .scorecard thead, .mj .scorecard tbody { display:block }
+.mj .scorecard tr { display:grid;grid-template-columns:22px repeat(4,minmax(0,1fr));border-top:1px solid #b98f4533 }
+.mj .scorecard tbody tr>:nth-child(2) { grid-column:2/-1 }.mj .scorecard tbody tr>:nth-child(3) { grid-column:2 }
+.mj .scorecard thead tr { border:0 }.mj .scorecard thead tr>:first-child { font-size:0 }.mj .scorecard thead td { display:none }
+.mj .scorecard td { border:0;padding:2px 3px }.mj .scorecard th { padding:3px 3px }
+}
+.mj .hand1>div { flex:1 }
+@media(max-width:480px) { .mj .hand1 .print { gap:0 8px;font-size:19px }.mj .hand1 { gap:8px } }
+@media(orientation:portrait) and (max-height:590px) {
+.mj .ask { gap:4px;padding:6px 0 }.mj .ask>h1 { font-size:24px;padding:0 58px }
+.mj .pick { padding:26px 30px 22px;gap:4px }.mj .pick .art { min-height:58px }.mj .pick h2 { font-size:25px }.mj .pick .say { line-height:1.28 }
+}

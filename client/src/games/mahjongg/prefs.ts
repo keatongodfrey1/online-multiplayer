@@ -8,14 +8,14 @@ export interface Prefs {
   /** Used tiles: sorted while learning and on phones, a loose pile at official tables, or always one of them. */
   floor: "auto" | "sorted" | "loose";
   calm: boolean;
-  /** The tile that stands for you. */
-  emblem: M.Tile;
+  /** The tile that stands for you, once you have chosen one. */
+  emblem: M.Tile | null;
   /** Small explanations that have been given once. */
   told: string[];
 }
 
 const KEY = "mahjongg:prefs";
-const FRESH: Prefs = { words: true, coach: "guide", floor: "auto", calm: false, emblem: 34, told: [] };
+const FRESH: Prefs = { words: true, coach: "guide", floor: "auto", calm: false, emblem: null, told: [] };
 
 export function parsePrefs(raw: string | null): Prefs {
   try {

@@ -16,5 +16,3 @@ export const placeCard = (o: { name: string; line: string; emblem: M.Tile | null
     ? `<button type="button" class="place ${o.cls ?? ""}" data-go="${o.go}" data-v="${o.v ?? ""}">${inner}</button>`
     : `<div class="place ${o.cls ?? ""}">${inner}</div>`;
 };
-/** Computers get the emblem that suits them until their portraits are painted. */
-export const COMPUTER_EMBLEM: Record<string, M.Tile> = { Junie: 34, Mae: 28, Otis: 18 };

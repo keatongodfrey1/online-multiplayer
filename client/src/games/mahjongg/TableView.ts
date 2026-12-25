@@ -12,7 +12,7 @@ import {
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { setMuted, turnChime } from "../../framework/turnAlert.js";
 import { type Advice, adviceFrom, arrived, question, speaks } from "./coach.js";
-import { type Controls, controlsFor, lineFor, passFrom, passTo } from "./controls.js";
+import { type Controls, controlsFor, lineFor, listed, passFrom, passTo } from "./controls.js";
 import { diceHtml, openingHtml } from "./dice.js";
 import { type Plan, plan } from "./layout.js";
 import { Motion, type Place } from "./motion.js";
@@ -714,7 +714,7 @@ export class TableView implements GameView {
     this.controls = view
       ? controlsFor(view, {
           picked: this.pickedTiles(), calls: mine?.calls ?? [], win: mine?.win ?? false, tookBack: this.tookBackIn === this.turnKey(), paused: !!this.state.pausedBy,
-          choosing: pic.seats.flatMap((s, i) => (s.choosing ? [i] : [])),
+          choosing: pic.seats.flatMap((s, i) => (s.choosing && !s.computer ? [i] : [])),
         })
       : null;
     const c = this.controls;
@@ -847,9 +847,9 @@ export class TableView implements GameView {
     const view = this.view();
     const last = this.state.hand >= this.state.config.hands;
     const done = view && !view.asked;
-    const waiting = pic.seats.filter((s, i) => s.choosing && i !== pic.me).map((s) => s.name);
+    const waiting = pic.seats.filter((s, i) => s.choosing && !s.computer && i !== pic.me).map((s) => s.name);
     const button = done || this.playing ? "" : btn("ready", last ? "The score card" : "Next hand", "main");
-    const note = done ? (waiting.length ? `Waiting for ${esc(waiting.join(", "))}` : "One moment") : "";
+    const note = done ? (waiting.length ? `Waiting for ${esc(listed(waiting))}` : "One moment") : "";
     this.set("over", overHtml(this.P, pic, this.overIsNew, button, note));
   }
 
@@ -1008,6 +1008,8 @@ export class TableView implements GameView {
     };
     switch (go) {
       // The table
+      case "needthree":
+        return this.say("Choose three tiles first.");
       case "pass":
         return this.act({ type: "PASS", tiles });
       case "courtesy":
