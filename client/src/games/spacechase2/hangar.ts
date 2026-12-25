@@ -29,6 +29,7 @@ import {
 } from "@backbone/shared";
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { escapeAttr, escapeHtml } from "../../framework/dom.js";
+import { flashToast } from "../../framework/turnAlert.js";
 import { loadSaveSlots, writeSaveSlots } from "../../framework/saveSlots.js";
 import { DEMO_ART, demoHtml, playDemo } from "./abilityDemo.js";
 import { ART, cardArt, shipSvg } from "./boardSvg.js";
@@ -70,6 +71,7 @@ export class HangarScreen implements GameView {
   private rule = "turnLimit";
   private asking: "leave" | "" = "";
   private note = "";
+  private offLoadFailed?: () => void;
   private dragFrom: { x: number; id: number } | null = null;
   private dragged = false;
   private wheelAt = 0;
@@ -104,6 +106,10 @@ export class HangarScreen implements GameView {
     this.el.addEventListener("wheel", this.onWheel, { passive: true });
     document.addEventListener("keydown", this.onKey);
     room.onStateChange(this.onState);
+    this.offLoadFailed = room.onMessage(SC2Msg.LOAD_FAILED, () => {
+      play("bad");
+      flashToast(root, "That saved race can't be opened.");
+    });
     for (const src of DEMO_ART) new Image().src = src;
     installAudioUnlock();
     wantMusic(true);
@@ -113,6 +119,7 @@ export class HangarScreen implements GameView {
   unmount(): void {
     document.removeEventListener("keydown", this.onKey);
     this.room.onStateChange.remove(this.onState);
+    this.offLoadFailed?.();
     wantMusic(false);
     this.el.remove();
   }
@@ -510,7 +517,7 @@ export class HangarScreen implements GameView {
       <div class="sc2-hud">
         <div class="sc2-coderow"><span>Code</span><b class="sc2-code">${escapeHtml(s.roomCode)}</b><button class="sc2-framebtn" data-go="copy">${this.note || "Copy link"}</button></div>
         <p class="sc2-hudline">${line}</p>
-        ${host ? artButton("launch", "launch", "Launch", need > 0) : ""}
+        ${host ? artButton("launch", "launch", "Launch", need > 0 && !staged) : ""}
         ${controls}
       </div>`;
   }

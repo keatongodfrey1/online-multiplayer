@@ -194,6 +194,8 @@ export function describeEvent(e: GameEvent, name: (id: string | null | undefined
       row.text = `${name(e.player)} keeps the ${cardName(e.card)} for later.`;
       return row;
     case "KEPT_CARD_USED":
+      // The BLOCK event just before it already said so.
+      if (sc2CardKey(e.card) === "shield_generator") return null;
       row.player = e.player;
       row.card = e.card;
       row.text = `${name(e.player)} uses the ${cardName(e.card)}.`;
@@ -210,7 +212,7 @@ export function describeEvent(e: GameEvent, name: (id: string | null | undefined
       row.amount = e.amount;
       row.card = e.card ?? 0;
       row.detail = e.ability ?? "";
-      row.text = `${name(e.player)} loses ${turns(e.amount)}${via(e.card, e.ability)}${e.total > e.amount ? ` (${turns(e.total)} to sit out)` : ""}.`;
+      row.text = e.amount <= 0 ? `${name(e.player)} is already losing ${turns(e.total)}.` : `${name(e.player)} loses ${turns(e.amount)}${via(e.card, e.ability)}${e.total > e.amount ? ` (${turns(e.total)} to sit out)` : ""}.`;
       return row;
     case "EXTRA_TURNS":
       row.player = e.player;
@@ -273,7 +275,14 @@ export function describeEvent(e: GameEvent, name: (id: string | null | undefined
       row.player = e.player;
       row.card = e.card ?? 0;
       row.detail = e.reason;
-      row.text = `${e.card ? cardName(e.card) : "That"} has no effect: ${e.reason}.`;
+      row.text =
+        e.reason === "on_start"
+          ? `${name(e.player)} is safe on Start.`
+          : e.reason === "all_on_start"
+            ? `Everyone is safe on Start.`
+            : e.reason === "both_on_start"
+              ? `Both ships are on Start, so there is nothing to swap.`
+              : `${e.card ? cardName(e.card) : "That"} has no effect: ${e.reason}.`;
       return row;
     case "DECK_RESHUFFLED":
       row.amount = e.deckSize;

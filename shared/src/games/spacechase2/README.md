@@ -14,7 +14,7 @@ Rule rulings decided with the owner (Dec 20, 2026), beyond the design doc:
 
 Online-play decisions (Dec 21, 2026), for the room (phase 2):
 - A player who leaves and doesn't reconnect within the framework's grace period is taken over by an Easy bot; anyone who joins with the room code can take that ship back. A player whose connection drops is flown by the bot after 8 s until they reconnect.
-- Choice timer defaults to 60 s (options Off/10/20/30/45/60; the host can change it). On timeout the game plays for that player: it rolls, picks a legal target/option for them, and answers Shield prompts with Keep (`defaultAction`).
+- Choice timer defaults to 60 s (options Off/10/20/30/45/60; the host can change it). On timeout the game plays for that player: it rolls, goes itself on a "you or send" card only if that moves it forward, picks a random other player for everything else, and answers Shield prompts with Keep (`defaultAction`).
 - Satellite's peek and the deck order are private to the drawer (others only see that the deck is being rearranged).
 - The game ends as soon as one ship reaches 100; everyone else is ranked by position (`standings`).
 
@@ -25,6 +25,18 @@ How the room works (phase 2):
 - Show, don't hide: every engine event becomes a public `SC2Event` with a ready-made line naming the players. The Satellite peek is sent only to the drawer (`SC2Msg.PEEK`) and re-sent after a refresh.
 - Phase 3 view (`client/src/games/spacechase2/`): `track.ts` lays 100 pads along a winding route that climbs up the screen (tested: pads never overlap, the route always climbs); `boardSvg.ts` lays the artist's tiles, tubes, trails, dock and gate along it (split into bands so the view can hide what's off screen); `SpaceChase2View.ts` plays every public event in order from a queue (dice tumble, hop-by-hop moves, tube and black-hole flights, warps, CRASH!, card flips) with a camera that follows the action; `sfx.ts` synthesizes the sound effects and music (per-device switches, unlocked by the first tap).
 - Timing is one shared table, `pacing.ts`: the client paces each animation by it, and the room waits that long (`busyUntil`) before a computer acts or a countdown starts, so nobody's clock runs while the board is still moving. Ships are drawn from the animation's positions, and your own prompt appears only once the queue has finished.
+
+Fix round (Dec 24, 2026):
+- **Never ahead of the board.** The panels draw from `seen` and `playedSeq` in the view (the race as of the last event played), not from live state. A new badge or counter must be read from `seen` and updated in `see()`, or it will give away a roll before the dice land.
+- **History** (`history.ts`) is built from `state.history` (`SC2HistoryEntry`: public facts, no text), filed by round and turn. It travels in the save as an optional, checked field; a bad one is dropped and the race still loads. A new event type that belongs there goes in `SC2_HISTORY_TYPES`.
+- **Reading a card**: `CARD_DRAWN.amount` is how long a person may read (`SC2_CARD_WAIT_MS`), 0 for a computer. OK sends `SC2Msg.CARD_OK`; the room then pulls `busyUntil` and every deadline in, and `cardOkSeq` lets the other screens move on. A card always shows for at least `sc2CardMinMs`.
+- The Satellite's cards (`SC2Msg.PEEK`) arrive *before* the prompt that asks about them, so the view must not clear them while it waits.
+- A save with a full history is far over Colyseus's 4 KB message limit; `server/src/transport.ts` raises it.
+- **Pause** stops `clock.ts`, which every animation on the board runs on. Use `this.clock`, never `setTimeout` or `performance.now()`, for anything that plays on the board.
+- **Winner's screen**: the time starts once the last move has been shown. Continue counts per player; the race ends when every connected person has tapped it or the time runs out.
+- **Leaving**: the race goes on while one person is still in it (`endsWhenPlayerLeaves`).
+- **Signs** (`signs.ts`) place the tube and black hole signs and the name tags; tests check none covers a space number. The board can be dragged; `look` in the view holds where the player is looking, and their own move brings the camera back.
+- Tests script the dice with the room's `seed` option, which only works when `SpaceChase2Room.allowSeed` is on.
 
 How it looks (Dec 22, 2026): everything on this game's screens should look like a pixel-art video game, never a plain web page. The owner picked the "Big Move" card style.
 - Type is three pixel fonts in `client/public/games/spacechase2/fonts/` (Jersey 25 for titles and big numbers, 15 for text, 10 for small print; SIL Open Font License). `.sc2-chrome` is the metal title style.
