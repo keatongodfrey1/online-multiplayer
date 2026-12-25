@@ -21,6 +21,8 @@ export interface TitleScreenContext {
   startAt: "title" | "menu";
   /** Something to tell the player ("You were removed from the game by the host."). */
   notice?: string;
+  /** The game this page can't get back into, because the server no longer has it (see GameDefinition.hasCopy). */
+  lostCode?: string;
   /** Create a room / join one by code. Success replaces the screen; failure rejects with a readable message. */
   create(nickname: string): Promise<void>;
   join(code: string, nickname: string): Promise<void>;
@@ -53,6 +55,14 @@ export interface GameDefinition {
    * its cleanup. Without one, Game Night creates the room straight away.
    */
   openTitleScreen?(root: HTMLElement, ctx: TitleScreenContext): () => void;
+  /**
+   * Does this device have its own copy of game `code`? If a page can't get back
+   * into it because the server no longer has it, the player then goes to the
+   * game's title screen (lostCode), which can offer the copy.
+   */
+  hasCopy?(code: string): boolean;
+  /** What to tell a player whose game the server no longer has (and who has no copy). */
+  goneNotice?: string;
   /**
    * Optional full-screen lobby and results, drawn entirely by the game: Game
    * Night then shows no page, header or card of its own around it, in any

@@ -143,6 +143,12 @@ export class GameClient {
   }
 }
 
+/** The server answered, and has no such game (it ended, or the server restarted). */
+export function isGameGone(error: unknown): boolean {
+  const msg = ((error as { message?: string })?.message || "").toLowerCase();
+  return msg.includes("not found") || msg.includes("no longer exists") || msg.includes("has been disposed");
+}
+
 /** Map a join failure to a message a player can act on. */
 /** The server said no to the name, so asking for another one helps. */
 export function isNameProblem(error: unknown): boolean {
