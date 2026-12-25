@@ -29,24 +29,24 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 
 | Game | State |
 |---|---|
-| Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs, none of which crash or freeze a race. **Waiting for the owner to choose what gets fixed.** |
-| Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64, with the 12 review fixes the owner approved. It merges after 71 and 67. Five art runs are left. |
+| Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs. The owner approved fixing all 22 plus four improvements (new history, board signs, looking around the board, bigger dice); they are on the pull request from branch `claude/spacechase2-review`. |
+| Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64, with the 12 review fixes the owner approved. It merges after 71. Five art runs are left. |
 | The Perfect Palace (`perfectpalace`) | Gameplay review in progress. Likely the next overhaul. |
 | Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. The owner chose a new version, **Fade**. Shared bugs first, then its rules. Look not chosen yet. |
 | Catan, Splendor, Paper.io, Arena | Not started. They open Game Night's old lobby after START. |
 | Old Space Chase (`spacechase`) | Kept on purpose, with no arcade cabinet. Don't delete it until the owner asks. |
 
-## Space Chase: suggested next round
+## Space Chase: fix round (Dec 24, 2026)
 
-Not approved yet. None of it needs new art.
+Approved by the owner: "fix all 22 bugs and make the four improvements". How each part works now is in `shared/src/games/spacechase2/README.md`.
 
-- Fix the 22 bugs. The biggest: the top bar and history reveal a roll before the dice land; the history is hidden with 6 players and on phones; one player leaving ends a 2-player race; the winner can miss the victory screen; a minute offline drops players at the menu with no message; a save can't be opened after one player draws a third 6-7 card.
-- Rebuild the history: ship pictures, dice, from and to spaces, and "Since your last turn" at the top.
-- Put signs on the board showing where each tube and black hole leads.
-- Let players drag the board to look around, or tap a pilot to jump to their ship.
-- Give the dice a bigger moment, with the total shown.
+- A race now goes on when someone leaves, even with 2 players: a computer flies their ship and they can come back with the code.
+- A card someone is reading waits up to 8 seconds (6 on Fast, 4 on Turbo), and everyone waits together.
+- Continue on the winner's screen moves on only the player who taps it.
+- When you pick a player, your own ship is last in the list.
+- Lost connections: every game now keeps trying for as long as the seat is held, then offers Rejoin.
 
-Later ideas: three zones on the board (needs new art), faster races with 5 or 6 players, a stronger Afterburner. The last two change how the game plays.
+Ideas from the review that are **not approved**: three zones on the board (needs new art), faster races with 5 or 6 players, a stronger Afterburner or Tube Rider, card and ability wording, rematch changes, invite links. Several of these change how the game plays.
 
 ## Tic-Tac-Toe becomes Fade: decided so far
 
@@ -64,7 +64,7 @@ Later ideas: three zones on the board (needs new art), faster races with 5 or 6 
 - **Still to generate:** 19 event scenes, six action words, card back, two splash cards, shop background. Prompts are ready in `art-prompts/water-fight-cards-events.md`. The image generator hit its usage limit on Dec 24.
 - **Font:** the owner picked option A, Knewave for headings and Barlow Condensed for small text. It's in the game.
 - **Review fixes (Dec 24):** the owner approved numbers 1 to 8, 10, 12, 13 and 16 of the independent review, and they are built on pull request 64. That includes one rule change (no Triple Splash or Splash Zone with 2 players) and an Easy computer player. Numbers 9, 11, 14, 15 and 17 to 28 are not approved.
-- **Long saves** open only once pull request 67 is in: it raises the server's message size. Every other change works without it.
+- **Long saves** open again now that the server takes bigger messages (pull request 67).
 - **Not checked:** a real phone or iPad mini.
 
 ## The Perfect Palace: decided so far

@@ -68,7 +68,10 @@ interface Live {
 /** Effects on the board, in world units. Call update() every animation frame. */
 export class BoardFx {
   private live = new Set<Live>();
-  constructor(private readonly layer: SVGGElement) {}
+  constructor(
+    private readonly layer: SVGGElement,
+    private readonly now: () => number,
+  ) {}
 
   /** Returns a function that ends the effect early. */
   spawn(name: FxName, at: { x: number; y: number; angle?: number }, o: FxOptions): () => void {
@@ -77,14 +80,15 @@ export class BoardFx {
     const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
     g.setAttribute("class", "sc2-fx1");
     g.innerHTML = `<svg x="${-o.size / 2}" y="${-h / 2 + (o.behind ?? 0)}" width="${o.size}" height="${h}" viewBox="0 0 1 ${ratio}" preserveAspectRatio="none" overflow="hidden"><image href="${fxUrl(name)}" width="${frames}" height="${ratio}" preserveAspectRatio="none"/></svg>`;
-    const item: Live = { g, strip: g.firstElementChild as SVGSVGElement, at: at as Follow, name, o, born: performance.now() };
+    const item: Live = { g, strip: g.firstElementChild as SVGSVGElement, at: at as Follow, name, o, born: this.now() };
     this.live.add(item);
     this.layer.appendChild(g);
     this.place(item, item.born);
     return () => this.end(item);
   }
 
-  update(now: number): void {
+  update(): void {
+    const now = this.now();
     for (const item of this.live) {
       if (now - item.born >= item.o.ms) this.end(item);
       else this.place(item, now);

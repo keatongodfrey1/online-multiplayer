@@ -819,6 +819,21 @@ button.spl-gem.selected {
   padding: 24px 32px;
   border-radius: 12px;
   font-size: 1.1rem;
+  max-width: min(420px, 90vw);
+  box-sizing: border-box;
+  text-align: center;
+}
+.overlay-box p {
+  margin: 0 0 14px;
+}
+.overlay-box button {
+  min-width: 110px;
+  min-height: 44px;
+}
+.overlay-btns {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
 }
 
 /* ---- Catan ----------------------------------------------------------- */
@@ -2885,16 +2900,12 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   height: 100%;
   background: #10101a;
 }
-/* The crew at a glance; it opens the full list. */
+/* The crew at a glance; tap a pilot to find their ship on the board. */
 .sc2-strip {
   display: flex;
   gap: 4px;
   width: 100%;
   min-height: 52px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--text);
 }
 .sc2-mini {
   position: relative;
@@ -2904,14 +2915,33 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   align-items: center;
   justify-content: center;
   gap: 2px;
+  padding: 0;
   border: 2px solid var(--line);
+  border-radius: 0;
   background: #10101a;
+  color: var(--text);
   font: 400 1.25rem/1 "SC2 Title", system-ui, sans-serif;
 }
 .sc2-mini svg {
   width: 32px;
   height: 32px;
   flex: none;
+}
+/* The last roll, and what opens over the board. */
+.sc2-quick {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sc2-quick .sc2-lastroll {
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+.sc2-quick .sc2-framebtn {
+  flex: none;
+  min-height: 48px;
+  padding: 0 2px;
 }
 .sc2-mini.turn {
   border-color: var(--accent);
@@ -2940,10 +2970,24 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
 .sc2-details.open {
   display: flex;
 }
+.sc2-details[data-panel="history"] > :is(.sc2-crew, .sc2-table),
+.sc2-details[data-panel="crew"] > .sc2-history {
+  display: none;
+}
 .sc2-details > .sc2-framebtn {
+  position: sticky;
+  bottom: 0;
   align-self: center;
   flex: none;
   min-width: 160px;
+  margin-top: auto;
+  z-index: 2;
+  /* A solid strip, so nothing shows through or sits against the button. */
+  box-shadow: 0 0 0 8px #0c0d18;
+  background-color: #0c0d18;
+}
+.sc2-details.open > .sc2-table {
+  margin-bottom: 14px;
 }
 /* Sideways and tall enough: the crew stays open beside the board. */
 @media (orientation: landscape) {
@@ -2964,8 +3008,16 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
     flex: none;
   }
   .sc2-strip,
+  .sc2-quick,
   .sc2-details > .sc2-framebtn {
     display: none;
+  }
+  /* The history takes all the room that's left, and scrolls on its own. */
+  .sc2-history {
+    flex: 1 0 120px;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-color: #46546b transparent;
   }
   .sc2-details {
     position: static;
@@ -2995,8 +3047,25 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   font-size: 1rem;
   pointer-events: none;
 }
+/* Look around: drag the board, then come back. */
+.sc2-svg {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sc2-svg.dragging {
+  cursor: grabbing;
+}
+.sc2-lookback {
+  position: absolute;
+  z-index: 4;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+}
 /* A card on show says it all. */
-.sc2:has(.sc2-cardstage) .sc2-banner {
+#game-root:has(.sc2-cardstage) .sc2-banner {
   visibility: hidden;
 }
 .sc2-banner.live {
@@ -3011,6 +3080,9 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   background: radial-gradient(circle at 50% 0, #17384a, var(--card) 75%);
   background-clip: padding-box;
   filter: drop-shadow(0 0 7px rgba(76, 230, 255, 0.55));
+}
+.sc2-prompt.sent .sc2-prompt-body {
+  opacity: 0.55;
 }
 .sc2-prompt p {
   margin: 0 0 8px;
@@ -3040,6 +3112,61 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
 .sc2-prompt .sc2-btns.col button {
   justify-content: flex-start;
   text-align: left;
+}
+.sc2-prompt .sc2-btns .muted {
+  white-space: nowrap;
+}
+.sc2-prompt .sc2-verb-once {
+  display: none;
+}
+@media (orientation: portrait) and (max-width: 520px) {
+  .sc2-prompt .sc2-verb-once:has(+ .sc2-targets > button:nth-of-type(3)) {
+    display: block;
+    margin: 0 0 4px;
+  }
+  .sc2-targets:has(> button:nth-of-type(3)) .sc2-verb {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* Three or more ships to pick from: two to a row, or the list pushes the board off a phone. */
+  .sc2-prompt .sc2-btns:not(:has(.sc2-artbtn)):has(> button:nth-of-type(3)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .sc2-prompt .sc2-btns:not(:has(.sc2-artbtn)):has(> button:nth-of-type(3)) > button {
+    min-width: 0;
+    min-height: 46px;
+    padding: 0 2px;
+    justify-content: flex-start;
+    text-align: left;
+    font-size: 0.9rem;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+  }
+  .sc2-prompt .sc2-btns:not(:has(.sc2-artbtn)):has(> button:nth-of-type(3)) > button :is(img, svg) {
+    width: 24px;
+    height: 24px;
+    flex: none;
+  }
+  /* Whatever is asked, the board and Pause stay on the screen. */
+  .sc2-prompt .sc2-free {
+    margin-bottom: 4px;
+  }
+  .sc2-side {
+    max-height: calc(100vh - 150px);
+    max-height: calc(100dvh - 150px);
+    overflow: hidden auto;
+  }
+}
+.sc2-leftship .sc2-thumb {
+  width: 22px;
+  height: 22px;
+  margin-right: 4px;
+  vertical-align: middle;
 }
 .sc2-thumb {
   width: 34px;
@@ -3077,6 +3204,15 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
 }
 .sc2-prompt button.sc2-artbtn.draw_card:hover:not(:disabled) {
   background-image: url("/games/spacechase2/ui/btn_draw_card_hover.png");
+}
+/* A thumb's worth of room, even where the picture is small. */
+.sc2-artbtn::after {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
+.sc2-prompt button.sc2-artbtn {
+  position: relative;
 }
 .sc2-artbtn:active:not(:disabled) {
   transform: translateY(2px);
@@ -3143,31 +3279,97 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
 }
 @keyframes sc2-dieroll {
   to {
-    background-position: -512px 0;
+    background-position: calc(var(--die, 64px) * -8) 0;
   }
 }
 .sc2-dicetray {
   position: absolute;
   z-index: 6;
   left: 50%;
-  top: 30%;
+  top: 42%;
   transform: translate(-50%, -50%);
   display: flex;
+  flex-direction: column;
   align-items: center;
+  gap: 8px;
+  padding: 8px 14px 6px;
+  max-width: calc(100% - 20px);
+  box-sizing: border-box;
+}
+.sc2-dicetray[hidden] {
+  display: none;
+}
+.sc2-dicerow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 14px;
-  padding: 4px 10px;
+}
+.sc2-dicetray :is(.sc2-die, .sc2-dieroll) {
+  width: var(--die);
+  height: var(--die);
+}
+.sc2-dicetray {
+  --die: 96px;
+}
+@media (min-width: 900px) and (min-height: 600px) {
+  .sc2-dicetray {
+    --die: 128px;
+  }
+}
+@media (max-height: 520px), (max-width: 430px) {
+  .sc2-dicerow {
+    gap: 8px;
+  }
+  .sc2-dicerow:has(> :nth-child(4)) {
+    --die: 64px;
+  }
+}
+.sc2-dicetotal {
+  min-width: 1.15em;
+  text-align: center;
+}
+.sc2-diceroom {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  margin-top: -8px;
+}
+.sc2-dicerow.landed .sc2-die {
+  animation: sc2-dieland 0.22s ease-out both;
+}
+@keyframes sc2-dieland {
+  from {
+    transform: translateY(-18px) scale(1.18);
+  }
+}
+.sc2-dicewho {
+  font-size: 1.5rem;
+  color: #fff;
+  text-align: center;
 }
 .sc2-dicetotal {
   min-width: 2ch;
   text-align: center;
-  font: 400 3.4rem/1 "SC2 Title", system-ui, sans-serif;
+  font: 400 calc(var(--die) * 0.92) / 1 "SC2 Title", system-ui, sans-serif;
   color: #fff;
   text-shadow: 0 4px 0 #05060c, 0 0 14px var(--accent);
 }
 .sc2-lastroll {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+.sc2-lastroll b {
+  font: 400 1.7rem/1 "SC2 Title", system-ui, sans-serif;
+  color: #fff;
+}
+.sc2-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* ---- player tags ---- */
@@ -3182,10 +3384,15 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
 .sc2-tagbar {
   position: relative;
   box-sizing: border-box;
+  width: 100%;
   height: 64px;
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
   border-style: solid;
   border-color: transparent;
   border-width: 17px 19px 17px 68px;
@@ -3277,15 +3484,180 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   font-weight: 400;
   color: var(--accent);
 }
-.sc2-log ol {
-  margin: 6px 0 0;
-  padding-left: 18px;
+/* Four or more ships: one line each (the pictures stay, the words go). */
+.sc2 .badge i,
+.sc2-ability i {
+  font-style: normal;
+}
+.sc2-ships.compact {
+  gap: 3px;
+}
+.sc2-ships.compact .sc2-shiprow {
+  position: relative;
+}
+.sc2-ships.compact .sc2-tagbar {
+  height: 48px;
+  border-width: 12px 14px 12px 50px;
+  border-image: url("/games/spacechase2/ui/ui_player_tag.png") 26 28 26 102 fill / 12px 14px 12px 50px stretch;
+}
+.sc2-ships.compact .sc2-rowship {
+  left: -41px;
+  top: -4px;
+  width: 32px;
+  height: 32px;
+}
+.sc2-ships.compact .sc2-pos {
+  min-width: 2.6em;
+  padding-right: 0;
+  text-align: right;
+  font-size: 0;
+}
+.sc2-ships.compact .sc2-pos b {
+  font-size: 1.3rem;
+}
+.sc2-ships.compact .sc2-shipname {
+  padding-right: 84px;
+}
+.sc2-ships.compact .sc2-tagsub {
+  position: absolute;
+  right: 72px;
+  top: 0;
+  height: 48px;
+  flex-flow: row-reverse nowrap;
+  gap: 4px;
+  padding: 0;
+  pointer-events: none;
+}
+.sc2-ships.compact .sc2-tagsub .fw-info {
+  pointer-events: auto;
+}
+.sc2-ships.compact :is(.badge, .sc2-ability) :is(i, .sc2-pips) {
+  display: none;
+}
+.sc2-ships.compact .sc2-badges {
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+.sc2-table {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
   font-size: 0.95rem;
-  color: var(--muted);
+}
+
+/* ---- the movement history ---- */
+.sc2-history {
+  outline-offset: -2px;
+}
+.sc2-details.open .sc2-history {
+  flex: none;
+}
+.sc2-history h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 0 2px;
+  padding: 6px 0 4px;
+  border-bottom: 2px solid var(--line);
+  background: #141826;
+  color: var(--accent);
+  font: 400 1.05rem/1 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+}
+.sc2-details.open .sc2-history h3 {
+  top: -12px;
+}
+.sc2-history ol {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.sc2-history li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid #232b3c;
+  color: #c3d0e0;
+}
+.sc2-history p {
+  margin: 0 0 3px;
+  line-height: 1.5;
+}
+.sc2-history :is(b, em, strong) {
+  font-style: normal;
+  font-weight: 400;
+  color: #fff;
+}
+.sc2-history em {
+  color: var(--warn);
+}
+.sc2-history strong {
+  color: #ff7a5c;
+}
+.sc2-history .sc2-die.small {
+  width: 26px;
+  height: 26px;
+  margin: 0 1px;
+  vertical-align: middle;
+}
+.sc2-hop {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.sc2-hop.up {
+  color: #7dffb0;
+}
+.sc2-hop.down {
+  color: #ff9a76;
+}
+.sc2-hop.tube {
+  color: var(--accent);
+}
+.sc2-hop.hole {
+  color: #ff7a3c;
+}
+.sc2-hop.swap {
+  color: #c79bff;
 }
 
 /* ---- the board ---- */
-.sc2-docklabel {
+.sc2-lit {
+  stroke-width: 4;
+  pointer-events: none;
+}
+.sc2-lit.up {
+  fill: rgba(30, 150, 210, 0.38);
+  stroke: #4ce6ff;
+}
+.sc2-lit.down {
+  fill: rgba(215, 60, 20, 0.36);
+  stroke: #ff7a3c;
+}
+.sc2-sign rect {
+  fill: #10101a;
+  stroke: currentColor;
+  stroke-width: 3;
+}
+.sc2-sign path,
+.sc2-sign text {
+  fill: currentColor;
+}
+.sc2-sign text {
+  font: 400 34px "SC2 Title", system-ui, sans-serif;
+}
+.sc2-sign.up {
+  color: #4ce6ff;
+}
+.sc2-sign.down {
+  color: #ff7a3c;
+}
+.sc2-docklabel,
+.sc2-gatelabel {
   font: 400 40px "SC2 Title", system-ui, sans-serif;
   fill: #f2f6fb;
   letter-spacing: 3px;
@@ -3294,7 +3666,7 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   stroke-width: 7px;
 }
 .sc2-tag text {
-  font: 400 19px "SC2 Small", system-ui, sans-serif;
+  font: 400 27px "SC2 Small", system-ui, sans-serif;
   fill: #f2f6fb;
 }
 .sc2-tag.me text {
@@ -3792,6 +4164,18 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   background: rgba(16, 16, 26, 0.85);
   background-clip: padding-box;
 }
+@media (orientation: portrait) and (max-width: 520px) {
+  /* 5 or 6 ships on a phone: three to a row, or the last row falls off the board. */
+  .sc2-rolloff:has(.sc2-baycell:nth-child(5)) {
+    padding-inline: 11%;
+  }
+  .sc2-bays:has(.sc2-baycell:nth-child(5)) {
+    gap: 5px;
+  }
+  .sc2-bays:has(.sc2-baycell:nth-child(5)) .sc2-baycell {
+    width: 95px;
+  }
+}
 .sc2-baycell.first {
   filter: drop-shadow(0 0 8px var(--warn));
 }
@@ -4002,6 +4386,46 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
     width: 44px;
     height: 44px;
   }
+  /* Six ships across a narrow console: the number goes under the picture. */
+  .sc2-mini {
+    flex-direction: column;
+    gap: 0;
+    font-size: 1.05rem;
+  }
+  .sc2-mini svg {
+    width: 26px;
+    height: 26px;
+  }
+  .sc2-quick .sc2-framebtn {
+    font-size: 0.9rem;
+    border-width: 14px 13px;
+    border-image-width: 14px 13px;
+  }
+  .sc2-quick .sc2-thumb,
+  .sc2-quick .sc2-die.small {
+    width: 24px;
+    height: 24px;
+  }
+  .sc2-dicetray {
+    --die: 80px;
+  }
+  .sc2-howto {
+    width: min(780px, 96vw);
+    display: grid;
+    grid-template: auto 1fr auto / 46% 1fr;
+    column-gap: 14px;
+    align-items: center;
+  }
+  .sc2-howto > img {
+    grid-row: 1 / 4;
+  }
+  .sc2-howto p {
+    min-height: 0;
+    font-size: 1rem;
+  }
+  .sc2-howto-nav {
+    padding: 0;
+  }
   .sc2-cardstage {
     flex-direction: row;
     align-items: center;
@@ -4013,7 +4437,25 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   }
 }
 
+/* Who is reading, and how long the others wait. */
+.sc2-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 52px;
+  font-size: 1.2rem;
+}
+.sc2-card-left {
+  min-width: 1.2em;
+  font: 400 1.7rem/1 "SC2 Title", system-ui, sans-serif;
+  color: var(--accent);
+}
+
 /* ---- How to Play ---- */
+.sc2-howto-host .sc2-modal-backdrop {
+  z-index: 85; /* above the pause menu that opens it */
+}
 .sc2-modal {
   box-sizing: border-box;
   position: relative;
@@ -5289,6 +5731,17 @@ button.sc2-bay:hover .sc2-bayin,
 }
 
 /* The reconnect notice, in this game's clothes. */
+body:has(.sc2, .sc2-screen) .overlay-box button {
+  min-height: 52px;
+  padding: 0 8px;
+  border: solid transparent;
+  border-width: 14px 16px;
+  border-image: url("/games/spacechase2/ui/ui_button_blank.png") 40 46 fill / 14px 16px stretch;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 1.05rem;
+}
 .own-screens .overlay {
   z-index: 100;
 }
@@ -5300,7 +5753,23 @@ body:has(.sc2, .sc2-screen) .overlay-box {
   background-clip: padding-box;
 }
 
+/* A paused race stops mid-air: every picture that moves by itself holds still. */
+.sc2-paused > :not(.sc2-pause-host, .turn-toast),
+.sc2-paused > :not(.sc2-pause-host, .turn-toast) *,
+.sc2-paused > :not(.sc2-pause-host, .turn-toast) *::before,
+.sc2-paused > :not(.sc2-pause-host, .turn-toast) *::after {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .sc2-dieroll,
+  .sc2-dicerow.landed .sc2-die,
+  .sc2-card-inner,
+  .sc2-cardglow,
+  .sc2-scenefx,
+  .sc2-cutscene .sc2-bannerart,
+  .sc2-bigbanner,
+  .sc2-bigbanner *,
   .sc2-tube-flow,
   .sc2-strip-hole,
   .sc2-strip-gate,
@@ -5317,6 +5786,11 @@ body:has(.sc2, .sc2-screen) .overlay-box {
   .sc2-bay.big .sc2-bayin > :not(.sc2-stamp),
   button.sc2-bay > * {
     animation: none;
+  }
+  .sc2-cardglow,
+  .sc2-scenefx,
+  .sc2-confetti {
+    display: none;
   }
   .settling .sc2-bay.reel .sc2-bayin {
     transition: none;
