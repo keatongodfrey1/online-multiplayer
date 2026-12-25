@@ -37,6 +37,7 @@ import {
   PPInventory,
   PPResourceSlot,
   PPSeat,
+  type SeatOption,
 } from "@backbone/shared";
 import { ArraySchema } from "@colyseus/schema";
 import type { Delayed } from "@colyseus/timer";
@@ -709,12 +710,11 @@ export class PerfectPalaceRoom extends BaseGameRoom<PerfectPalaceState> {
     return n;
   }
 
-  /** First vacated (left-for-good) seat a newcomer can take over. */
-  protected override findReclaimableSeat(newcomer?: BasePlayer): number {
-    const open = this.seatOrder.flatMap((sid, index) =>
+  /** Vacated (left-for-good) seats: the host decides who takes one over. */
+  protected override claimableSeats(): SeatOption[] {
+    return this.seatOrder.flatMap((sid, index) =>
       !sid && this.engine?.players[index] ? [{ index, nickname: this.state.seats[index]?.nickname ?? "" }] : []
     );
-    return this.ownOrFirst(open, newcomer);
   }
 
   protected override seatForHandover(oldSessionId: string, newSessionId: string): number {

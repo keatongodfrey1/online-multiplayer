@@ -3,7 +3,7 @@ import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { defineRoom, defineServer } from "colyseus";
 import { EndReason, LobbyMsg, PERFECT_PALACE, PerfectPalaceEngine, PerfectPalaceMsg, Phase } from "@backbone/shared";
 import { PerfectPalaceRoom } from "../src/games/perfectpalace/PerfectPalaceRoom.js";
-import { sleep, until } from "./StubRoom.js";
+import { letIn, sleep, until } from "./StubRoom.js";
 
 const { chooseAction } = PerfectPalaceEngine;
 
@@ -416,7 +416,7 @@ describe("perfect palace", () => {
     assert.equal(room.state.currentTurn, "");
   });
 
-  it("holds a departed seat as bot-played and lets a newcomer reclaim it", async () => {
+  it("holds a departed seat as bot-played and lets a newcomer the host approves take it", async () => {
     const { room, clients } = await startedGame(21, 3, (r) => (r.botDelayMs = 1));
     await completeMapping(room, clients);
 
@@ -433,7 +433,8 @@ describe("perfect palace", () => {
     await until(() => room.engine.players[goneSeat]!.baseTurnsTaken > before, 4000);
 
     // A brand-new client joins mid-game and takes over the seat.
-    const newcomer = await colyseus.connectTo(room, { nickname: "Latecomer" });
+    const host = clients.find((c) => c.sessionId === room.state.hostSessionId)!;
+    const newcomer = await letIn(colyseus.sdk, room, host, "Latecomer", goneSeat);
     await until(() => room.state.seats[goneSeat]!.gone === false, 3000);
     assert.equal(room.seatOrder[goneSeat], newcomer.sessionId, "seatOrder rebound to the newcomer");
     assert.equal(room.state.seats[goneSeat]!.nickname, "Latecomer");

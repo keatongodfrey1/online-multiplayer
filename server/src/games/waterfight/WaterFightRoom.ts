@@ -28,6 +28,7 @@ import {
   WF_MODES,
   WF_STACK_IDS,
   type WFMode,
+  type SeatOption,
 } from "@backbone/shared";
 import { BaseGameRoom } from "../../framework/BaseGameRoom.js";
 import { grantPrivateView, revokePrivateView } from "../../framework/privateState.js";
@@ -746,12 +747,12 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     super.endGame(reason);
   }
 
-  protected override findReclaimableSeat(newcomer?: WaterFightPlayer): number {
-    if (!this.engine || this.engine.over) return -1;
-    const open = this.seatOrder.flatMap((sid, index) =>
+  /** Seats whose player left for good: the host decides who takes one over. */
+  protected override claimableSeats(): SeatOption[] {
+    if (!this.engine || this.engine.over) return [];
+    return this.seatOrder.flatMap((sid, index) =>
       sid === "" ? [{ index, nickname: this.state.seats[index]?.nickname ?? "" }] : []
     );
-    return this.ownOrFirst(open, newcomer);
   }
 
   protected override seatForHandover(oldSessionId: string, newSessionId: string): number {

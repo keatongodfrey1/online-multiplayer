@@ -32,6 +32,7 @@ import {
   SplendorPlayer,
   SplendorSeat,
   SplendorState,
+  type SeatOption,
 } from "@backbone/shared";
 import { BaseGameRoom, type FrameworkSaveSeat } from "../../framework/BaseGameRoom.js";
 import { TurnManager } from "../../framework/TurnManager.js";
@@ -532,13 +533,12 @@ export class SplendorRoom extends BaseGameRoom<SplendorState> {
   // ---- framework hooks -------------------------------------------------------
 
   /**
-   * Seat reclaim: a newcomer takes over a seat that left for good (the ghost
-   * was playing it). onPlayerLeftForGood removed it from the TurnManager, so
-   * reclaim must re-insert it into the rotation.
+   * Seats whose player left for good (a ghost plays them): the host decides who
+   * takes one over. onPlayerLeftForGood removed it from the TurnManager, so
+   * reclaimSeat must re-insert it into the rotation.
    */
-  protected override findReclaimableSeat(newcomer?: BasePlayer): number {
-    const open = [...this.state.seats].flatMap((s, index) => (s.gone ? [{ index, nickname: s.nickname }] : []));
-    return this.ownOrFirst(open, newcomer);
+  protected override claimableSeats(): SeatOption[] {
+    return [...this.state.seats].flatMap((s, index) => (s.gone ? [{ index, nickname: s.nickname }] : []));
   }
 
   protected override seatForHandover(oldSessionId: string, newSessionId: string): number {

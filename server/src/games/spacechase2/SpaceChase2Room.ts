@@ -884,10 +884,6 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     );
   }
 
-  protected override findReclaimableSeat(newcomer?: SC2Player): number {
-    return this.ownOrFirst(this.claimableSeats(), newcomer);
-  }
-
   protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
     const peek = this.lastPeek.get(oldSessionId);
     this.lastPeek.delete(oldSessionId);

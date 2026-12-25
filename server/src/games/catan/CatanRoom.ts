@@ -38,6 +38,7 @@ import {
   EndReason,
   JoinError,
   Phase,
+  type SeatOption,
 } from "@backbone/shared";
 import { BaseGameRoom } from "../../framework/BaseGameRoom.js";
 import { grantPrivateView, revokePrivateView } from "../../framework/privateState.js";
@@ -771,14 +772,11 @@ export class CatanRoom extends BaseGameRoom<CatanState> {
   }
 
   /**
-   * Seat reclaim (framework calls these when a newcomer joins mid-game). A
-   * seat that has fallen to autopilot (its human left for good) can be taken
-   * over by anyone with the room code, from any device or nickname; neutral
-   * seats are never reclaimable.
+   * Seats that have fallen to autopilot (their human left for good): the host
+   * decides who takes one over. Neutral seats never count.
    */
-  protected override findReclaimableSeat(newcomer?: BasePlayer): number {
-    const open = [...this.state.seats].flatMap((s, index) => (s.gone && !s.neutral ? [{ index, nickname: s.nickname }] : []));
-    return this.ownOrFirst(open, newcomer);
+  protected override claimableSeats(): SeatOption[] {
+    return [...this.state.seats].flatMap((s, index) => (s.gone && !s.neutral ? [{ index, nickname: s.nickname }] : []));
   }
 
   protected override seatForHandover(oldSessionId: string, newSessionId: string): number {

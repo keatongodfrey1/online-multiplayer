@@ -7,7 +7,7 @@ import { defineRoom, defineServer } from "colyseus";
 import { beatsOf, EndReason, LobbyMsg, Phase, ServerMsg, WATER_FIGHT, WaterFightEngine, WaterFightMsg, WF_MODES } from "@backbone/shared";
 import { WaterFightRoom } from "../src/games/waterfight/WaterFightRoom.js";
 import { parseSave, serializeSave } from "../src/games/waterfight/save.js";
-import { sleep, until } from "./StubRoom.js";
+import { letIn, sleep, until } from "./StubRoom.js";
 
 const { RandomPolicy, assertInvariants, createGame } = WaterFightEngine;
 
@@ -356,7 +356,7 @@ describe("water fight room", () => {
     assert.ok(room.engine.players.every((p) => p.lives === 3 && p.fighter));
   });
 
-  it("with 2 players, the fight goes on against a computer when one leaves, and they can come back with the code", async function () {
+  it("with 2 players, the fight goes on against a computer when one leaves, and they can come back once the host lets them", async function () {
     this.timeout(12_000);
     const { room, clients } = await startedGame(42, 2, (r) => {
       r.botDelayMs = 5;
@@ -368,7 +368,7 @@ describe("water fight room", () => {
     deal(room, 1, ["balloon", "balloon"]);
     clients[0]!.send(WaterFightMsg.MOVE, { kind: "END_TURN" });
     await until(() => [...room.state.events].some((e) => e.kind === "attack" && e.seat === 1), 4000);
-    const back = await colyseus.sdk.joinById(room.roomId, { nickname: "Player1" });
+    const back = await letIn(colyseus.sdk, room, clients[0], "Player1", 1);
     await until(() => room.state.seats[1]!.sessionId === back.sessionId);
     assert.strictEqual(room.state.seats[1]!.gone, false);
     assert.strictEqual(room.state.seats[1]!.nickname, "Player1");
@@ -380,9 +380,29 @@ describe("water fight room", () => {
     await clients[2]!.leave(true);
     await until(() => room.state.seats[1]!.gone && room.state.seats[2]!.gone);
     assert.strictEqual(room.state.phase, Phase.PLAYING);
-    const back = await colyseus.sdk.joinById(room.roomId, { nickname: "player2" });
+    const back = await letIn(colyseus.sdk, room, clients[0], "player2", 2);
     await until(() => room.state.seats[2]!.sessionId === back.sessionId);
     assert.ok(room.state.seats[1]!.gone, "the other seat still waits for its own player");
+  });
+
+  it("someone leaves in the middle of an attack on them, and a newcomer takes over the seat", async () => {
+    const { room, clients } = await startedGame(42, 3, (r) => {
+      r.botDelayMs = 5;
+    });
+    deal(room, 0, ["balloon"]);
+    deal(room, 1, []);
+    room.engine.splashPile = ["hit", "hit"];
+    clients[0]!.send(WaterFightMsg.MOVE, { kind: "THROW", target: 1 });
+    await until(() => room.engine.awaiting.kind === "SPLASH_DRAW");
+    clients[0]!.send(WaterFightMsg.RESOLVE, { kind: "DRAW_SPLASH" });
+    await until(() => room.engine.awaiting.kind === "DEFEND" && room.engine.awaiting.seats.includes(1));
+    await clients[1]!.leave(true);
+    await until(() => room.engine.awaiting.kind !== "DEFEND", 4000); // the computer answers for them
+    const zoe = await letIn(colyseus.sdk, room, clients[0], "Zoe", 1);
+    assert.strictEqual(room.state.seats[1]!.sessionId, zoe.sessionId);
+    assert.strictEqual(room.state.seats[1]!.nickname, "Zoe");
+    await until(() => zoe.state?.seats?.at(1)?.hand !== undefined);
+    assert.strictEqual(room.state.phase, Phase.PLAYING);
   });
 
   it("the fight ends when nobody but computer players is left", async () => {
