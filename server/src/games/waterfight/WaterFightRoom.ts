@@ -14,6 +14,7 @@ import {
   beatsOf,
   EndReason,
   FIGHTER_IDS,
+  pagedAfter,
   Phase,
   showMs,
   WaterFightCard,
@@ -69,6 +70,8 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
   /** The table's pace: how long a computer player thinks. The time the screens need to show
    *  the last move is added on top and scales with it (so tests stay fast). */
   public botDelayMs = NORMAL_PACE_MS;
+  /** The attack or event being played out has had its one comic page. */
+  private paged = false;
   /** How long every screen is still busy showing the last move. */
   private showingMs = 0;
   /** Engine options on top of the chosen mode's (public so tests can set up a table). */
@@ -148,6 +151,7 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     }
 
     this.seed = seed;
+    this.paged = false;
     this.brains.clear();
     this.backAt.clear();
 
@@ -339,7 +343,9 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
       saving: this.engine.awaiting.kind === "POWER_SAVE",
       wasSaving: this.state.awaitingKind === "POWER_SAVE",
       attack: this.state.attackKind || this.state.pendingCardKind,
+      paged: this.paged,
     });
+    this.paged = pagedAfter(beats, this.paged);
     return (showMs(beats) * this.botDelayMs) / NORMAL_PACE_MS;
   }
 

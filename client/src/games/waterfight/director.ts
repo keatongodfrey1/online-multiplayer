@@ -13,13 +13,15 @@ import { inTheAir, lookOf, type Seat, type Table } from "./table.js";
 /** The words and cards that go over the pictures. The view draws them. */
 export interface Captions {
   /** A card, event or move with its name and effect, for this long on the stage clock. */
-  banner(kind: string, who: string, seconds: number, tone?: "event" | "played" | "move", fighter?: string): void;
+  banner(kind: string, who: string, seconds: number, tone?: "event" | "played" | "move", fighter?: string, more?: string): void;
   flip(verdict: string): void;
   rolled(seat: number, total: number): void;
   hearts(seat: number, change: number): void;
   /** Clear the names (1), or everything (2), out of the way of a big moment. */
   cinema(level: 0 | 1 | 2): void;
 }
+
+const BRIGHT: ReadonlySet<Beat["kind"]> = new Set(["throw", "big", "flood", "hit", "soak", "power", "save", "event"]);
 
 export const actorId = (seat: number): string => `seat${seat}`;
 
@@ -112,7 +114,7 @@ export class Director {
     // Everyone's eyes on the balloon.
     const [bx, by2] = s.chest(by);
     const [ax, ay] = s.chest(at);
-    s.camera(bx + (ax - bx) * 0.6, by2 + (ay - by2) * 0.6, s.tall ? 1.05 : 1.08, 0.8);
+    s.camera(bx + (ax - bx) * 0.6, by2 + (ay - by2) * 0.6, s.tall ? 1.05 : t.seats.length > 3 ? 1 : 1.08, 0.8); // with a crowd, moving in would push somebody off the edge
   }
 
   private dropFlight(): void {
@@ -137,9 +139,16 @@ export class Director {
 
   /** Play one beat, with the names and buttons out of the way when it needs the whole screen. */
   async beat(b: Beat, next: Table, name: (seat: number) => string): Promise<void> {
-    const full = b.kind === "soak" || b.kind === "sudden" || (b.kind === "hit" && b.big);
+    const page = b.big && !this.s.calm;
+    const full = b.kind === "sudden" || page;
+    // Attacks and splashes always play at their own speed, however far behind the pictures are:
+    // hurried along, they turn into flashing.
+    const hurry = this.s.hurry;
+    const bright = BRIGHT.has(b.kind);
+    if (bright) this.s.speed(1);
     this.cap.cinema(full ? 2 : b.kind === "fighter" || b.kind === "comeback" ? 1 : 0);
     await this.act(b, next, name);
+    if (bright) this.s.speed(hurry);
     this.cap.cinema(0);
     if (!this.flight) this.s.hot(0, 0.4);
   }
@@ -178,6 +187,13 @@ export class Director {
         this.flight = await throwAt(s, a, at, kind);
         this.flightAt = b.target;
         return;
+      }
+      case "soaker": {
+        // The one it is aimed at (or anyone, when it hits several) needs to know what it does to them.
+        const mine = b.target === next.me || (b.target < 0 && b.seat !== next.me);
+        play("block");
+        cap.banner("soaker", name(b.seat), sec, "played", "", mine ? "Your Dodges don't work." : "");
+        return s.wait(sec);
       }
       case "flood":
         this.thrower = b.seat;
@@ -255,7 +271,10 @@ export class Director {
         if (!a) return;
         play("soak");
         const thrower = this.isEvent ? undefined : this.who(this.thrower);
-        await bigHit(s, a, thrower === a ? undefined : thrower, this.isEvent ? undefined : this.incoming(b.seat, b.detail), 1, true);
+        if (!b.big) {
+          await hit(s, a, this.isEvent ? undefined : this.incoming(b.seat, b.detail), 1, true);
+          a.pose = "soaked";
+        } else await bigHit(s, a, thrower === a ? undefined : thrower, this.isEvent ? undefined : this.incoming(b.seat, b.detail), 1, true);
         if (next.seats.find((p) => p.seat === b.seat)?.cloud) void cloudIn(s, a);
         return;
       }
@@ -394,7 +413,7 @@ export class Director {
       relax(a);
       s.camera(x, y - a.h * 0.05, s.tall ? 1.18 : a.h > 640 ? 1.1 : 1.35, 0.7);
       s.hot(0.8, 0.6, x, y);
-      void celebrate(s, a);
+      celebrate(s, a);
     }
     await word(s, a ? "word_winner" : "word_draw", a ? "WINNER!" : "DRAW!", { dur: 1.7, w: s.tall ? 800 : 860, y: s.H * (s.tall ? 0.24 : 0.28) });
   }

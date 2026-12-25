@@ -36,7 +36,7 @@ export function gang(s: Stage, menu: boolean, glide = 0): void {
 /** The logo, printed with the arena. A painted logo takes over as soon as there is one. */
 export function logo(s: Stage, small: () => boolean): void {
   const t0 = s.now;
-  void s.effect(1e9, "screen", (g, _t, _k) => {
+  s.lasting("screen", (g) => {
     const t = s.now - t0;
     const k = easeBack(t / 0.35);
     const { W, H, tall } = s;
@@ -72,7 +72,7 @@ export function logo(s: Stage, small: () => boolean): void {
     g.restore();
     brush(g, "WATER", -size * 0.24, -size * 0.36, size, "#fff", "#1f8fff");
     brush(g, "FIGHT!", size * 0.2, size * 0.5, size * 1.18, YELLOW, ORANGE);
-  });
+  }, () => s.now - t0 < 0.4);
 }
 
 // ---- showing off ------------------------------------------------------------------

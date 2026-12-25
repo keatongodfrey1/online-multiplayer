@@ -224,8 +224,8 @@ export class LobbyScreen implements GameView {
     const list = this.players();
     const tags = list.map((p) => {
       const mine = p.sessionId === this.ctx.mySessionId;
-      const can = mine ? state.fighters && !state.loadedSave : host;
-      const what = p.fighter ? FIGHTERS[p.fighter as FighterId].name : state.fighters ? "Mystery" : "Ready";
+      const can = mine ? state.fighters && !state.loadedSave : host && !(state.loadedSave && p.isBot);
+      const what = p.fighter ? FIGHTERS[p.fighter as FighterId].name : p.easy ? "Easy" : state.fighters ? "Mystery" : "Ready";
       const text = `${escapeHtml(p.nickname)}${p.connected ? "" : " (away)"}<small>${mine && can ? (p.fighter ? "Change fighter" : "Pick a fighter") : what}</small>`;
       return `<div class="wf-spot" data-id="${escapeHtml(p.sessionId)}">${mine && can
         ? `<button type="button" class="who wf-strip me" data-go="tofighter">${text}</button>`
@@ -233,18 +233,27 @@ export class LobbyScreen implements GameView {
     }).join("");
     const short = state.minPlayers - list.length;
     const missing = this.missing();
+    const extra = this.extra();
     const saves = host && !state.loadedSave && loadSaveSlots(SAVES_KEY).length;
     return `<h1 class="wf-sr">Ready room</h1><div class="wf-corner l">${btn("Leave", "leave", { cls: "small dark" })}</div>
       <div class="wf-corner r">${iconBtn("help", "howto", "How to play")}${iconBtn("gear", "settings", "Settings")}</div>
       <button type="button" class="wf-code wf-shade" data-go="copy" aria-label="Room code ${escapeHtml(state.roomCode)}. Copy the invite link"><b class="wf-ink">${escapeHtml(state.roomCode)}</b>${this.copied ? "Invite link copied!" : "Tap to copy the invite link"}</button>
       ${tags}
       <div class="wf-readybar">
-        ${state.loadedSave ? `<p class="wf-strip">${missing ? `Saved fight. Waiting for ${escapeHtml(missing)} to join.` : "Saved fight loaded. Everyone's here!"}</p>${host ? btn("Forget it", "unload", { cls: "small dark" }) : ""}` : ""}
+        ${state.loadedSave ? `<p class="wf-strip">${missing ? `Saved fight. Waiting for ${escapeHtml(missing)} to join.` : extra ? `Saved fight. ${escapeHtml(extra)} wasn't in it and has to leave first.` : "Saved fight loaded. Everyone's here!"}</p>${host ? btn("Forget it", "unload", { cls: "small dark" }) : ""}` : ""}
         ${host && !state.loadedSave
           ? `${btn(`${WF_MODES[state.mode as WFMode].label} mode`, "tomode", { cls: "small purple" })}${btn(`Fighter moves ${state.fighters ? "on" : "off"}`, "powers", { cls: `small ${state.fighters ? "blue" : "dark"}`, pressed: state.fighters })}${saves ? btn("Saved fights", "tosaves", { cls: "small blue" }) : ""}
-             ${list.length < state.maxPlayers ? btn("+ Computer player", "addbot", { cls: "cyan" }) : ""}` : ""}
-        ${host ? btn(short > 0 ? "Need 2 to fight" : "Fight!", "start", { cls: "big", off: short > 0 || !!missing }) : `<p class="wf-strip wf-waiting">${WF_MODES[state.mode as WFMode].label} mode. Waiting for ${escapeHtml(list.find((p) => p.sessionId === state.hostSessionId)?.nickname ?? "the host")} to start.</p>`}
+             ${list.length < state.maxPlayers ? `${btn("+ Computer player", "addbot", { cls: "small cyan" })}${btn("+ Easy computer", "addbot", { value: "easy", cls: "small yellow" })}` : ""}` : ""}
+        ${host ? btn(short > 0 ? "Need 2 to fight" : "Fight!", "start", { cls: "big", off: short > 0 || !!missing || !!extra }) : `<p class="wf-strip wf-waiting">${WF_MODES[state.mode as WFMode].label} mode. Waiting for ${escapeHtml(list.find((p) => p.sessionId === state.hostSessionId)?.nickname ?? "the host")} to start.</p>`}
       </div>`;
+  }
+
+  /** A saved fight is waiting, and these people weren't in it. */
+  private extra(): string {
+    const saved = this.state.loadedSave.split("Players needed: ")[1];
+    if (!saved) return "";
+    const need = new Set(saved.toLowerCase().split(", "));
+    return this.players().filter((p) => !p.isBot && !need.has(p.nickname.toLowerCase())).map((p) => p.nickname).join(", ");
   }
 
   /** A saved fight is waiting: who still has to join? */
@@ -308,7 +317,7 @@ export class LobbyScreen implements GameView {
       case "powers":
         return void this.room.send(WaterFightMsg.CONFIG, { fighters: !this.state.fighters });
       case "addbot":
-        return void this.room.send(LobbyMsg.ADD_BOT, {});
+        return void this.room.send(LobbyMsg.ADD_BOT, { easy: v === "easy" });
       case "kick": {
         const p = this.players().find((x) => x.sessionId === v);
         if (p?.isBot) this.room.send(LobbyMsg.KICK, { sessionId: v });

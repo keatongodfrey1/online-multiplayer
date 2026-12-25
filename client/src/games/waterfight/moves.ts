@@ -23,7 +23,7 @@ export class Flight {
   private to: [number, number];
   private e = 0;
   private goal = { from: 0, to: 0, t0: 0, dur: 1 };
-  private gone = false;
+  private clear: () => void;
   private readonly r: number;
   x = 0;
   y = 0;
@@ -33,7 +33,8 @@ export class Flight {
     this.to = s.chest(at);
     this.r = (SIZE[kind] ?? 0.075) * Math.max(520, (by.h + at.h) / 2);
     this.goal.t0 = s.now;
-    void s.effect(1e9, "front", (g, _t, _k) => this.draw(g));
+    // Bobbing in the air while somebody decides takes no more than the fighters breathing does.
+    this.clear = s.lasting("front", (g) => this.draw(g), () => s.now < this.goal.t0 + this.goal.dur + 0.05);
   }
 
   private spot(e: number): [number, number] {
@@ -42,7 +43,6 @@ export class Flight {
   }
 
   private draw(g: G): void {
-    if (this.gone) return;
     const { s, goal } = this;
     const k = clamp((s.now - goal.t0) / goal.dur);
     this.e = lerp(goal.from, goal.to, k);
@@ -67,8 +67,9 @@ export class Flight {
     this.e = 0;
     this.goal = { from: 0, to: 0, t0: this.s.now, dur: 0.01 };
   }
+  /** Landed, blocked or gone wide: take it off the stage, so the arena can rest. */
   end(): void {
-    this.gone = true;
+    this.clear();
   }
 }
 
@@ -145,8 +146,8 @@ function muzzleFlash(s: Stage, a: Actor, size: number): void {
   const seed = s.seed(2);
   void s.effect(0.4, "front", (g, t, _k) => {
     const f = Math.floor(t * 12);
-    burst(g, x, y, ([170, 250, 210, 110][f] ?? 60) * size, 11, seed + f, YELLOW, 9, 0.42);
-    burst(g, x, y, ([110, 170, 130, 60][f] ?? 30) * size, 9, seed + f + 9, "#fff", 0, 0.45);
+    burst(g, x, y, ([170, 250, 210, 110][f] ?? 60) * size, 11, seed + f, ORANGE, 9, 0.42);
+    burst(g, x, y, ([110, 170, 130, 60][f] ?? 30) * size, 9, seed + f + 9, YELLOW, 0, 0.45);
     drops(g, x, y, t, seed, 14, 330 * size);
   });
 }
@@ -183,15 +184,17 @@ export async function throwAt(s: Stage, a: Actor, b: Actor, kind = "basic"): Pro
 }
 const mid = (a: [number, number], b: [number, number]): [number, number] => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 
+/** `core` "" leaves out the red star: under a comic page it would be one flash too many. */
 function splashOn(s: Stage, x: number, y: number, size: number, core = "#ff3b3b"): void {
   const n = s.seed(4);
+  if (s.calm) size *= 0.7;
   void s.effect(0.75, "front", (g, t, _k) => {
     const f = Math.floor(t * 12);
     if (f < 4) {
-      const r = [190, 290, 330, 250][f]! * size;
+      const r = (core ? [190, 290, 330, 250] : [220, 300, 330, 340])[f]! * size;
       splat(g, x, y, r * 1.12, n, SKY, 12);
-      splat(g, x, y, r * 0.86, n + 36, "#fff", 0);
-      if (f < 3) burst(g, x, y, r * 0.36, 9, 5, core, 7, 0.55);
+      splat(g, x, y, r * 0.8, n + 36, core ? "#fff" : "#d8f6ff", 0);
+      if (f < 3 && core) burst(g, x, y, r * 0.36, 9, 5, core, 7, 0.55);
     }
     drops(g, x, y, t * 0.95 + 0.04, n + 8, 24, 470 * size);
   });
@@ -206,16 +209,15 @@ function reel_hit(s: Stage, b: Actor, dur: number): void {
 }
 
 /** A balloon lands. Quick, and the game goes on. */
-export async function hit(s: Stage, b: Actor, flight: Flight | undefined, amount: number): Promise<void> {
+export async function hit(s: Stage, b: Actor, flight: Flight | undefined, amount: number, soaked = false): Promise<void> {
   if (flight) await flight.go(0.97, 0.13);
   const [x, y] = s.chest(b);
   flight?.end();
-  s.flash();
   s.jolt(15, 11);
   splashOn(s, x, y, 0.68 * clamp(b.h / 560, 0.62, 1.15));
   reel_hit(s, b, 0.85);
   const [wx, wy] = clear(s, x, y - b.h * 0.34, 245);
-  void word(s, "word_splash", "SPLASH!", { x: wx, y: wy, w: s.tall ? 410 : 440, dur: 0.85, rot: -0.09 });
+  void word(s, soaked ? "word_soaked" : "word_splash", soaked ? "SOAKED!" : "SPLASH!", { x: wx, y: wy, w: s.tall ? 410 : 440, dur: 0.85, rot: -0.09 });
   loseHearts(s, b, amount);
   await wait(s, 0.95);
 }
@@ -424,7 +426,6 @@ export async function cancel(s: Stage, b: Actor, flight: Flight | undefined, tex
 /** Flash Flood: a wall of water through everybody. */
 export async function flood(s: Stage, a: Actor | undefined, everyone: Actor[]): Promise<void> {
   if (a) s.perform(a, 1.5, reel([{ pose: "windup" }, { pose: "windup" }, { pose: "windup" }, { pose: bigShot(a), dx: 18 }]));
-  s.hot(0.6, 0.4, s.W / 2, s.H * 0.4);
   s.camera(s.W / 2, s.H * 0.5, 1.05, 0.5);
   await wait(s, 0.4);
   await waveThrough(s, everyone, 1.15);
@@ -435,6 +436,14 @@ async function waveThrough(s: Stage, everyone: Actor[], dur: number, colors?: [s
   let done = 0;
   const xs = [...everyone].sort((p, r) => r.x - p.x);
   await s.effect(dur, "front", (g, _t, k) => {
+    if (s.calm) {
+      // The water just rises and sinks, see-through.
+      g.globalAlpha = 0.45 * Math.sin(k * Math.PI);
+      g.fillStyle = colors?.[1] ?? "#0f5cc0";
+      g.fillRect(-s.W, s.H * (1 - 0.7 * Math.sin(k * Math.PI)), s.W * 3, s.H * 2);
+      if (k > 0.4) while (done < xs.length) reel_hit(s, xs[done++]!, 0.9);
+      return;
+    }
     const x = lerp(s.W * 1.15, -s.W * 2.15, k);
     wave(g, x, s.W, s.H * (1 - s.dock * 0.6), s.frame, colors);
     while (done < xs.length && x < xs[done]!.x) reel_hit(s, xs[done++]!, 0.9);
@@ -468,15 +477,10 @@ export async function panels(s: Stage, b: Actor, by: Actor | undefined, w: { nam
   await s.effect(w.dur, "screen", (g, t, _k) => {
     const { W, H } = s;
     const leave = easeIn((t - stay) / 0.3);
-    if (leave < 0.05) {
-      g.globalAlpha = clamp(t * 9);
-      g.fillStyle = INK;
-      g.fillRect(0, 0, W, H);
-      g.globalAlpha = 1;
-    }
+    // No black screen in between: going from the white splash to ink and back is a flash of its own.
     set.forEach((pn, i) => {
-      if (t < i * 0.075) return;
-      const k = easeBack((t - i * 0.075) / 0.24);
+      if (t < i * 0.09) return;
+      const k = easeOut((t - i * 0.09) / 0.3); // slides in once: bouncing would sweep its bright edge back and forth
       const pts = pn.p.map(([x, y]): [number, number] => [x * W, y * H]);
       const xs = pts.map((a) => a[0]);
       const ys = pts.map((a) => a[1]);
@@ -517,24 +521,24 @@ function drawPanel(s: Stage, g: G, show: Panel["show"], b: Actor, by: Actor | un
   g.translate(cx, cy);
   g.scale(zoom, zoom);
   g.translate(-cx, -cy);
-  const jump = s.frame % 2;
+  const jump = Math.floor(s.frame / 4) % 2;
   if (show === "thrower" && by) {
     sunburst(g, cx, cy, s.frame * 0.004, s.W, s.H);
-    rays(g, cx, cy, s.seed(3), 0.6, s.W + s.H, [INK, PURPLE, "#fff"]);
+    rays(g, cx, cy, s.steadySeed(3), 0.6, s.W + s.H, [INK, PURPLE, "#fff"]);
     const F = h * (s.tall ? 2 : 2.5);
     s.figure(g, by.fighter, "throw", x + w * 0.42, y + h * (s.tall ? 0.12 : 0.2) + F * low(by.fighter, "throw"), F, by.face, 10 * jump);
   } else if (show === "thrower" || show === "burst") {
     sunburst(g, cx, cy, s.frame * 0.004, s.W, s.H, COLD);
-    rays(g, cx, cy, s.seed(3), 0.5, s.W + s.H, ["#fff", CYAN, INK]);
+    rays(g, cx, cy, s.steadySeed(3), 0.5, s.W + s.H, ["#fff", CYAN, INK]);
     const r = Math.min(w, h) * 0.4;
-    const n = Math.floor(s.frame / 3);
+    const n = Math.floor(s.frame / 7);
     splat(g, cx, cy, r * 1.25, n, SKY, 12);
     splat(g, cx, cy, r * 0.96, n + 40, "#fff", 0);
     burst(g, cx, cy, r * 0.42, 10, n + 3, show === "burst" ? "#ff3b3b" : YELLOW, 9, 0.5);
     drops(g, cx, cy, 0.28, 12, 22, r * 2.1);
   } else {
     sunburst(g, cx, cy, s.frame * 0.004, s.W, s.H, COLD);
-    if (show === "face") rays(g, cx, cy, s.seed(3), 0.5, s.W + s.H, ["#fff", CYAN, PURPLE]);
+    if (show === "face") rays(g, cx, cy, s.steadySeed(3), 0.5, s.W + s.H, ["#fff", CYAN, PURPLE]);
     const close = drawing(b.fighter, "portrait");
     if (show === "face") s.figure(g, b.fighter, "hit", x + w * 0.5 + jump * 5, y + h * (0.1 + 1.75 * low(b.fighter, "hit")), h * 1.75, b.face);
     else if (!close.exact) s.figure(g, b.fighter, "ready", x + w * 0.5, y + h * 5.38, h * 5.4, b.face);
@@ -545,29 +549,32 @@ function drawPanel(s: Stage, g: G, show: Panel["show"], b: Actor, by: Actor | un
     }
     if (show === "face") {
       const side = -b.face;
-      splat(g, x + w * (side < 0 ? 0.92 : 0.08), y + h * 0.62, h * 0.4, 77 + Math.floor(s.frame / 3), WATER, 10);
+      splat(g, x + w * (side < 0 ? 0.92 : 0.08), y + h * 0.62, h * 0.4, 77 + Math.floor(s.frame / 7), WATER, 10);
       drops(g, x + w * (side < 0 ? 0.8 : 0.2), y + h * 0.55, 0.2 + 0.02 * jump, 31, 20, h * 0.85);
     }
   }
   g.restore();
 }
 
-/** A big hit: freeze, flash, panels. */
+/** A big hit: freeze, then the comic page. */
 export async function bigHit(s: Stage, b: Actor, by: Actor | undefined, flight: Flight | undefined, amount: number, soaked: boolean): Promise<void> {
+  // Players who asked for less flashing get the quick splash instead of the page.
+  if (s.calm) {
+    await hit(s, b, flight, amount, soaked);
+    if (soaked) b.pose = "soaked";
+    return;
+  }
   if (flight) await flight.go(0.97, 0.16);
   const [x, y] = s.chest(b);
   s.camera(x, y, s.tall ? 1.2 : 1.45, 0.1);
-  s.hot(1, 0.05, x, y);
-  s.flash();
   s.jolt(20, 16);
-  splashOn(s, x, y, 1.2 * clamp(b.h / 560, 0.7, 1.15));
+  splashOn(s, x, y, 1.05 * clamp(b.h / 560, 0.7, 1.15), "");
   flight?.end();
   s.perform(b, 0.4, () => ({ pose: "hit", dx: -20, sx: 0.92, sy: 1.04 }));
   await wait(s, 0.24);
   const show = panels(s, b, by, soaked ? { name: "word_soaked", text: "SOAKED!", dur: 2.25 } : { name: "word_splash", text: "SPLASH!", dur: 1.6 });
   await wait(s, 0.4);
   // Behind the panels, get the arena ready for when they fly off.
-  s.hot(0, 0.1);
   s.home(0.1);
   if (soaked) b.pose = "soaked";
   b.wetUntil = s.now + 5;
@@ -733,9 +740,9 @@ export async function cloudIn(s: Stage, a: Actor): Promise<void> {
 }
 
 /** The winner stands in the light, everything bursting behind. */
-export function celebrate(s: Stage, a: Actor): Promise<void> {
+export function celebrate(s: Stage, a: Actor): void {
   a.pose = "win";
-  return s.effect(1e9, "front", (g, t, _k) => {
+  s.lasting("front", (g, t) => {
     const q = rng(71);
     for (let i = 0; i < 26; i++) {
       const x = q() * s.W;
@@ -753,5 +760,5 @@ export function celebrate(s: Stage, a: Actor): Promise<void> {
       g.fill();
       g.restore();
     }
-  });
+  }, () => false);
 }

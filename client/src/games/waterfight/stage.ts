@@ -11,7 +11,9 @@
 import "./waterfight.css"; // every screen draws on the stage, so the styles come with it
 import { ART, drawing, painting, picture, type Pose } from "./art.js";
 import { clamp, cloud, easeBoth, easeOut, INK, lerp, CYAN, PINK, rng, sunburst, rays } from "./ink.js";
+import { isCalm } from "./motion.js";
 import { Printer } from "./print.js";
+import { Tuner } from "./tuner.js";
 
 const FPS = 12;
 type G = CanvasRenderingContext2D;
@@ -77,6 +79,8 @@ interface Effect {
   layer: "back" | "front" | "screen";
   draw: (g: G, t: number, k: number) => void;
   done: () => void;
+  /** False while it holds still: then 12 pictures a second will do. */
+  moving?: () => boolean;
 }
 
 interface Sprite {
@@ -94,7 +98,10 @@ export class Stage {
   dock = 0;
   /** Scenes that play over and over (menus): no flashes and no big words. */
   loop = false;
-  readonly calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /** The player asked for less motion and flashing. */
+  get calm(): boolean {
+    return isCalm();
+  }
   readonly canvas = document.createElement("canvas");
   actors: Actor[] = [];
   /** Called after each drawing, so name tags can follow their fighters. */
@@ -119,8 +126,7 @@ export class Stage {
   private spare = document.createElement("canvas");
   private S = 1;
   private cssScale = 1;
-  private quality = 1;
-  private slow = 0;
+  private tuner = new Tuner();
   private host: HTMLElement | null = null;
   private raf = 0;
   private last = 0;
@@ -177,7 +183,7 @@ export class Stage {
     this.W = this.tall ? 900 : (900 * w) / h;
     this.H = this.tall ? (900 * h) / w : 900;
     this.cssScale = Math.min(w, h) / 900;
-    this.S = Math.min(Math.min(devicePixelRatio || 1, 2) * this.cssScale, 1.25) * this.quality;
+    this.S = Math.min(Math.min(devicePixelRatio || 1, 2) * this.cssScale, 1.25) * this.tuner.quality;
     this.canvas.width = this.page.width = Math.round(this.W * this.S);
     this.canvas.height = this.page.height = Math.round(this.H * this.S);
     this.camMove = undefined;
@@ -278,7 +284,20 @@ export class Stage {
       this.effects.push({ t0: this.now, dur, layer, draw, done });
     });
   }
+  /** Something that stays until it is taken away: the returned function does that. */
+  lasting(layer: Effect["layer"], draw: Effect["draw"], moving: () => boolean): () => void {
+    const e: Effect = { t0: this.now, dur: Infinity, layer, draw, done: () => undefined, moving };
+    this.dirty = true;
+    if (this.host) this.effects.push(e);
+    return () => {
+      this.effects = this.effects.filter((x) => x !== e);
+      this.dirty = true;
+    };
+  }
   /** Run faster while the pictures are behind the game. */
+  get hurry(): number {
+    return this.speedNow;
+  }
   speed(times: number): void {
     this.speedNow = times;
   }
@@ -313,6 +332,11 @@ export class Stage {
   seed(n = 0): number {
     return (this.frame * 7919 + n * 104729 + 17) >>> 0;
   }
+  /** For things that cover a lot of the screen. Those change about once a second, and never for
+   *  players who asked for less flashing: big shapes jumping about 12 times a second is a strobe. */
+  steadySeed(n = 0): number {
+    return ((this.calm ? 0 : Math.floor(this.frame / 14)) * 7919 + n * 104729 + 17) >>> 0;
+  }
 
   // ---- drawing -------------------------------------------------------------
 
@@ -325,14 +349,11 @@ export class Stage {
     this.tune(real);
   };
 
-  /** Fall back to a smaller picture on a device that can't keep up. */
+  /** A smaller picture on a device that can't keep up, and the sharp one again when it can. */
   private tune(real: number): void {
-    const busy = this.effects.length > 0 || !!this.camMove;
+    const busy = !!this.camMove || this.effects.some((e) => !e.moving || e.moving());
     if (!busy || document.hidden) return;
-    this.slow = this.slow * 0.96 + (real > 0.03 ? 0.04 : 0);
-    if (this.slow > 0.6 && this.quality > 0.55) {
-      this.quality *= 0.8;
-      this.slow = 0;
+    if (this.tuner.took(real)) {
       const cam = { ...this.cam };
       const move = this.camMove;
       const cb = this.onResize;
@@ -364,7 +385,7 @@ export class Stage {
     this.shake = this.shake < 0.5 ? 0 : this.shake * fade;
     this.split = this.split < 0.3 ? 0 : this.split * Math.exp(-dt * 4.5);
     this.gloom += clamp(this.gloomTo - this.gloom, -dt, dt);
-    const moving = !!this.camMove || this.effects.some((e) => e.draw.length > 0) || this.shake > 0 || this.split > 0 || this.heatNow() > 0 || this.actors.some((a) => a.move && this.now < a.move.t0 + a.move.dur + 0.1);
+    const moving = !!this.camMove || this.effects.some((e) => (e.moving ? e.moving() : e.draw.length > 0)) || this.shake > 0 || this.split > 0 || this.now < this.heat.t0 + this.heat.dur + 0.05 || this.actors.some((a) => a.move && this.now < a.move.t0 + a.move.dur + 0.1);
     // Nothing smooth going on: 12 pictures a second is all there is to see.
     if (!moving && !this.dirty && this.frame === this.drawn) return;
     this.dirty = false;
@@ -414,7 +435,7 @@ export class Stage {
       g.globalAlpha = heat * 0.6;
       sunburst(g, this.heat.x, this.heat.y, this.frame * 0.004, W, H);
       g.restore();
-      rays(g, this.heat.x, this.heat.y, this.seed(3), heat * (this.calm ? 0.3 : 1), W + H);
+      rays(g, this.heat.x, this.heat.y, this.steadySeed(3), heat * (this.calm ? 0.3 : 1), W + H);
     }
     this.layer("back");
     for (const a of [...this.actors].sort((p, r) => p.y - r.y)) if (!a.hidden) this.drawActor(a);

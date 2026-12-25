@@ -7,7 +7,7 @@
  */
 import type { Room } from "@colyseus/sdk";
 import { type BaseState, LobbyMsg, Phase, WaterFightMsg, type WaterFightState } from "@backbone/shared";
-import { type Beat, beatsOf, showMs } from "@backbone/shared/games/waterfight/show";
+import { type Beat, beatsOf, pagedAfter, showMs } from "@backbone/shared/games/waterfight/show";
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { hookSaveData } from "../../framework/saveSlots.js";
 import { clockChime, turnChime } from "../../framework/turnAlert.js";
@@ -22,6 +22,7 @@ import { stage, type Stage } from "./stage.js";
 import { ending as howItEnded, myMoment, seatOf, type Seat, type Table, tableOf } from "./table.js";
 import { loadingHtml } from "./titleScreen.js";
 import { btn, escapeHtml, hearts, iconBtn, paint, tapped } from "./ui.js";
+import { TurnCall } from "./turnCall.js";
 import { cardName, explain, short } from "./words.js";
 
 interface Peek {
@@ -55,9 +56,11 @@ export class FightView implements GameView, Captions {
   private shown!: Table;
   private latest!: Table;
   private lastSeq = 0;
+  /** The attack or event being played out has had its one comic page. */
+  private paged = false;
   private dice = new Map<number, number>();
   private changed = new Map<number, number>();
-  private wasMine = "";
+  private call = new TurnCall(turnChime, document);
   private hurried = 0;
   private timer?: ReturnType<typeof setInterval>;
   private offReveal?: () => void;
@@ -129,6 +132,7 @@ export class FightView implements GameView, Captions {
     document.removeEventListener("keydown", this.onKey);
     document.removeEventListener("visibilitychange", this.onVisible);
     closeSheets();
+    this.call.stop();
     wantMusic(false);
     this.s.speed(1);
     this.s.detach(this.el);
@@ -149,17 +153,23 @@ export class FightView implements GameView, Captions {
       saving: table.waiting === "POWER_SAVE",
       wasSaving: before.waiting === "POWER_SAVE" && table.waiting !== "POWER_SAVE",
       attack: before.attack.kind || before.pendingCard,
+      paged: this.paged,
     });
+    this.paged = pagedAfter(beats, this.paged);
     this.prompt.answered();
     if (before.seats.length !== table.seats.length) this.director.cast(table);
     const tail = this.queue[this.queue.length - 1];
     if (!beats.length && tail) tail.table = table;
     else this.queue.push({ beats, table, bought: fresh.filter((e) => e.kind === "shop").map((e) => plain(e.text)).join(" ") });
-    if (document.hidden) return;
+    if (document.hidden) {
+      // Nothing plays while nobody is looking, but this is exactly when they need the chime.
+      this.call.see(this.question(table));
+      return;
+    }
     const behind = this.queue.reduce((n, b) => n + showMs(b.beats), 0);
     if (behind > 14000) this.catchUp();
     else {
-      this.s.speed(behind > 7000 ? 2 : behind > 4500 ? 1.4 : 1);
+      this.s.speed(behind > 4500 ? 1.4 : 1); // never faster: quick cuts turn into flashing
       void this.run();
     }
   };
@@ -221,6 +231,10 @@ export class FightView implements GameView, Captions {
     this.draw();
   }
 
+  private question(t: Table): string {
+    return myMoment(t) ? `${t.turnCount}:${t.waiting}:${t.discard}` : "";
+  }
+
   private settle(t: Table): void {
     this.shown = t;
     this.changed.clear();
@@ -233,13 +247,10 @@ export class FightView implements GameView, Captions {
       void this.director.win(t);
     }
     this.director.settle(t);
-    const mine = myMoment(t) ? `${t.turnCount}:${t.waiting}:${t.discard}` : "";
-    if (mine && mine !== this.wasMine) {
+    if (this.call.see(this.question(t))) {
       this.hurried = 0;
-      turnChime();
       if (t.waiting === "DEFEND" || t.waiting === "REACT") play("bad");
     }
-    this.wasMine = mine;
     this.draw();
   }
 
@@ -294,13 +305,13 @@ export class FightView implements GameView, Captions {
   private fighterOf(seat: number): string {
     return seatOf(this.shown, seat)?.fighter ?? "";
   }
-  banner(kind: string, who: string, seconds: number, tone: "event" | "played" | "move" = "played", fighter = ""): void {
+  banner(kind: string, who: string, seconds: number, tone: "event" | "played" | "move" = "played", fighter = "", more = ""): void {
     const x = explain(kind);
     if (!x) return;
     // "Chip attacks You" reads wrong.
     const line = who.replace(/^You (\w+)s\b/, "You $1").replace(/ on You$/, " on you").replace(/attacks You$/, "attacks you").replace(/^You play/, "You play");
     const pic = tone === "played" ? cardFace(kind, fighter) : tone === "move" ? "" : `<span class="big-ico">${icon(kind)}</span>`;
-    this.overlay(`wf-banner ${tone}`, `${pic}<div class="wf-strip"><small>${escapeHtml(line)}${tone === "event" ? ` ${who === "You" ? "draw" : "draws"} an event` : ""}</small>${tone === "move" ? "" : `<b>${escapeHtml(x.name)}</b>`}<span>${escapeHtml(x.desc)}</span></div>`, Math.max(seconds, 1.4));
+    this.overlay(`wf-banner ${tone}`, `${pic}<div class="wf-strip"><small>${escapeHtml(line)}${tone === "event" ? ` ${who === "You" ? "draw" : "draws"} an event` : ""}</small>${tone === "move" ? "" : `<b>${escapeHtml(x.name)}</b>`}<span>${escapeHtml(x.desc)}</span>${more ? `<em>${escapeHtml(more)}</em>` : ""}</div>`, Math.max(seconds, 1.4));
   }
   private note(text: string, seconds: number): void {
     this.overlay("wf-banner note", `<span class="big-ico">${icon("shop")}</span><div class="wf-strip"><b>${escapeHtml(text)}</b></div>`, seconds);
@@ -356,6 +367,7 @@ export class FightView implements GameView, Captions {
       paint(tag, this.tagHtml(s, t, mine));
     }
     for (const gone of have.values()) gone.remove();
+    this.el.classList.toggle("many", t.seats.length > 3);
     paint(this.ending(), t.result && !this.running ? this.endHtml(t) : "");
     this.follow();
   }
@@ -371,14 +383,14 @@ export class FightView implements GameView, Captions {
   private tagHtml(s: Seat, t: Table, mine: boolean): string {
     const life = s.out
       ? s.cloud ? `<span class="storm">${icon("skull")}${s.comebackUsed ? "Storm Cloud" : `${s.stormHits}/2 hits`}</span>` : `<span class="storm">Soaked</span>`
-      : hearts(s.lives, Math.max(t.maxLives, s.lives));
+      : `${hearts(s.lives, Math.max(t.maxLives, s.lives))}<span class="few">${icon("heart")}${s.lives}</span>`;
     const marks = [
       s.freeze ? "freezeout" : "", s.noShop ? "lemonadespill" : "", s.cannonball ? "striker" : s.sure ? "gentlebreeze" : "", s.quick ? "speedster" : "",
     ].filter(Boolean).map((k) => icon(k)).join("");
     const roll = this.dice.get(s.seat);
     const dice = roll ? `<span class="wf-dice" aria-label="Rolled ${roll}">${pair(roll).map(die).join("")}<b class="wf-ink">${roll}</b></span>` : "";
     const wait = t.waiting === "ROLL" && t.waitingOn.includes(s.seat) && !roll ? `<span class="wf-dice wait">${die(1)}${die(6)}</span>` : "";
-    const body = `<span class="nm">${s.bot && !mine ? icon("bot") : ""}${escapeHtml(mine ? "You" : short(s.name, 11))}</span>${life}${mine ? "" : `<span class="count" aria-label="${s.cards} cards">${icon("cards")}${s.cards}</span>`}${marks ? `<span class="marks">${marks}</span>` : ""}`;
+    const body = `<span class="nm">${s.bot && !mine ? icon("bot") : ""}${escapeHtml(mine ? "You" : short(s.name, 11))}</span>${life}${mine ? "" : s.away ? `<em class="away">away</em>` : `<span class="count" aria-label="${s.cards} cards">${icon("cards")}${s.cards}</span>`}${marks ? `<span class="marks">${marks}</span>` : ""}`;
     return `${dice || wait}<button type="button" class="tagbtn wf-strip" data-go="seat" data-v="${s.seat}" aria-label="${escapeHtml(mine ? "You" : s.name)}, ${s.lives} hearts, ${s.cards} cards">${body}</button>${mine ? "" : `<button type="button" class="bodybtn" tabindex="-1" aria-hidden="true" data-go="seat" data-v="${s.seat}"></button>`}<i class="aimer" aria-hidden="true">${icon("target")}</i>`;
   }
 
@@ -394,7 +406,9 @@ export class FightView implements GameView, Captions {
   private follow(): void {
     const { s } = this;
     // On a phone held sideways the pause button is level with the names.
-    const right = this.el.clientWidth - (this.el.clientHeight < 500 ? 66 : 6);
+    const flat = this.el.clientHeight < 500;
+    const wide = this.el.clientWidth;
+    const crowd = !flat && wide <= 500 && this.shown.seats.length > 3;
     // While a played card is on show, the names under it step down.
     const card = this.over.querySelector<HTMLElement>(".wf-banner:not(.move)");
     const mid = card && getComputedStyle(card).translate.startsWith("-50%");
@@ -408,8 +422,10 @@ export class FightView implements GameView, Captions {
       const btn = tag.querySelector<HTMLElement>(".tagbtn");
       const half = (btn?.offsetWidth || 120) / 2;
       const tall = btn?.offsetHeight || 46;
-      const x = Math.max(half + 6, Math.min(right - half, hx));
-      const free = Math.max(tall + 8, hy - 4);
+      const x = Math.max(half + 6, Math.min(wide - 6 - half, hx));
+      // On a phone held sideways, or with a crowd on a phone held upright, the top line belongs to the question and the pause button.
+      const top = flat ? (x + half > wide - 72 ? 66 : 54) : crowd ? 76 : 8;
+      const free = Math.max(tall + top, hy - 4);
       const under = card && x + half > from && x - half < from + card.offsetWidth;
       const want = under ? Math.max(0, card.offsetTop + card.offsetHeight + tall + 6 - free) : 0;
       const step = this.steps.get(tag) ?? 0;
@@ -453,7 +469,7 @@ export class FightView implements GameView, Captions {
       play("tick");
       return openPause({
         save: this.state.hostSessionId === this.ctx.mySessionId && !this.latest.result ? () => this.room.send(LobbyMsg.SAVE, {}) : undefined,
-        log: () => [...this.state.log], cost: this.state.shopCost, leave: () => this.ctx.leave(),
+        log: () => [...this.state.log], cost: this.state.shopCost, two: this.state.seats.length === 2, leave: () => this.ctx.leave(),
       });
     }
     if (t.go === "continue") {

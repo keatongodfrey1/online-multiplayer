@@ -23,6 +23,8 @@ export interface Seat {
   roll: number;
   gone: boolean;
   bot: boolean;
+  /** Lost their connection, and may be back any moment. */
+  away: boolean;
 }
 
 export interface Table {
@@ -39,7 +41,7 @@ export interface Table {
   supportUsed: boolean;
   shopped: boolean;
   fighterMoved: boolean;
-  attack: { active: boolean; kind: string; by: number; at: number; blocks: number; damage: number; soaker: boolean };
+  attack: { active: boolean; kind: string; by: number; at: number; blocks: number; damage: number; soaker: boolean; blocked: number };
   pending: string;
   pendingCard: string;
   flipSeq: number;
@@ -68,6 +70,7 @@ export function tableOf(state: Loose, mySession: string): Table {
       freeze: s.freezeOut, noShop: s.noShop, sure: s.sureShot, cannonball: s.cannonball, quick: s.quickHands, stormHits: s.stormHits,
       comebackUsed: s.comebackUsed, fighter: s.fighter, uses: s.fighterUses, roll: s.roll, gone: s.gone,
       bot: s.gone || !!state.players?.get(s.sessionId)?.isBot,
+      away: !s.gone && state.players?.get(s.sessionId)?.connected === false,
     })),
     hand: [...(mine?.hand ?? [])].map((c: Loose) => ({ id: c.id, kind: c.kind })),
     shop: [...state.shop].map((c: Loose) => ({ id: c.id, kind: c.kind })),
@@ -75,7 +78,7 @@ export function tableOf(state: Loose, mySession: string): Table {
     discard: state.discardCount, supportUsed: state.supportUsed, shopped: state.shopped, fighterMoved: state.fighterMoved,
     attack: {
       active: state.attackActive, kind: state.attackKind, by: state.attackerSeat, at: state.attackTarget,
-      blocks: state.attackBlockNumber, damage: state.attackDamage, soaker: state.attackSoaker,
+      blocks: state.attackBlockNumber, damage: state.attackDamage, soaker: state.attackSoaker, blocked: state.attackBlocked ?? 0,
     },
     pending: state.pendingKind, pendingCard: state.pendingCardKind,
     flipSeq: state.lastSplashSeq, flip: state.lastSplashVerdict,

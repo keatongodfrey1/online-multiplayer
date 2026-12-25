@@ -23,7 +23,7 @@ export interface Beat {
   detail: string;
   /** Everyone it happens to at the same moment. */
   seats: number[];
-  /** Worth stopping the game for: comic panels instead of a quick splash. */
+  /** Worth stopping the game for: a comic page instead of a quick splash. Only one in each chain. */
   big: boolean;
 }
 
@@ -37,6 +37,8 @@ export interface ShowContext {
   wasSaving?: boolean;
   /** The attack already on its way before this move ("basic", "mega", ...). */
   attack?: string;
+  /** This attack or event already had its comic page (see `pagedAfter`). */
+  paged?: boolean;
 }
 
 const MS: Record<BeatKind, number> = {
@@ -46,12 +48,15 @@ const MS: Record<BeatKind, number> = {
 };
 /** A hit big enough for the panels. */
 const BIG_HIT_MS = 2500;
+/** Somebody soaked later in the same chain: a quick splash and their Storm Cloud. */
+const QUICK_SOAK_MS = 1800;
 
 const KIND: Record<string, BeatKind> = {
   damage: "hit", soak: "soak", save: "save", heal: "heal", support: "support", event: "event", fighter: "fighter",
   shop: "shop", draw: "draw", turn: "turn", roll: "roll", comeback: "comeback", suddendeath: "sudden",
   soaker: "soaker", power: "power", dodge: "dodge", defend: "block", react: "react",
 };
+const STARTS_CHAIN = new Set(["attack", "event", "turn"]);
 const BIG_ATTACKS = new Set(["mega", "giant", "golden", "flashflood"]);
 
 export function beatsOf(events: readonly GameEvent[], ctx: ShowContext = {}): Beat[] {
@@ -67,10 +72,12 @@ export function beatsOf(events: readonly GameEvent[], ctx: ShowContext = {}): Be
   } else if (ctx.wasSaving && !events.some((e) => e.kind === "power")) beat("miss");
 
   let attack = ctx.attack ?? "";
+  let paged = !!ctx.paged;
   /** The event card being carried out: it caused whatever follows it. */
   let event = "";
   for (const e of events) {
     const from = { seat: e.seat, target: e.target, amount: e.amount, detail: e.detailKind };
+    if (STARTS_CHAIN.has(e.kind)) paged = false;
     if (e.kind === "attack") {
       attack = e.detailKind === "balloon" ? "basic" : e.detailKind || "flashflood";
       beat(attack === "flashflood" ? "flood" : attack === "basic" ? "throw" : "big", { ...from, detail: attack });
@@ -87,12 +94,27 @@ export function beatsOf(events: readonly GameEvent[], ctx: ShowContext = {}): Be
         last.seats.push(e.seat);
         continue;
       }
-      const big = kind === "hit" && !event && (e.amount >= 2 || BIG_ATTACKS.has(attack));
+      const big = !paged && kind === "hit" && !event && (e.amount >= 2 || BIG_ATTACKS.has(attack));
       beat(kind, { ...from, detail: kind === "hit" ? event || attack : "", seats: [e.seat], big, ...(big ? { ms: BIG_HIT_MS } : {}) });
-    } else if (kind === "soak") beat(kind, { ...from, detail: event || attack, seats: [e.seat], big: true });
+      paged ||= big;
+    } else if (kind === "soak") {
+      beat(kind, { ...from, detail: event || attack, seats: [e.seat], big: !paged, ...(paged ? { ms: QUICK_SOAK_MS } : {}) });
+      paged = true;
+    }
     else beat(kind, from);
   }
   return out;
+}
+
+/** Whether the current chain has had its page once these beats are over. A new attack, event or
+ *  turn starts a new chain. */
+export function pagedAfter(beats: readonly Beat[], before: boolean): boolean {
+  let paged = before;
+  for (const b of beats) {
+    if (b.kind === "throw" || b.kind === "big" || b.kind === "flood" || b.kind === "event" || b.kind === "turn") paged = false;
+    if (b.big) paged = true;
+  }
+  return paged;
 }
 
 export const showMs = (beats: readonly Beat[]): number => beats.reduce((n, b) => n + b.ms, 0);

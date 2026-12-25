@@ -3,6 +3,7 @@
  * fight so far, and "are you sure". They live on the page body, so a redraw underneath never
  * closes one.
  */
+import { isCalm, setCalm } from "./motion.js";
 import { CARD_INFO, COIN_VALUES } from "@backbone/shared/games/waterfight/constants";
 import { isMuted, setMuted, turnChime } from "../../framework/turnAlert.js";
 import { cardFace } from "./cardArt.js";
@@ -93,6 +94,7 @@ export function openSettings(): void {
     "Settings",
     () => `<h2 class="wf-ink">Settings</h2><div class="wf-rows">${level("music", "Music")}${level("sfx", "Sound effects")}
       ${flip("chime", "Chime when it's my turn", !isMuted())}
+      ${flip("calm", "Less motion and flashing", isCalm())}
       ${document.fullscreenEnabled ? flip("full", "Full screen", !!document.fullscreenElement) : ""}</div>${btn("Done", "close", { cls: "big" })}`,
     (go, v, sheet) => {
       if (go === "less" || go === "more") {
@@ -102,7 +104,8 @@ export function openSettings(): void {
       } else if (go === "chime") {
         setMuted(!isMuted());
         turnChime();
-      } else if (go === "full") {
+      } else if (go === "calm") setCalm(!isCalm());
+      else if (go === "full") {
         void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
           .catch(() => undefined)
           .then(() => sheet.el.querySelector('[data-go="full"] span')?.replaceChildren(document.fullscreenElement ? "On" : "Off"));
@@ -163,7 +166,7 @@ export const iconArrow = (dir: "prev" | "next", cls = ""): string =>
 
 // ---- pause, log and questions -----------------------------------------------------
 
-export function openPause(o: { save?: () => void; log: () => string[]; cost: number; leave: () => void }): void {
+export function openPause(o: { save?: () => void; log: () => string[]; cost: number; two: boolean; leave: () => void }): void {
   let saved = false;
   openSheet(
     "Game menu",
@@ -178,7 +181,7 @@ export function openPause(o: { save?: () => void; log: () => string[]; cost: num
         o.save!();
         saved = true;
         return true;
-      } else if (go === "leave") ask("Leave the fight?", "A computer player takes over for you.", "Leave", o.leave);
+      } else if (go === "leave") ask("Leave the fight?", o.two ? "With 2 players, that ends the fight." : "A computer player takes over for you.", "Leave", o.leave);
     },
   );
 }

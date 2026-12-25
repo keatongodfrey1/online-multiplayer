@@ -16,6 +16,10 @@ import { cardDesc, cardName, explain, fighterInfo } from "./words.js";
 
 const EXTRAS: ReadonlySet<string> = new Set(["soaker", "launcher", "triplesplash", "splashzone"]);
 const MOVE = "move:";
+/** Taps this soon after a question appears were meant for whatever was there before. */
+const TOO_SOON_MS = 500;
+/** Taps that decide something for good. */
+const FINAL: ReadonlySet<string> = new Set(["answer", "use", "pass", "discard", "take", "buy"]);
 /** What aiming at somebody would do right now. */
 type Aim = Map<number, () => void>;
 
@@ -35,6 +39,7 @@ export class Prompt {
   private selling = new Set<number>();
   private moment = "";
   private sent = 0;
+  private askedAt = 0;
   private t?: Table;
   private busy = false;
   private aim: Aim = new Map();
@@ -111,8 +116,10 @@ export class Prompt {
 
   /** Forget half-made choices once their moment has passed, and drop cards that are gone. */
   private tidy(t: Table): void {
-    const key = `${t.turnCount}:${t.waiting}:${myMoment(t)}`;
+    const a = t.attack;
+    const key = `${t.turnCount}:${t.waiting}:${myMoment(t)}${t.waiting === "MOVE" ? "" : `:${a.by}:${a.at}:${a.blocked}:${t.flipSeq}:${t.pendingCard}`}`;
     if (key !== this.moment) {
+      this.askedAt = Date.now();
       this.moment = key;
       this.mode = "";
       this.extras.clear();
@@ -156,6 +163,7 @@ export class Prompt {
     paint(this.mine, me && !t.result ? this.sideHtml(me) : "");
     this.drawHand();
     this.dock.classList.toggle("live", this.live);
+    this.dock.classList.toggle("aiming", this.aim.size > 0);
     this.dock.classList.toggle("done", !!t.result);
     this.drawShop();
     return new Set(this.aim.keys());
@@ -178,7 +186,7 @@ export class Prompt {
         const choices = attackChoices(this.base, this.extras, them.map((o) => ({ seat: o.seat, name: o.name })));
         // One choice for everybody: tapping anybody does it.
         if (choices.length === 1) for (const o of them) out.set(o.seat, () => this.move(choices[0]!.move));
-        else if (!this.extras.has("triplesplash")) them.forEach((o, i) => out.set(o.seat, () => this.move(choices[i]!.move)));
+        else them.forEach((o, i) => out.set(o.seat, () => this.move(choices[i]!.move)));
       }
     }
     return out;
@@ -202,7 +210,8 @@ export class Prompt {
       if (t.waiting === "ROLL") return { say: this.strip("Waiting for the others to roll…"), acts: "" };
       const who = t.waitingOn[0] ?? t.turnSeat;
       const does = { MOVE: "is choosing", SPLASH_DRAW: "is drawing the splash", POWER_SAVE: "missed" }[t.waiting] ?? "is reacting";
-      return { say: this.strip(`${name(who)} ${does}…`, "", "quiet"), acts: "" };
+      const away = seatOf(t, who)?.away;
+      return { say: this.strip(away ? `${name(who)} is away…` : `${name(who)} ${does}…`, "", "quiet"), acts: "" };
     }
     const use = (kind: string, label: string, payload: object, cls = ""): string => btn(`${icon(kind, "", this.me()?.fighter)}${label}`, "answer", { value: JSON.stringify(payload), cls });
     if (this.pickIsCard() && t.waiting !== "MOVE") {
@@ -232,7 +241,7 @@ export class Prompt {
         const wall = m.fighter === "guardian" && m.uses > 0;
         const what = a.kind && a.kind !== "basic" ? cardName(a.kind) : "balloon";
         return {
-          say: this.strip("Incoming!", `${name(a.by)}'s ${what}: ${a.damage} damage${a.blocks > 1 ? `, takes ${a.blocks} Dodges` : ""}${a.soaker ? ". Soaker: Dodges don't work" : ""}`, "alert"),
+          say: this.strip("Incoming!", `${name(a.by)}'s ${what}: ${a.damage} damage${a.blocked > 0 ? `, ${a.blocks - a.blocked} more to go.` : a.blocks > 1 ? `, takes ${a.blocks} Dodges` : ""}${a.soaker ? ". <em>Your Dodges don't work.</em>" : ""}`, "alert"),
           acts: (this.has("miss") && !a.soaker ? use("miss", "Dodge", { kind: "DEFEND", defense: "miss" }, "cyan") : "")
             + (this.has("umbrella") ? use("umbrella", "Umbrella", { kind: "DEFEND", defense: "umbrella" }, "blue") : "")
             + (this.has("wild") ? use("wild", "Wild", { kind: "DEFEND", defense: "wild_miss" }, "purple") : "")
@@ -297,10 +306,12 @@ export class Prompt {
       const extras = this.extrasFor(this.base);
       const toggles = extras.map((x) => btn(`${icon(x)}${e(cardName(x))}`, "extra", { value: x, cls: `small add ${this.extras.has(x) ? "yellow" : "purple"}`, pressed: this.extras.has(x) })).join("");
       const choices = attackChoices(this.base, this.extras, rivals(t).map((o) => ({ seat: o.seat, name: o.name })));
-      const spread = this.base === "flashflood" || this.extras.has("splashzone") || this.extras.has("triplesplash");
+      const skip = this.extras.has("triplesplash") && choices.length > 1;
+      const spread = !skip && (this.base === "flashflood" || this.extras.has("splashzone") || this.extras.has("triplesplash"));
+      const hint = spread ? "" : skip ? "Tap who to skip." : "Tap who.";
       const go = spread ? choices.map((c) => btn(e(c.label), "use", { value: JSON.stringify(c.move), cls: "" })).join("") : "";
       const added = [...this.extras].map((x) => e(cardDesc(x))).join(" ");
-      return { say: this.extras.size ? this.strip(`${e(cardName(kind))} + ${[...this.extras].map((x) => e(cardName(x))).join(" + ")}`, `${added} <em>${spread ? "" : "Tap who."}</em>`) : about(spread ? "" : "Tap who."), acts: toggles + go };
+      return { say: this.extras.size ? this.strip(`${e(cardName(kind))} + ${[...this.extras].map((x) => e(cardName(x))).join(" + ")}`, `${this.extras.size > 1 ? `<i class="long">${added}</i>` : added} <em>${hint}</em>`) : about(hint), acts: toggles + go };
     }
     if (EXTRAS.has(kind)) {
       const hosts = this.hosts(kind as AttackExtra);
@@ -324,6 +335,7 @@ export class Prompt {
     return this.strip(escapeHtml(s.seat === this.t!.me ? "You" : s.name) + (f ? `, ${f.name}` : ""), `${f ? `${f.move}: ${escapeHtml(f.desc)} <em>${s.uses} left.</em> ` : `${s.cards} cards. `}${now}`);
   }
 
+  /** Always the same buttons in the same places, so nothing slides under a finger. */
   private sideHtml(m: Seat): string {
     const t = this.t!;
     const f = fighterInfo(m.fighter);
@@ -331,7 +343,7 @@ export class Prompt {
     const canMove = turn && !!f && f.when === "free" && m.uses > 0 && !t.fighterMoved;
     return `${f ? `<button type="button" class="wf-key ${canMove ? "on" : ""} ${this.pick.startsWith(MOVE) ? "sel" : ""}" data-go="fighter">${icon(m.fighter)}<b>${escapeHtml(f.move)}</b><i>${m.uses}</i></button>` : ""}
       <button type="button" class="wf-key ${this.canShop() && coinsOf(t.hand) >= t.cost ? "on" : ""}" data-go="shop">${icon("shop")}<b>Shop</b><i class="coins">${coinsOf(t.hand)}</i></button>
-      ${turn ? `<button type="button" class="wf-key pass" data-go="pass">${icon("pass")}<b>Pass +1 card</b></button>` : ""}`;
+      <button type="button" class="wf-key pass" data-go="pass" ${turn ? "" : "disabled"}>${icon("pass")}<b>Pass +1 card</b></button>`;
   }
 
   private drawHand(): void {
@@ -450,6 +462,8 @@ export class Prompt {
     const t = this.t;
     if (!t) return;
     const quiet = (): void => play("tick");
+    const soon = Date.now() - this.askedAt < TOO_SOON_MS;
+    if (soon && (FINAL.has(go) || (go === "seat" && this.aim.size > 0))) return;
     switch (go) {
       case "seat": {
         const seat = Number(v);

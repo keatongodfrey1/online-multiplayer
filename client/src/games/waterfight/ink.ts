@@ -281,7 +281,8 @@ export function bolt(g: G, x: number, y: number, seed: number, width: number): v
 
 /** A wall of water with a curling, foaming crest. `x` is its front edge, moving left. */
 export function wave(g: G, x: number, W: number, H: number, frame: number, colors: readonly [string, string, string] = ["#1aa7e0", "#0f5cc0", WATER]): void {
-  const q = rng(frame * 31 + 7);
+  // The lip and the strokes change shape four times a second: any faster and so much light water flickers.
+  const q = rng(Math.floor(frame / 3) * 31 + 7);
   const top = H * 0.2;
   const crest = (dx: number, dy: number, wob: number): void => {
     g.beginPath();
@@ -323,9 +324,9 @@ export function wave(g: G, x: number, W: number, H: number, frame: number, color
   for (let i = 0; i < 26; i++) {
     const foam = i > 19;
     const xx = x + 150 + ((i * 0.755) % 1) * W * 1.55;
-    const yy = top + 190 + ((i * 0.57 + q() * 0.03) % 1) * (H - top - 120);
-    const l = (foam ? 240 : 380) + q() * 320;
-    const fat = (foam ? 12 : 34) + q() * (foam ? 14 : 46);
+    const yy = top + 190 + ((i * 0.57 + 0.015) % 1) * (H - top - 120);
+    const l = (foam ? 240 : 380) + ((i * 0.37) % 1) * 320;
+    const fat = (foam ? 8 : 34) + ((i * 0.61) % 1) * (foam ? 9 : 46);
     g.fillStyle = i < 9 ? deep : foam ? colors[2] : colors[0];
     g.beginPath();
     g.moveTo(xx, yy);

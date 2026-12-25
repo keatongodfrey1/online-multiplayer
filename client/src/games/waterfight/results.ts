@@ -73,7 +73,7 @@ export class ResultsScreen implements GameView {
     const first = this.order[0] && s.actor(`seat${this.order[0].seat}`);
     if (first && this.winner >= 0) {
       s.hot(0.75, 0.6, ...s.chest(first));
-      void celebrate(s, first);
+      celebrate(s, first);
     }
   }
 
