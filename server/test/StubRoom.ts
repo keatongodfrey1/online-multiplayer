@@ -3,9 +3,11 @@
  * Also serves as the schema-inheritance smoke test: StubState/StubPlayer
  * extend the base classes and add fields of their own.
  */
+import assert from "node:assert";
+import { randomBytes } from "node:crypto";
 import { type } from "@colyseus/schema";
 import { defineRoom, defineServer } from "colyseus";
-import { BasePlayer, BaseState } from "@backbone/shared";
+import { BasePlayer, BaseState, JoinError, LobbyMsg, type SeatRequestPayload, ServerMsg } from "@backbone/shared";
 import { BaseGameRoom } from "../src/framework/BaseGameRoom.js";
 
 export class StubPlayer extends BasePlayer {
@@ -68,4 +70,21 @@ export async function until(fn: () => boolean, timeoutMs = 2000): Promise<void> 
 
 export function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * Join a running game the way a stranger does: ask for the empty seat, have
+ * `host` (an SDK room) say yes, come in. See seatReturn.test.ts for the rules.
+ */
+export async function letIn(sdk: any, room: any, host: any, nickname: string, seat: number): Promise<any> {
+  const askId = randomBytes(16).toString("hex");
+  let question: SeatRequestPayload | undefined;
+  host.onMessage(ServerMsg.SEAT_REQUEST, (ask: SeatRequestPayload) => (question = ask));
+  const ask = () => sdk.joinById(room.roomId, { nickname, askId });
+  await assert.rejects(ask, (e: any) => e.code === JoinError.SEAT_WAITING);
+  await until(() => question !== undefined);
+  assert.ok(question!.seats?.some((s) => s.index === seat), "that seat is on offer");
+  host.send(LobbyMsg.SEAT_ANSWER, { id: question!.id, allow: true, seat });
+  await sleep(60);
+  return ask();
 }

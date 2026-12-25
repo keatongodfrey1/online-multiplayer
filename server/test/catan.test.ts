@@ -4,7 +4,7 @@ import { defineRoom, defineServer } from "colyseus";
 import { CATAN, CatanEngine, CatanMsg, EndReason, LobbyMsg, Phase } from "@backbone/shared";
 import { CatanRoom } from "../src/games/catan/CatanRoom.js";
 import { sanitizeAction } from "../src/games/catan/sanitize.js";
-import { sleep, until } from "./StubRoom.js";
+import { letIn, sleep, until } from "./StubRoom.js";
 
 const {
   buildBoardGeometry,
@@ -471,6 +471,16 @@ describe("catan", () => {
 
     await clientFor(room, clients, others[0]!)!.leave(true);
     await until(() => [...room.state.tradeDeclines].includes(others[0]!), 3000);
+
+    // Whoever the host lets into that seat sees the open trade and can still take it.
+    room.engine.players[others[0]!]!.hand = { lumber: 0, brick: 0, wool: 1, grain: 0, ore: 0 };
+    const host = clients.find((c) => c.sessionId === room.state.hostSessionId)!;
+    const zoe = await letIn(colyseus.sdk, room, host, "Zoe", others[0]!);
+    assert.equal(room.state.tradeOpen, true, "the trade is still open");
+    zoe.send(CatanMsg.ACTION, { type: "respondDomesticTrade", accept: true });
+    await until(() => [...room.state.tradeAcceptances].includes(others[0]!));
+    proposer.send(CatanMsg.ACTION, { type: "confirmDomesticTrade", partner: others[0] });
+    await until(() => room.engine.players[others[0]!]!.hand.ore === 1);
   });
 
   it("lets the ghost play out a quitter's seat in a 3p game (including a pending discard)", async () => {
@@ -520,7 +530,7 @@ describe("catan", () => {
     assert.equal(room.state.currentTurn, "");
   });
 
-  it("lets a newcomer reclaim an autopilot seat mid-game (rejoin from any device)", async () => {
+  it("lets a newcomer the host approves take over an autopilot seat mid-game", async () => {
     const { room, clients } = await startedGame(38, 3);
     await driveSetup(room, clients);
 
@@ -532,7 +542,7 @@ describe("catan", () => {
     assert.equal(room.state.seats[goneSeat]!.sessionId, "");
 
     // a brand-new client joins with the code and a fresh nickname
-    const newcomer = await colyseus.connectTo(room, { nickname: "Latecomer" });
+    const newcomer = await letIn(colyseus.sdk, room, clientFor(room, clients, 0), "Latecomer", goneSeat);
     await until(() => room.state.seats[goneSeat]!.gone === false, 3000);
     assert.equal(room.seatOrder[goneSeat], newcomer.sessionId, "seatOrder rebound");
     assert.equal(room.state.seats[goneSeat]!.sessionId, newcomer.sessionId);

@@ -10,7 +10,7 @@ import {
   SplendorMsg,
 } from "@backbone/shared";
 import { SplendorRoom } from "../src/games/splendor/SplendorRoom.js";
-import { sleep, until } from "./StubRoom.js";
+import { letIn, sleep, until } from "./StubRoom.js";
 
 const { GreedyPolicy, RandomPolicy, assertInvariants, ranking } = SplendorEngine;
 
@@ -273,7 +273,7 @@ describe("splendor", () => {
     await until(() => room.state.currentTurn === c!.sessionId);
   });
 
-  it("lets a newcomer reclaim an autopilot seat mid-game", async function () {
+  it("lets a newcomer the host approves take over an autopilot seat mid-game", async function () {
     this.timeout(20000);
     const { room, clients } = await startedGame(85, 3, (r) => {
       r.botDelayMs = 1;
@@ -288,7 +288,7 @@ describe("splendor", () => {
     room.engine.players[1]!.reserved.push({ id: 87, tier: 1, bonus: "white", points: 0, cost: { ...zero } });
 
     // a fresh client joins with the code and takes over the seat
-    const newcomer = await colyseus.connectTo(room, { nickname: "Latecomer" });
+    const newcomer = await letIn(colyseus.sdk, room, clients[0], "Latecomer", 1);
     await until(() => room.state.seats[1]!.gone === false, 3000);
     assert.strictEqual(room.seatOrder[1], newcomer.sessionId, "seatOrder rebound");
     assert.strictEqual(room.state.seats[1]!.nickname, "Latecomer");

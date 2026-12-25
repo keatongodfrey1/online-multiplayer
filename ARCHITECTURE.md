@@ -152,17 +152,16 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
   only `serializeSave`/`parseSave`/`isGameOver`/`loadedSaveTurnLabel`. The
   blob lives in the host's browser and is re-validated on the way back in
   (`client/src/framework/saveSlots.ts` is the shared UI).
-- **Mid-game seat reclaim** (`supportsReclaim = true` + `allowLateJoin`): a
-  newcomer with the room code takes over a seat that has fallen to autopilot.
-  The framework owns the join policy and the clean "no open seat" rejection;
-  the game implements `findReclaimableSeat(newcomer)`/`reclaimSeat`. Give a
-  returning player their own seat by name first, as Space Chase does.
+- **Mid-game seat reclaim** (`supportsReclaim = true` + `allowLateJoin`):
+  somebody with the room code takes over a seat that has fallen to autopilot.
+  The framework owns who gets in and the clean "no open seat" rejection; the
+  game implements `claimableSeats` and `reclaimSeat`.
 - **Seats in a running game need a yes** (with `supportsReclaim`): anyone with
   the code can type any name, and a seat comes with its hidden cards. So a
-  dropped player's seat claimed from another device, and an empty seat in games
-  that implement `claimableSeats()`, go to whoever the host lets in: the host is
-  asked first, everyone after 20 seconds, and it ends after 45. The owner's
-  rule - don't skip it. No question is needed for the same browser under the
+  dropped player's seat claimed from another device, and a seat whose player
+  left for good (`claimableSeats()`), go to whoever the host lets in: the host
+  is asked first, everyone after 20 seconds, and it ends after 45. The owner's
+  rule for every game - don't skip it. No question is needed for the same browser under the
   same name (`JoinOptions.deviceId`), or when no other person ever had a seat.
   The asking device repeats its join every 2 seconds (`SeatAsks.ts`, client
   `seatReturn.ts`) instead of waiting inside `onJoin`, where it would get no

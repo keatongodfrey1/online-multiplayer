@@ -77,10 +77,10 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
    */
   protected supportsSaves = false;
   /**
-   * Opt in to mid-game seat reclaim: with allowLateJoin, a newcomer with the
-   * room code takes over an autopilot seat. The game implements
-   * findReclaimableSeat + reclaimSeat; the framework owns the join policy and
-   * the clean rejection when no seat is open.
+   * Opt in to mid-game seat reclaim: with allowLateJoin, somebody with the room
+   * code can take over an autopilot seat once the host lets them. The game
+   * implements claimableSeats, reclaimSeat and seatForHandover; the framework
+   * owns who gets in and the clean rejection when no seat is open.
    */
   protected supportsReclaim = false;
   /** A validated save staged in the lobby, consumed by the next startGame(). */
@@ -120,22 +120,10 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   /** Game-specific room setup (register game message handlers here). */
   protected onRoomCreate(options: unknown): void {}
   /**
-   * A player joined while the game is in progress (allowLateJoin only). The
-   * default implements seat reclaim for games with supportsReclaim: bind the
-   * newcomer to a vacated seat, or reject cleanly when none is open. A game
-   * can override this for other late-join behavior (e.g. drop-in arenas).
+   * A player joined a running game that anyone may drop into (allowLateJoin
+   * without supportsReclaim, e.g. an arena).
    */
-  protected onPlayerJoinedMidGame(player: BasePlayer): void {
-    if (!this.supportsReclaim) return;
-    const seatIndex = this.findReclaimableSeat(player);
-    if (seatIndex < 0) {
-      // onJoin already inserted the player; undo it and reject so the SDK
-      // surfaces a friendly home-screen message instead of a half-join.
-      this.state.players.delete(player.sessionId);
-      throw new ServerError(JoinError.GAME_IN_PROGRESS, "This game is already underway with no open seat.");
-    }
-    this.reclaimSeat(seatIndex, player);
-  }
+  protected onPlayerJoinedMidGame(player: BasePlayer): void {}
   /** A player disconnected (may still reconnect within the grace period). */
   protected onPlayerDropped(player: BasePlayer): void {}
   /** A dropped player came back. */
@@ -211,9 +199,12 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   protected onBotRemoved(sessionId: string): void {}
 
   // ---- seat-reclaim hooks (reached only when supportsReclaim) ------------
-  /** Engine-seat index of a seat this newcomer may take over (their own by name, ideally), or -1 if none. */
-  protected findReclaimableSeat(newcomer?: BasePlayer): number {
-    return -1;
+  /**
+   * The seats nobody holds any more: their players left for good. Somebody in
+   * the game picks who gets one (see SeatAsks); reclaimSeat then binds it.
+   */
+  protected claimableSeats(): SeatOption[] {
+    return [];
   }
   /** Bind the newcomer to the seat (rebind mappings, re-grant private view). */
   protected reclaimSeat(seatIndex: number, player: BasePlayer): void {}
@@ -224,15 +215,6 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
    */
   protected seatForHandover(oldSessionId: string, newSessionId: string): number {
     return -1;
-  }
-  /**
-   * The seats nobody holds any more (their players left for good), for games
-   * where the host decides who gets them; reclaimSeat then binds the one they
-   * picked. Null = the game lets anyone with the code take the seat
-   * findReclaimableSeat names, without asking.
-   */
-  protected claimableSeats(): SeatOption[] | null {
-    return null;
   }
   /**
    * Re-send private data (anything delivered via client.send rather than
@@ -379,8 +361,14 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       throw new ServerError(JoinError.ROOM_FULL, "This game is full.");
     }
 
-    const open = joiningMidGame && this.supportsReclaim ? this.claimableSeats() : null;
-    const taking = open?.length ? this.checkMayTakeSeat(open, nickname, askId, deviceId) : -1;
+    let taking = -1;
+    if (joiningMidGame && this.supportsReclaim) {
+      const open = this.claimableSeats();
+      if (open.length === 0) {
+        throw new ServerError(JoinError.GAME_IN_PROGRESS, "This game is already underway with no open seat.");
+      }
+      taking = this.checkMayTakeSeat(open, nickname, askId, deviceId); // throws unless they may
+    }
 
     const seat = this.lowestFreeSeat();
     const player = this.createPlayer(seat);
@@ -668,15 +656,9 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     this.removePlayerForGood(sessionId);
   }
 
-  /** claimableSeats, in a running game where the host decides; else none. */
+  /** claimableSeats, while a game is running. */
   private openSeats(): SeatOption[] {
-    return (this.state.phase === Phase.PLAYING && this.supportsReclaim && this.claimableSeats()) || [];
-  }
-
-  /** For findReclaimableSeat: the newcomer's own seat if it's among the empty ones, else the first. */
-  protected ownOrFirst(open: SeatOption[], newcomer?: BasePlayer): number {
-    const key = newcomer && nicknameKey(newcomer.nickname);
-    return (open.find((s) => nicknameKey(s.nickname) === key) ?? open[0])?.index ?? -1;
+    return this.state.phase === Phase.PLAYING && this.supportsReclaim ? this.claimableSeats() : [];
   }
 
   /** Who has a seat as this game starts, including people a loaded save was waiting for. */

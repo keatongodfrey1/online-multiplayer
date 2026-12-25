@@ -213,17 +213,18 @@ const turnLabel = (blob: any) => (blob?.turnCount ?? 0) + 1; // the one blob-sha
 
 ### Mid-game seat reclaim (drop-in turn games)
 
-With `allowLateJoin`, a newcomer with the room code takes over a seat that
-has fallen to autopilot (a player who left for good). The framework owns the
-join policy and the clean "no open seat" rejection. In your room:
+With `allowLateJoin`, somebody with the room code can take over a seat that has
+fallen to autopilot (a player who left for good), once the host lets them in.
+The framework asks the host, and owns the clean "no open seat" rejection. In
+your room:
 
 ```ts
 override allowLateJoin = true;
 override supportsReclaim = true;
 
-protected override findReclaimableSeat(newcomer?: BasePlayer): number {
-  const open = [...this.state.seats].flatMap((s, index) => (s.gone ? [{ index, nickname: s.nickname }] : []));
-  return this.ownOrFirst(open, newcomer); // engine-seat index, or -1
+protected override claimableSeats(): SeatOption[] {
+  // every seat whose player left for good, by engine-seat index
+  return [...this.state.seats].flatMap((s, index) => (s.gone ? [{ index, nickname: s.nickname }] : []));
 }
 protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
   // a dropped player was let back in on another device: move anything you keep

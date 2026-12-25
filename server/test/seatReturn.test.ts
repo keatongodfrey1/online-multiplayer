@@ -414,10 +414,8 @@ describe("coming back on another device", () => {
       await until(() => ann.asked.length === 1);
       room.pendingReconnections.get(back1.sessionId).reject(new Error("grace over"));
       await until(() => room.state.players.size === 2);
-      if (game === "spacechase2") {
-        await refused(join(room, name, ID), JoinError.SEAT_WAITING);
-        await say(ann, true, cals); // a page can't be tricked into giving another one
-      }
+      await refused(join(room, name, ID), JoinError.SEAT_WAITING);
+      await say(ann, true, cals); // a page can't be tricked into giving another one
       const back = await join(room, name, ID);
       assert.strictEqual(room.seatOrder[seat], back.sessionId);
       assert.notStrictEqual(room.seatOrder[cals], back.sessionId);
@@ -439,9 +437,15 @@ describe("coming back on another device", () => {
     assert.strictEqual(room.state.phase, Phase.PLAYING);
   });
 
-  describe("space chase: ships whose pilot left for good", () => {
+  /** Splendor and Catan keep the leaver's session in seatOrder; the others blank it. */
+  const isEmpty = (room: any, i: number): boolean => !room.state.players.has(room.seatOrder[i]);
+  const emptySeat = (room: any): number => room.seatOrder.findIndex((_: string, i: number) => isEmpty(room, i));
+  /** Whose seat it was last, as everyone sees it. */
+  const holder = (room: any, i: number): string => (room.state.ships ?? room.state.seats)[i].nickname;
+
+  for (const game of Object.keys(GAMES)) describe(`${game}: seats whose player left for good`, () => {
     async function race(leavers: number) {
-      const t = await table("spacechase2", ["Ann", "Ben", "Cal", "Dee"]);
+      const t = await table(game, ["Ann", "Ben", "Cal", "Dee"]);
       for (const c of t.clients.slice(1, 1 + leavers)) await c.leave();
       await until(() => t.room.state.players.size === 4 - leavers);
       return t;
@@ -449,7 +453,7 @@ describe("coming back on another device", () => {
 
     it("nobody takes one unless the host says so", async () => {
       const { room, clients } = await race(1);
-      const ben = room.seatOrder.indexOf("");
+      const ben = emptySeat(room);
       await refused(join(room, "Zoe"), JoinError.SEAT_OPEN);
       await refused(join(room, "Ben"), JoinError.SEAT_OPEN); // his name alone is not enough either
       await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
@@ -458,7 +462,7 @@ describe("coming back on another device", () => {
       await say(clients[0], true, ben);
       const zoe = await join(room, "Zoe", ID);
       assert.strictEqual(room.seatOrder[ben], zoe.sessionId);
-      assert.strictEqual(room.state.ships[ben].nickname, "Zoe");
+      assert.strictEqual(holder(room, ben), "Zoe");
     });
 
     it("with several, the host picks; a seat that isn't empty can't be given", async () => {
@@ -496,7 +500,7 @@ describe("coming back on another device", () => {
       await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
       await until(() => ann.asked.length === 1);
       await cal.leave(); // empty now, but Ann's question doesn't offer it yet
-      await until(() => room.seatOrder[cals] === "");
+      await until(() => isEmpty(room, cals));
       await say(ann, true, cals);
       await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
       await until(() => ann.asked.length === 2);
@@ -509,12 +513,12 @@ describe("coming back on another device", () => {
       const { room, clients } = await race(2);
       const back = await join(room, "Cal", undefined, device("Cal"));
       const i = room.seatOrder.indexOf(back.sessionId);
-      assert.strictEqual(room.state.ships[i].nickname, "Cal");
+      assert.strictEqual(holder(room, i), "Cal");
       assert.deepStrictEqual(clients[0].asked, []);
     });
 
     it("a yes for a dropped pilot still counts if their hold runs out just then", async () => {
-      const { room, clients } = await table("spacechase2", ["Ann", "Ben", "Cal"]);
+      const { room, clients } = await table(game, ["Ann", "Ben", "Cal"]);
       const i = room.seatOrder.indexOf(clients[1].sessionId);
       await drop(room, clients[1]);
       await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING);
@@ -525,14 +529,112 @@ describe("coming back on another device", () => {
       assert.strictEqual(room.seatOrder[i], ben.sessionId);
     });
 
-    it("works while the race is paused", async () => {
-      const { room, clients } = await table("spacechase2", ["Ann", "Ben", "Cal"]);
-      room.setPaused(`p${room.seatOrder.indexOf(clients[0].sessionId)}`);
-      const paused = room.state.pausedBy;
-      assert.ok(paused);
-      await drop(room, clients[1]);
-      await returnTo(room, "Ben", clients[0]);
-      assert.strictEqual(room.state.pausedBy, paused, "and stays paused");
+    it("nothing of the game reaches a stranger before the yes, and after a no they are out", async () => {
+      const { room, clients } = await race(1);
+      const sent: string[] = [];
+      const real = room.sendFullState.bind(room);
+      room.sendFullState = (c: any) => (sent.push(c.sessionId), real(c));
+      const here = room.clients.length;
+      await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
+      room.state.roomCode = room.state.roomCode; // and nothing goes out with the next patches
+      await sleep(120);
+      assert.strictEqual(room.clients.length, here, "a stranger who waits isn't in the room");
+      await say(clients[0], false);
+      await refused(join(room, "Zoe", ID), JoinError.SEAT_DENIED, /no/);
+      await refused(join(room, "Zoe", OTHER_ID), JoinError.SEAT_DENIED, /no/);
+      assert.deepStrictEqual(sent, []);
+      assert.strictEqual(room.state.players.size, 3);
     });
+
+    it("Zoe has Ben's seat, Ben returns: he doesn't get Cal's unless the host gives it", async () => {
+      const { room, clients } = await race(2);
+      const [ann] = clients;
+      await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
+      await until(() => ann.asked.length === 1);
+      const at = (name: string) => ann.asked[0].seats.find((x: { nickname: string }) => x.nickname === name).index;
+      const [bens, cals] = [at("Ben"), at("Cal")];
+      await say(ann, true, bens);
+      const zoe = await join(room, "Zoe", ID);
+
+      // His own browser and name used to be enough for his own seat. That one is Zoe's now.
+      await refused(join(room, "Ben", undefined, device("Ben")), JoinError.SEAT_OPEN);
+      await refused(join(room, "Ben", OTHER_ID, device("Ben")), JoinError.SEAT_WAITING);
+      await until(() => ann.asked.length === 2);
+      assert.deepStrictEqual(ann.asked[1].seats, [{ index: cals, nickname: "Cal" }]);
+      assert.ok(isEmpty(room, cals));
+      await say(ann, true, cals);
+      const ben = await join(room, "Ben", OTHER_ID, device("Ben"));
+      assert.strictEqual(room.seatOrder[cals], ben.sessionId);
+      assert.strictEqual(room.seatOrder[bens], zoe.sessionId);
+    });
+
+    it("the host leaves on their own turn or not: the next host decides", async () => {
+      const { room, clients } = await table(game, ["Ann", "Ben", "Cal", "Dee"]);
+      const [ann, ben] = clients;
+      const seat = room.seatOrder.indexOf(ann.sessionId);
+      await ann.leave();
+      await until(() => room.state.hostSessionId === ben.sessionId);
+      await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING, /Ben/);
+      await until(() => ben.asked.length === 1);
+      await say(ben, true, seat);
+      const zoe = await join(room, "Zoe", ID);
+      assert.strictEqual(room.seatOrder[seat], zoe.sessionId);
+      assert.strictEqual(room.state.hostSessionId, ben.sessionId, "Ben stays the host");
+    });
+
+    it("whoever's turn it is leaves, and the newcomer can play on", async () => {
+      const { room, clients } = await table(game, ["Ann", "Ben", "Cal", "Dee"]);
+      const gone = clients.find((c) => c.sessionId === room.state.currentTurn) ?? clients[1];
+      const seat = room.seatOrder.indexOf(gone.sessionId);
+      await gone.leave();
+      await until(() => room.state.players.size === 3);
+      const host = clients.find((c) => c.sessionId === room.state.hostSessionId);
+      await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
+      await until(() => host.asked.length === 1);
+      await say(host, true, seat);
+      const zoe = await join(room, "Zoe", ID);
+      assert.strictEqual(room.seatOrder[seat], zoe.sessionId);
+      assert.strictEqual(room.state.phase, Phase.PLAYING);
+      assert.ok(!JSON.stringify(room.state.toJSON()).includes(gone.sessionId), "nothing points at the leaver");
+      if (room.turns) assert.ok(room.turns.order.includes(zoe.sessionId), "back in the turn order");
+    });
+
+    it("a saved game opened with an empty seat", async () => {
+      const { room, clients } = await race(1);
+      const seat = emptySeat(room);
+      // A Catan save made during the opening roll doesn't load, empty seat or not.
+      for (let n = 0; n < 40 && room.engine.phase === "rollForOrder"; n++) {
+        for (const c of clients.filter((x) => room.state.players.has(x.sessionId))) c.send("catan/action", { type: "rollForOrder" });
+        await sleep(50);
+      }
+      let blob: unknown;
+      clients[0].onMessage(ServerMsg.SAVE_DATA, (m: unknown) => (blob = m));
+      clients[0].send(LobbyMsg.SAVE, {});
+      await until(() => blob !== undefined);
+      const loaded = await table(game, ["Ann", "Cal", "Dee"], (r) => {
+        r.handleLoad(r.clients.find((c: any) => c.sessionId === r.state.hostSessionId), JSON.parse(JSON.stringify(blob)));
+        assert.notStrictEqual(r.state.loadedSave, "", "the save was accepted");
+      });
+      const ann = loaded.clients[0];
+      assert.ok(isEmpty(loaded.room, seat));
+      // Nobody's browser is on record for it, so even Ben has to be let in.
+      await refused(join(loaded.room, "Ben", undefined, device("Ben")), JoinError.SEAT_OPEN);
+      await refused(join(loaded.room, "Ben", ID, device("Ben")), JoinError.SEAT_WAITING);
+      await until(() => ann.asked.length === 1);
+      assert.deepStrictEqual(ann.asked[0].seats, [{ index: seat, nickname: "Ben" }]);
+      await say(ann, true, seat);
+      const ben = await join(loaded.room, "Ben", ID, device("Ben"));
+      assert.strictEqual(loaded.room.seatOrder[seat], ben.sessionId);
+    });
+  });
+
+  it("space chase: works while the race is paused", async () => {
+    const { room, clients } = await table("spacechase2", ["Ann", "Ben", "Cal"]);
+    room.setPaused(`p${room.seatOrder.indexOf(clients[0].sessionId)}`);
+    const paused = room.state.pausedBy;
+    assert.ok(paused);
+    await drop(room, clients[1]);
+    await returnTo(room, "Ben", clients[0]);
+    assert.strictEqual(room.state.pausedBy, paused, "and stays paused");
   });
 });
