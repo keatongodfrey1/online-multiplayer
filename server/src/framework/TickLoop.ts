@@ -87,7 +87,8 @@ export class TickLoop<TInput = unknown> {
     if (this.accumulatorMs > stepMs * 10) {
       this.accumulatorMs = stepMs * 10;
     }
-    while (this.accumulatorMs >= stepMs) {
+    // onTick may end the game: drop the rest of the backlog once stopped.
+    while (this.running && this.accumulatorMs >= stepMs) {
       this.accumulatorMs -= stepMs;
       this.tickCount += 1;
       this.opts.onTick(stepMs / 1000, this.tickCount);
