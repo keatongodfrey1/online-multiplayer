@@ -2,14 +2,14 @@
  * Every game registers itself here with one entry.
  * The arcade gives each one a machine; its painting is listed in ../arcade/cabinets.ts.
  */
-import { ARENA, CATAN, PAPERIO, PERFECT_PALACE, SC2_DESCRIPTION, SPACE_CHASE, SPACE_CHASE_2, SPLENDOR, TICTACTOE, WATER_FIGHT } from "@backbone/shared";
+import { ARENA, CATAN, PAPERIO, PERFECT_PALACE, SC2_DESCRIPTION, SC_PLAYER_COLORS, SPACE_CHASE, SPACE_CHASE_2, SPLENDOR, TICTACTOE, WATER_FIGHT } from "@backbone/shared";
 import type { GameDefinition } from "../framework/GameView.js";
 import { FightView } from "./waterfight/FightView.js";
 import { LobbyScreen } from "./waterfight/lobbyScreen.js";
 import { ResultsScreen as WaterFightResults } from "./waterfight/results.js";
 import { openTitleScreen as openWaterFightTitle } from "./waterfight/titleScreen.js";
 import { ArenaView } from "./arena/ArenaView.js";
-import { PaperIoView, renderPaperIoGameSummary, renderPaperIoLobbySettings } from "./paperio/PaperIoView.js";
+import { PaperIoView, paperIoSeatColor, renderPaperIoGameSummary, renderPaperIoLobbySettings } from "./paperio/PaperIoView.js";
 import { CatanView, renderCatanGameSummary, renderCatanLobbySettings } from "./catan/CatanView.js";
 import {
   PerfectPalaceView,
@@ -66,6 +66,7 @@ export const games: GameDefinition[] = [
     gameType: SPACE_CHASE,
     displayName: "Space Chase",
     description: "2-5 players",
+    seatColor: (_seat, index) => SC_PLAYER_COLORS[index % SC_PLAYER_COLORS.length]!,
     createView: () => new SpaceChaseView(),
     renderLobbySettings: renderSpaceChaseLobbySettings,
     renderGameSummary: renderSpaceChaseGameSummary,
@@ -91,6 +92,7 @@ export const games: GameDefinition[] = [
     gameType: PAPERIO,
     displayName: "Paper.io",
     description: "2–8 players, real-time — grab territory, cut off rivals.",
+    seatColor: paperIoSeatColor,
     createView: () => new PaperIoView(),
     renderLobbySettings: renderPaperIoLobbySettings,
     renderGameSummary: renderPaperIoGameSummary,

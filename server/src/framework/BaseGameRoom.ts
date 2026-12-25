@@ -89,6 +89,8 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   reconnectionGraceSeconds = 180;
   /** Seconds a disconnected player's seat is held in the lobby. */
   lobbyGraceSeconds = 30;
+  /** How long people who haven't voted for a rematch get before they can be skipped. */
+  rematchSkipSeconds = 15;
   /**
    * Total seconds each player may be disconnected per game, across all their
    * drops. Leave undefined for no total (each drop then gets the full grace
@@ -217,6 +219,9 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   /** When the current game started. */
   private startedAt = 0;
 
+  /** Counts down to rematchSkippable (see updateRematchSkip). */
+  private rematchSkipTimer?: { clear(): void };
+
   /** Server->client keepalive timer (see ConnectionMsg); stopped on dispose. */
   private keepAlive?: ReturnType<typeof setInterval>;
 
@@ -238,6 +243,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       this.handleKick(client, payload)
     );
     this.onMessage(LobbyMsg.REMATCH, (client) => this.handleRematch(client));
+    this.onMessage(LobbyMsg.REMATCH_SKIP, (client) => this.handleRematchSkip(client));
     this.onMessage(LobbyMsg.ADD_BOT, (client, payload) => this.handleAddBot(client, payload));
     if (this.supportsSaves) {
       this.onMessage(LobbyMsg.SAVE, (client) => this.handleSave(client));
@@ -444,6 +450,10 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     const [last] = [...this.state.players.values()];
     const lastStanding = this.lastPlayerWins && this.state.players.size === 1 && last;
     this.state.endReason = reason === EndReason.ABANDONED && lastStanding ? this.winBySeat(last.seat) : reason;
+    this.state.winnerName = "";
+    for (const p of this.state.players.values()) {
+      if (this.state.endReason === this.winBySeat(p.seat)) this.state.winnerName = p.nickname;
+    }
     this.onGameEnded();
   }
 
@@ -458,6 +468,8 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
   private startGame(): void {
     this.state.endReason = "";
+    this.state.winnerName = "";
+    this.clearRematchSkip();
     this.state.loadedSave = ""; // a staged save is consumed by onGameStart
     for (const player of this.state.players.values()) {
       player.wantsRematch = false;
@@ -489,9 +501,14 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     if (!targetId || targetId === client.sessionId) return;
     if (!this.state.players.has(targetId)) return;
 
+    this.ejectPlayer(targetId, {});
+  }
+
+  /** Remove someone for good, connected or not, without letting them resume. */
+  private ejectPlayer(targetId: string, payload: { reason?: string }): void {
     const target = this.clients.getById(targetId);
     if (target) {
-      target.send(ServerMsg.KICKED, {});
+      target.send(ServerMsg.KICKED, payload);
       // Consented close: the kicked player may not reconnect into the seat.
       target.leave(CloseCode.CONSENTED);
     } else {
@@ -514,9 +531,53 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
     if (this.state.players.size < this.minPlayers) return;
     for (const p of this.state.players.values()) {
-      if (!p.wantsRematch && !p.isBot) return; // bots are always up for another
+      if (!p.wantsRematch && !p.isBot) {
+        // bots are always up for another
+        this.updateRematchSkip();
+        return;
+      }
     }
     this.startGame();
+  }
+
+  /**
+   * One person who wandered off must not block the rematch: once enough others
+   * have voted, start a countdown after which they can go ahead without them.
+   */
+  private updateRematchSkip(): void {
+    let ready = 0;
+    let voted = false;
+    let missing = false;
+    for (const p of this.state.players.values()) {
+      if (p.isBot || p.wantsRematch) ready++;
+      else missing = true;
+      if (p.wantsRematch) voted = true;
+    }
+    if (this.state.phase !== Phase.ENDED || !voted || !missing || ready < this.minPlayers) {
+      this.clearRematchSkip();
+      return;
+    }
+    if (this.rematchSkipTimer || this.state.rematchSkippable) return;
+    this.rematchSkipTimer = this.clock.setTimeout(() => {
+      this.rematchSkipTimer = undefined;
+      this.state.rematchSkippable = true;
+    }, this.rematchSkipSeconds * 1000);
+  }
+
+  private clearRematchSkip(): void {
+    this.rematchSkipTimer?.clear();
+    this.rematchSkipTimer = undefined;
+    this.state.rematchSkippable = false;
+  }
+
+  private handleRematchSkip(client: Client): void {
+    if (this.state.phase !== Phase.ENDED || !this.state.rematchSkippable) return;
+    if (!this.state.players.get(client.sessionId)?.wantsRematch) return;
+    const missing = [...this.state.players.values()].filter((p) => !p.isBot && !p.wantsRematch);
+    for (const p of missing) {
+      this.ejectPlayer(p.sessionId, { reason: "rematch" });
+      this.removePlayerForGood(p.sessionId); // the last one starts the game
+    }
   }
 
   // ---- save/resume orchestration (supportsSaves) -------------------------
@@ -635,6 +696,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       }
       if (all && humans > 0) this.startGame();
     }
+    if (this.state.phase === Phase.ENDED) this.updateRematchSkip();
   }
 
   private migrateHost(): void {
