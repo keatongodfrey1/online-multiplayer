@@ -376,7 +376,7 @@ img.wf-ico.scene { width: 1.5em; object-fit: cover; box-sizing: border-box; bord
   .wf-dock.aiming .wf-acts { left: var(--edge-l); right: auto; width: 37vw; bottom: calc(var(--edge-b) + 76px); justify-content: flex-start; gap: 7px; }
   .wf-dock.aiming .wf-acts .wf-btn { min-height: 44px; font-size: 14px; padding-inline: 0.5em; }
   .wf-say .long { display: none; } .wf-say .wf-strip:has(.long) b { font-size: 17px; } .wf-say span:has(.long) { flex: none; }
-  .wf-side .wf-key { min-height: 44px; } .wf-tag .aimer { top: calc(var(--body, 100px) * 0.2); }
+  .wf-side .wf-key { min-height: 44px; }
   /* Four people across a small screen: a number instead of a row of hearts keeps each name over its own fighter. */
   .wf-fight.many .wf-tag:not(.me) .tagbtn { max-width: 14.5vw; padding: 0.15em 0.5em 0.3em; gap: 0 0.4em; min-height: 44px; } .wf-fight.many .wf-tag:not(.me) .nm { font-size: 1em; overflow: hidden; text-overflow: ellipsis; }
   .wf-fight.many .wf-tag:not(.me) .wf-hearts { display: none; } .wf-fight.many .wf-tag:not(.me) .few { display: inline-flex; align-items: center; gap: 0.15em; }
@@ -399,7 +399,6 @@ img.wf-ico.scene { width: 1.5em; object-fit: cover; box-sizing: border-box; bord
   .wf-fight.many .wf-dock.aiming .wf-acts { left: var(--edge-l); right: auto; width: 31vw; bottom: calc(var(--edge-b) + 104px); justify-content: flex-start; }
 }
 @media (orientation: portrait) {
-  .wf-fight.many .wf-tag .aimer { top: calc(var(--body, 100px) * 0.2); }
   .wf-fight.many .wf-acts { position: absolute; left: 10px; right: 10px; bottom: calc(var(--edge-b) + var(--cw) * 1.4 + 128px); gap: 8px 12px; }
 }
 @media (orientation: portrait) and (max-width: 500px) {
@@ -408,3 +407,5 @@ img.wf-ico.scene { width: 1.5em; object-fit: cover; box-sizing: border-box; bord
   .wf-fight.many .wf-say .wf-strip { padding: 0.3em 0.9em 0.4em; font-size: 16px; line-height: 1.1; } .wf-fight.many .wf-say :is(b, .alert b) { font-size: 20px; } .wf-fight.many .wf-say .wf-strip:has(.long) b { font-size: 16px; }
   .wf-fight.many .wf-dock.aiming .wf-acts .wf-btn { min-height: 44px; font-size: 15px; padding-inline: 0.5em; }
 }
+/* On the shortest screens the buttons reach up to the last fighter's chest. */
+@media (orientation: landscape) and (max-height: 360px), (orientation: portrait) and (max-height: 760px) { .wf-tag .aimer { top: calc(var(--body, 100px) * 0.2); } }
