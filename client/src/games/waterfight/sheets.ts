@@ -166,7 +166,7 @@ export const iconArrow = (dir: "prev" | "next", cls = ""): string =>
 
 // ---- pause, log and questions -----------------------------------------------------
 
-export function openPause(o: { save?: () => void; log: () => string[]; cost: number; two: boolean; leave: () => void }): void {
+export function openPause(o: { save?: () => void; log: () => string[]; cost: number; leaving: string; leave: () => void }): void {
   let saved = false;
   openSheet(
     "Game menu",
@@ -181,7 +181,7 @@ export function openPause(o: { save?: () => void; log: () => string[]; cost: num
         o.save!();
         saved = true;
         return true;
-      } else if (go === "leave") ask("Leave the fight?", o.two ? "With 2 players, that ends the fight." : "A computer player takes over for you.", "Leave", o.leave);
+      } else if (go === "leave") ask("Leave the fight?", o.leaving, "Leave", o.leave);
     },
   );
 }

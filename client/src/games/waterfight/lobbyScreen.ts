@@ -232,7 +232,7 @@ export class LobbyScreen implements GameView {
         ? `<button type="button" class="who wf-strip me" data-go="tofighter">${text}</button>`
         : `<div class="who wf-strip ${mine ? "me" : ""}">${p.isBot ? icon("bot") : ""}<span>${text}</span>${can ? `<button type="button" class="out" data-go="kick" data-v="${escapeHtml(p.sessionId)}" aria-label="Remove ${escapeHtml(p.nickname)}">${icon("cross")}</button>` : ""}</div>`}</div>`;
     }).join("");
-    const short = state.minPlayers - list.length;
+    const short = state.loadedSave ? 0 : state.minPlayers - list.length; // a saved fight brings computer players for empty seats
     const missing = this.missing();
     const extra = this.extra();
     const saves = host && !state.loadedSave && loadSaveSlots(SAVES_KEY).length;

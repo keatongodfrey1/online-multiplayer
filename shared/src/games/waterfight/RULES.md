@@ -79,8 +79,8 @@ Other people dropping out or coming back never changes the clock.
 ## Leaving and computer players
 
 - Lose your connection and the table waits about 15 seconds before passing for you. Your cards stay yours.
-- Leave for good and a computer player takes your seat. With 2 players, leaving ends the fight, unless it
-  was already won: then the winner keeps the win.
+- Leave for good and a computer player takes your seat, with 2 players too. Come back with the code and
+  you get your own seat back. The fight ends when nobody is left, and a win already won is kept.
 - Computer players lean toward whoever has the most hearts, with some luck. The host can add an Easy one,
   which shops, blocks and uses its fighter's move less often.
 

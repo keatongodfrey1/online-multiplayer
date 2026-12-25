@@ -157,6 +157,8 @@ export class FightView implements GameView, Captions {
     });
     this.paged = pagedAfter(beats, this.paged);
     this.prompt.answered();
+    const left = table.seats.filter((s) => s.gone && before.seats.some((x) => x.seat === s.seat && !x.gone));
+    if (left.length && !document.hidden) this.note(`${left.map((s) => s.name).join(" and ")} left. A computer player takes over.`, 2.6, "bot");
     if (before.seats.length !== table.seats.length) this.director.cast(table);
     const tail = this.queue[this.queue.length - 1];
     if (!beats.length && tail) tail.table = table;
@@ -313,8 +315,8 @@ export class FightView implements GameView, Captions {
     const pic = tone === "played" ? cardFace(kind, fighter) : tone === "move" ? "" : `<span class="big-ico">${icon(kind)}</span>`;
     this.overlay(`wf-banner ${tone}`, `${pic}<div class="wf-strip"><small>${escapeHtml(line)}${tone === "event" ? ` ${who === "You" ? "draw" : "draws"} an event` : ""}</small>${tone === "move" ? "" : `<b>${escapeHtml(x.name)}</b>`}<span>${escapeHtml(x.desc)}</span>${more ? `<em>${escapeHtml(more)}</em>` : ""}</div>`, Math.max(seconds, 1.4));
   }
-  private note(text: string, seconds: number): void {
-    this.overlay("wf-banner note", `<span class="big-ico">${icon("shop")}</span><div class="wf-strip"><b>${escapeHtml(text)}</b></div>`, seconds);
+  private note(text: string, seconds: number, pic = "shop"): void {
+    this.overlay("wf-banner note", `<span class="big-ico">${icon(pic)}</span><div class="wf-strip"><b>${escapeHtml(text)}</b></div>`, seconds);
   }
   flip(verdict: string): void {
     const yes = verdict === "hit";
@@ -460,6 +462,12 @@ export class FightView implements GameView, Captions {
     }
   }
 
+  /** What leaving does to the fight. */
+  private leaving(): string {
+    const others = [...this.state.players.values()].some((p) => !p.isBot && p.sessionId !== this.ctx.mySessionId);
+    return others ? `A computer player takes over for you. You can come back with the code ${this.state.roomCode}.` : "You're the only person here, so the fight ends.";
+  }
+
   // ---- input -------------------------------------------------------------------------------
 
   private onClick = (ev: Event): void => {
@@ -469,7 +477,7 @@ export class FightView implements GameView, Captions {
       play("tick");
       return openPause({
         save: this.state.hostSessionId === this.ctx.mySessionId && !this.latest.result ? () => this.room.send(LobbyMsg.SAVE, {}) : undefined,
-        log: () => [...this.state.log], cost: this.state.shopCost, two: this.state.seats.length === 2, leave: () => this.ctx.leave(),
+        log: () => [...this.state.log], cost: this.state.shopCost, leaving: this.leaving(), leave: () => this.ctx.leave(),
       });
     }
     if (t.go === "continue") {

@@ -725,8 +725,19 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
         s.sessionId = "";
       }
     }
-    if (this.state.players.size < this.minPlayers) return; // framework ends it "abandoned"
+    if (this.endsWhenPlayerLeaves()) return; // nobody left: the framework ends it "abandoned"
+    if (seat >= 0) this.engine.log.push(`${player.nickname} left. A computer player takes over`);
     this.refresh();
+  }
+
+  /** The fight goes on with a computer in the empty seat, as long as one person is still here. */
+  protected override endsWhenPlayerLeaves(): boolean {
+    return ![...this.state.players.values()].some((p) => !p.isBot);
+  }
+
+  /** A saved fight can have seats whose players left: those need nobody in the lobby. */
+  protected override playersToStart(): number {
+    return this.pendingLoad ? 1 : this.minPlayers;
   }
 
   /** Someone leaving during the ending doesn't change who won: let it play out. */
@@ -735,8 +746,12 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     super.endGame(reason);
   }
 
-  protected override findReclaimableSeat(): number {
-    return this.seatOrder.findIndex((sid) => sid === "");
+  /** Their own seat by name if it's one of the empty ones, else the first. */
+  protected override findReclaimableSeat(newcomer?: WaterFightPlayer): number {
+    if (!this.engine || this.engine.over) return -1;
+    const open = this.seatOrder.flatMap((sid, i) => (sid === "" ? [i] : []));
+    const name = newcomer?.nickname.toLowerCase();
+    return open.find((i) => this.state.seats[i]?.nickname.toLowerCase() === name) ?? open[0] ?? -1;
   }
 
   protected override reclaimSeat(seat: number, player: WaterFightPlayer): void {
