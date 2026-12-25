@@ -4,11 +4,12 @@
  *  - lobby: live roster, host start/kick controls
  *  - playing: hands the #game-root element to the game's view
  *  - ended: result banner + rematch votes
- *  - "Reconnecting..." overlay during connection drops
+ *  - "Reconnecting..." overlay during connection drops, and a way back in if
+ *    that fails (never a silent trip to the home screen)
  *
  * All of it renders from BaseState, so it works for every game.
  */
-import type { Room } from "@colyseus/sdk";
+import { CloseCode, type Room } from "@colyseus/sdk";
 import {
   type BasePlayer,
   type BaseState,
@@ -24,6 +25,8 @@ import { escapeAttr, escapeHtml } from "../framework/dom.js";
 export interface RoomScreenHandlers {
   /** Player chose to leave (or was kicked / room closed). */
   onExit(notice?: string): void;
+  /** Try to get back in after the connection was lost. Resolves to a function that shows the game. */
+  rejoin(): Promise<() => void>;
 }
 
 /** Avatar background colours, picked by seat so a player's colour is stable. */
@@ -59,7 +62,7 @@ export class RoomScreen {
         </header>`}
         <div id="phase-root"></div>
         <div id="reconnect-overlay" class="overlay" hidden>
-          <div class="overlay-box">Reconnecting&hellip;</div>
+          <div class="overlay-box" role="alertdialog" aria-label="Connection"></div>
         </div>
       </div>
     `;
@@ -76,7 +79,7 @@ export class RoomScreen {
     // A genuine connection drop shows the overlay - unless we are deliberately
     // leaving, in which case we are already on our way home.
     this.room.onDrop(() => {
-      if (!this.leaving) this.setOverlay(true);
+      if (!this.leaving) this.showReconnecting();
     });
     this.room.onReconnect(() => {
       this.setOverlay(false);
@@ -92,11 +95,18 @@ export class RoomScreen {
     // that follows is not: hosting proxies can turn the server's clean close
     // into an abnormal one, which the SDK would treat as a dropped connection
     // ("Reconnecting..."). So act on the message and head home now.
-    this.room.onMessage(ServerMsg.KICKED, () =>
-      this.exitToHome("You were removed from the game by the host.")
+    this.room.onMessage(ServerMsg.KICKED, (payload?: { reason?: string }) =>
+      this.exitToHome(
+        payload?.reason === "rematch"
+          ? "The others started a new game without you."
+          : "You were removed from the game by the host."
+      )
     );
 
-    this.room.onLeave(() => this.exitToHome());
+    this.room.onLeave((code) => {
+      if (code === CloseCode.CONSENTED || code === CloseCode.NORMAL_CLOSURE) this.exitToHome();
+      else if (!this.leaving) this.showLost();
+    });
 
     this.render();
   }
@@ -118,6 +128,40 @@ export class RoomScreen {
     void this.room.leave(true);
     this.teardownView();
     this.handlers.onExit(notice);
+  }
+
+  private showReconnecting(): void {
+    const box = this.setOverlay(true);
+    if (!box || box.dataset.state === "reconnecting") return;
+    box.dataset.state = "reconnecting";
+    box.innerHTML = `<p>Reconnecting&hellip;</p><button class="subtle">Leave</button>`;
+    box.querySelector("button")!.addEventListener("click", () => this.exitToHome());
+  }
+
+  /** The page has stopped trying. Say so, and offer the way back in. */
+  private showLost(problem = ""): void {
+    const box = this.setOverlay(true);
+    if (!box) return;
+    box.dataset.state = "lost";
+    box.innerHTML = `<p><b>You lost the connection.</b></p>
+      <p>${problem ? escapeHtml(problem) : `Check your internet, then get back into game ${escapeHtml(this.room.roomId)}.`}</p>
+      <div class="overlay-btns"><button class="primary" data-lost="rejoin">Rejoin</button><button class="subtle" data-lost="leave">Leave</button></div>`;
+    box.querySelector('[data-lost="leave"]')!.addEventListener("click", () => this.exitToHome());
+    const again = box.querySelector<HTMLButtonElement>('[data-lost="rejoin"]')!;
+    again.focus();
+    again.addEventListener("click", async () => {
+      again.disabled = true;
+      again.textContent = "Rejoining…";
+      try {
+        const enter = await this.handlers.rejoin();
+        if (this.leaving) return;
+        this.leaving = true;
+        this.teardownView();
+        enter();
+      } catch (error) {
+        if (!this.leaving) this.showLost((error as Error).message);
+      }
+    });
   }
 
   /** Full re-render of the phase area; cheap at lobby scale. */
@@ -223,7 +267,7 @@ export class RoomScreen {
             <span>Players</span><span>${players.length} / ${state.maxPlayers}</span>
           </div>
           <div class="lobby-players">
-            ${players.map((p) => this.playerRow(p, isHost)).join("")}
+            ${players.map((p, i) => this.playerRow(p, i, isHost)).join("")}
           </div>
         </div>
 
@@ -272,9 +316,9 @@ export class RoomScreen {
   }
 
   /** One roster row: colour avatar + name + YOU/HOST/AI/reconnecting badges + kick. */
-  private playerRow(p: BasePlayer, isHost: boolean): string {
+  private playerRow(p: BasePlayer, index: number, isHost: boolean): string {
     const me = p.sessionId === this.room.sessionId;
-    const color = AVATAR_PALETTE[p.seat % AVATAR_PALETTE.length];
+    const color = this.game.seatColor?.(p.seat, index) ?? AVATAR_PALETTE[p.seat % AVATAR_PALETTE.length];
     const nm = (p.nickname ?? "").trim();
     // [...nm][0] is code-point aware so an emoji first letter isn't split into a
     // lone surrogate (which would render as a "�" in the avatar).
@@ -331,6 +375,9 @@ export class RoomScreen {
     const votes = players.filter((p) => p.wantsRematch).length;
     const iVoted = !!state.players.get(this.room.sessionId)?.wantsRematch;
 
+    const missing = players.filter((p) => !p.isBot && !p.wantsRematch).map((p) => p.nickname);
+    const canSkip = iVoted && state.rematchSkippable && missing.length > 0;
+
     const reason = state.endReason;
     // Below the minimum nobody can vote a new game in, so don't offer one.
     const enough = players.length >= state.minPlayers;
@@ -352,10 +399,16 @@ export class RoomScreen {
           <div id="game-summary"></div>
           ${
             enough
-              ? `<button id="rematch-btn" class="lobby-start" ${iVoted ? "disabled" : ""}>
-            ${iVoted ? "Waiting for the others&hellip;" : "▶  Play again"}
-          </button>
-          <p class="results-votes">${votes}/${players.length} want a rematch</p>`
+              ? `<button id="rematch-btn" class="lobby-start" ${iVoted && !canSkip ? "disabled" : ""}>
+                   ${
+                     canSkip
+                       ? `▶  Start without ${escapeHtml(missing.join(", "))}`
+                       : iVoted
+                         ? "Waiting for the others&hellip;"
+                         : "▶  Play again"
+                   }
+                 </button>
+                 <p class="results-votes">${votes}/${players.length} want a rematch</p>`
               : `<p class="results-votes">${gone.length ? `${escapeHtml(gone.join(" and "))} left the game.` : "Not enough players left to play again."}</p>
           <button id="done-btn" class="lobby-start">Back to the arcade</button>`
           }
@@ -368,7 +421,7 @@ export class RoomScreen {
       { mySessionId: this.room.sessionId, leave: () => this.exitToHome() }
     );
     phaseRoot.querySelector<HTMLButtonElement>("#rematch-btn")?.addEventListener("click", () => {
-      this.room.send(LobbyMsg.REMATCH, {});
+      this.room.send(canSkip ? LobbyMsg.REMATCH_SKIP : LobbyMsg.REMATCH, {});
     });
     phaseRoot.querySelector<HTMLButtonElement>("#done-btn")?.addEventListener("click", () => this.exitToHome());
   }
@@ -400,7 +453,7 @@ export class RoomScreen {
     const reason = this.room.state.endReason;
     if (reason.startsWith(EndReason.WIN_PREFIX)) {
       if (this.iWon()) return "You win!";
-      const winner = this.names.get(this.winningSeat());
+      const winner = this.room.state.winnerName || this.names.get(this.winningSeat());
       return winner ? `${winner} wins!` : "Game over";
     }
     if (reason === EndReason.DRAW) return "It's a draw!";
@@ -414,9 +467,14 @@ export class RoomScreen {
     return players.sort((a, b) => a.seat - b.seat);
   }
 
-  private setOverlay(visible: boolean): void {
+  /** Returns the box inside it, for the message. */
+  private setOverlay(visible: boolean): HTMLElement | null {
     const overlay = this.root?.querySelector<HTMLElement>("#reconnect-overlay");
-    if (overlay) overlay.hidden = !visible;
+    if (!overlay) return null;
+    overlay.hidden = !visible;
+    const box = overlay.querySelector<HTMLElement>(".overlay-box");
+    if (!visible && box) delete box.dataset.state;
+    return box;
   }
 
   private teardownView(): void {

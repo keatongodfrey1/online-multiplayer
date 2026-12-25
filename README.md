@@ -11,7 +11,7 @@ included as working references:
 | Game | Style | Demonstrates |
 |---|---|---|
 | **Tic-Tac-Toe** | turn-based (like Splendor/Catan) | three vanishing marks each, first to three rounds, turn clock, computer players, rematch |
-| **Dot Arena** | real-time (like paper.io) | 20Hz server tick loop, continuous input, late join |
+| **Dot Arena** | real-time (like paper.io) | 20Hz server tick loop, continuous input, late join (retired from the arcade, kept as an example) |
 
 New games copy these patterns - see [ADDING_A_GAME.md](ADDING_A_GAME.md).
 
@@ -68,7 +68,7 @@ card) as a single service in a few clicks - the full walkthrough is in
 3. Start the game, play a few moves; **refresh window B mid-game** - it must
    return to the same game with the same seat within a few seconds.
 4. Finish the match (first to three rounds); both press "Play again"; the board must reset.
-5. Repeat 2-3 with Dot Arena (arrows/WASD to move; phone: drag on the field).
+5. Repeat 2-3 with Paper.io (arrows/WASD to move; phone: drag on the field).
 6. Repeat 2-4 with **Water Fight** (2-5 players): create as "Ann", join as
    "Ben", optionally add a bot, both roll for who goes first, throw a balloon and confirm the block/defense
    prompts reach the right player; **refresh window B mid-game** and confirm your

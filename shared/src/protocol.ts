@@ -30,6 +30,11 @@ export const LobbyMsg = {
   /** Any player, ended phase: vote to play again. */
   REMATCH: "lobby/rematch",
   /**
+   * Ended phase, only once BaseState.rematchSkippable is true, and only from a
+   * player who voted: start the rematch without the people who haven't.
+   */
+  REMATCH_SKIP: "lobby/rematchSkip",
+  /**
    * Host only, lobby only, games with supportsBots: seat an AI player.
    * Bots count toward min/max players, appear in the roster, and are
    * removed with the regular KICK message.
@@ -49,7 +54,10 @@ export const LobbyMsg = {
 
 /** Framework-level messages (server -> client). */
 export const ServerMsg = {
-  /** Sent when the player was kicked by the host. */
+  /**
+   * Sent when the player was removed: kicked by the host, or (payload
+   * { reason: "rematch" }) left behind by a rematch they never voted for.
+   */
   KICKED: "lobby/kicked",
   /** Sent to the old connection when the same player opens the game in another tab. */
   MOVED: "lobby/moved",

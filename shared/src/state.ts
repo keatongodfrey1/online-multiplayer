@@ -30,6 +30,13 @@ export class BaseState extends Schema {
   @type("string") hostSessionId = "";
   /** Why the game ended: "win:<seat>" | "draw" | "abandoned" | "". */
   @type("string") endReason = "";
+  /**
+   * The winner's nickname, stamped when the game ends. Show this rather than
+   * looking the seat up in `players`: the winner may leave the results screen.
+   */
+  @type("string") winnerName = "";
+  /** Ended phase: enough people voted a while ago, so the rest can be skipped. */
+  @type("boolean") rematchSkippable = false;
   /** The 4-letter join code (also the Colyseus roomId), mirrored for UI. */
   @type("string") roomCode = "";
   /** Player count limits, mirrored from the room config for lobby UI. */

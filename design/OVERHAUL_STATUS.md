@@ -29,24 +29,25 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 
 | Game | State |
 |---|---|
-| Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs, none of which crash or freeze a race. **Waiting for the owner to choose what gets fixed.** |
+| Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs. The owner approved fixing all 22 plus four improvements (new history, board signs, looking around the board, bigger dice); they are on the pull request from branch `claude/spacechase2-review`. |
 | Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64. Five art runs are left. |
 | The Perfect Palace (`perfectpalace`) | Gameplay review in progress. Likely the next overhaul. |
 | Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. Now plays **Fade**, with computer players. Look: Temple of Embers. The board is a stand-in; the style test, art and full-screen screens are next. |
-| Catan, Splendor, Paper.io, Arena | Not started. They open Game Night's old lobby after START. |
+| Catan, Splendor, Paper.io | Not started. They open Game Night's old lobby after START. |
+| Dot Arena (`arena`) | **Retired Dec 24, 2026** by the owner after its review. No arcade cabinet. The code, tests and cabinet art stay, because it is the framework's real-time example. Don't rebuild it unless the owner asks. |
 | Old Space Chase (`spacechase`) | Kept on purpose, with no arcade cabinet. Don't delete it until the owner asks. |
 
-## Space Chase: suggested next round
+## Space Chase: fix round (Dec 24, 2026)
 
-Not approved yet. None of it needs new art.
+Approved by the owner: "fix all 22 bugs and make the four improvements". How each part works now is in `shared/src/games/spacechase2/README.md`.
 
-- Fix the 22 bugs. The biggest: the top bar and history reveal a roll before the dice land; the history is hidden with 6 players and on phones; one player leaving ends a 2-player race; the winner can miss the victory screen; a minute offline drops players at the menu with no message; a save can't be opened after one player draws a third 6-7 card.
-- Rebuild the history: ship pictures, dice, from and to spaces, and "Since your last turn" at the top.
-- Put signs on the board showing where each tube and black hole leads.
-- Let players drag the board to look around, or tap a pilot to jump to their ship.
-- Give the dice a bigger moment, with the total shown.
+- A race now goes on when someone leaves, even with 2 players: a computer flies their ship and they can come back with the code.
+- A card someone is reading waits up to 8 seconds (6 on Fast, 4 on Turbo), and everyone waits together.
+- Continue on the winner's screen moves on only the player who taps it.
+- When you pick a player, your own ship is last in the list.
+- Lost connections: every game now keeps trying for as long as the seat is held, then offers Rejoin.
 
-Later ideas: three zones on the board (needs new art), faster races with 5 or 6 players, a stronger Afterburner. The last two change how the game plays.
+Ideas from the review that are **not approved**: three zones on the board (needs new art), faster races with 5 or 6 players, a stronger Afterburner or Tube Rider, card and ability wording, rematch changes, invite links. Several of these change how the game plays.
 
 ## Tic-Tac-Toe becomes Fade: decided so far
 

@@ -89,6 +89,8 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   reconnectionGraceSeconds = 180;
   /** Seconds a disconnected player's seat is held in the lobby. */
   lobbyGraceSeconds = 30;
+  /** How long people who haven't voted for a rematch get before they can be skipped. */
+  rematchSkipSeconds = 15;
   /**
    * Total seconds each player may be disconnected per game, across all their
    * drops. Leave undefined for no total (each drop then gets the full grace
@@ -119,7 +121,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
    */
   protected onPlayerJoinedMidGame(player: BasePlayer): void {
     if (!this.supportsReclaim) return;
-    const seatIndex = this.findReclaimableSeat();
+    const seatIndex = this.findReclaimableSeat(player);
     if (seatIndex < 0) {
       // onJoin already inserted the player; undo it and reject so the SDK
       // surfaces a friendly home-screen message instead of a half-join.
@@ -157,6 +159,19 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     return this.state.players.size - humans.length === requiredBots;
   }
 
+  /** Fewest players a start needs. A game may let a loaded save start with fewer. */
+  protected playersToStart(): number {
+    return this.minPlayers;
+  }
+  /**
+   * Someone left for good mid-game: is that the end of it? By default a game
+   * below minPlayers is over. A game that flies on without them (a computer
+   * takes the seat) can override this.
+   */
+  protected endsWhenPlayerLeaves(): boolean {
+    return this.state.players.size < this.minPlayers;
+  }
+
   // ---- save/resume hooks (reached only when supportsSaves) ---------------
   /** Build the save blob for the host to store (null = not saveable now). */
   protected serializeSave(): object | null {
@@ -182,8 +197,8 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   protected onBotRemoved(sessionId: string): void {}
 
   // ---- seat-reclaim hooks (reached only when supportsReclaim) ------------
-  /** Engine-seat index of a seat a newcomer may take over, or -1 if none. */
-  protected findReclaimableSeat(): number {
+  /** Engine-seat index of a seat this newcomer may take over (their own by name, ideally), or -1 if none. */
+  protected findReclaimableSeat(newcomer?: BasePlayer): number {
     return -1;
   }
   /** Bind the newcomer to the seat (rebind mappings, re-grant private view). */
@@ -203,6 +218,9 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   private awayMs = new Map<string, number>();
   /** When the current game started. */
   private startedAt = 0;
+
+  /** Counts down to rematchSkippable (see updateRematchSkip). */
+  private rematchSkipTimer?: { clear(): void };
 
   /** Server->client keepalive timer (see ConnectionMsg); stopped on dispose. */
   private keepAlive?: ReturnType<typeof setInterval>;
@@ -225,6 +243,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       this.handleKick(client, payload)
     );
     this.onMessage(LobbyMsg.REMATCH, (client) => this.handleRematch(client));
+    this.onMessage(LobbyMsg.REMATCH_SKIP, (client) => this.handleRematchSkip(client));
     this.onMessage(LobbyMsg.ADD_BOT, (client, payload) => this.handleAddBot(client, payload));
     if (this.supportsSaves) {
       this.onMessage(LobbyMsg.SAVE, (client) => this.handleSave(client));
@@ -326,7 +345,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   /**
    * The page's own automatic reconnect comes here without the check above. If the
    * signal vanished without a goodbye, the old connection still looks open (we
-   * can't ping it, see app.config.ts), and Colyseus would wait 15 seconds for it
+   * can't ping it, see transport.ts), and Colyseus would wait 15 seconds for it
    * to close and then give up. The token proves it's the same player, so let the
    * old one go now. No MOVED message: this is the same page coming back.
    */
@@ -431,6 +450,10 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     const [last] = [...this.state.players.values()];
     const lastStanding = this.lastPlayerWins && this.state.players.size === 1 && last;
     this.state.endReason = reason === EndReason.ABANDONED && lastStanding ? this.winBySeat(last.seat) : reason;
+    this.state.winnerName = "";
+    for (const p of this.state.players.values()) {
+      if (this.state.endReason === this.winBySeat(p.seat)) this.state.winnerName = p.nickname;
+    }
     this.onGameEnded();
   }
 
@@ -445,6 +468,8 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
   private startGame(): void {
     this.state.endReason = "";
+    this.state.winnerName = "";
+    this.clearRematchSkip();
     this.state.loadedSave = ""; // a staged save is consumed by onGameStart
     for (const player of this.state.players.values()) {
       player.wantsRematch = false;
@@ -464,7 +489,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   private handleStart(client: Client): void {
     if (this.state.phase !== Phase.LOBBY) return;
     if (client.sessionId !== this.state.hostSessionId) return;
-    if (this.state.players.size < this.minPlayers) return;
+    if (this.state.players.size < this.playersToStart()) return;
     if (!this.canStartGame()) return;
     this.startGame();
   }
@@ -476,9 +501,14 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     if (!targetId || targetId === client.sessionId) return;
     if (!this.state.players.has(targetId)) return;
 
+    this.ejectPlayer(targetId, {});
+  }
+
+  /** Remove someone for good, connected or not, without letting them resume. */
+  private ejectPlayer(targetId: string, payload: { reason?: string }): void {
     const target = this.clients.getById(targetId);
     if (target) {
-      target.send(ServerMsg.KICKED, {});
+      target.send(ServerMsg.KICKED, payload);
       // Consented close: the kicked player may not reconnect into the seat.
       target.leave(CloseCode.CONSENTED);
     } else {
@@ -501,9 +531,53 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
     if (this.state.players.size < this.minPlayers) return;
     for (const p of this.state.players.values()) {
-      if (!p.wantsRematch && !p.isBot) return; // bots are always up for another
+      if (!p.wantsRematch && !p.isBot) {
+        // bots are always up for another
+        this.updateRematchSkip();
+        return;
+      }
     }
     this.startGame();
+  }
+
+  /**
+   * One person who wandered off must not block the rematch: once enough others
+   * have voted, start a countdown after which they can go ahead without them.
+   */
+  private updateRematchSkip(): void {
+    let ready = 0;
+    let voted = false;
+    let missing = false;
+    for (const p of this.state.players.values()) {
+      if (p.isBot || p.wantsRematch) ready++;
+      else missing = true;
+      if (p.wantsRematch) voted = true;
+    }
+    if (this.state.phase !== Phase.ENDED || !voted || !missing || ready < this.minPlayers) {
+      this.clearRematchSkip();
+      return;
+    }
+    if (this.rematchSkipTimer || this.state.rematchSkippable) return;
+    this.rematchSkipTimer = this.clock.setTimeout(() => {
+      this.rematchSkipTimer = undefined;
+      this.state.rematchSkippable = true;
+    }, this.rematchSkipSeconds * 1000);
+  }
+
+  private clearRematchSkip(): void {
+    this.rematchSkipTimer?.clear();
+    this.rematchSkipTimer = undefined;
+    this.state.rematchSkippable = false;
+  }
+
+  private handleRematchSkip(client: Client): void {
+    if (this.state.phase !== Phase.ENDED || !this.state.rematchSkippable) return;
+    if (!this.state.players.get(client.sessionId)?.wantsRematch) return;
+    const missing = [...this.state.players.values()].filter((p) => !p.isBot && !p.wantsRematch);
+    for (const p of missing) {
+      this.ejectPlayer(p.sessionId, { reason: "rematch" });
+      this.removePlayerForGood(p.sessionId); // the last one starts the game
+    }
   }
 
   // ---- save/resume orchestration (supportsSaves) -------------------------
@@ -608,10 +682,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
     this.onPlayerLeftForGood(player);
 
-    if (
-      this.state.phase === Phase.PLAYING &&
-      this.state.players.size < this.minPlayers
-    ) {
+    if (this.state.phase === Phase.PLAYING && this.endsWhenPlayerLeaves()) {
       this.endGame(EndReason.ABANDONED);
     }
     // A pending rematch may now be unanimous among the remaining players.
@@ -625,6 +696,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       }
       if (all && humans > 0) this.startGame();
     }
+    if (this.state.phase === Phase.ENDED) this.updateRematchSkip();
   }
 
   private migrateHost(): void {

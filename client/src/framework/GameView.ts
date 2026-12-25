@@ -62,6 +62,11 @@ export interface GameDefinition {
    */
   ownScreens?: { lobby(): GameView; results(): GameView };
   /**
+   * The color a player has in the game, so the lobby can show the same one.
+   * `index` is their place among the players, in seat order.
+   */
+  seatColor?(seat: number, index: number): string;
+  /**
    * Keep the game's view on screen this long after the game ends, before the
    * results, so everyone sees how it was won. The view must be able to draw the
    * ended phase. (For games without ownScreens.)

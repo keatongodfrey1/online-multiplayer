@@ -39,8 +39,15 @@ export const SC2Msg = {
    * Colors are always one per player; abilities too unless "Duplicate abilities" is on.
    */
   PICK: "spacechase2/pick",
-  /** Any seated player, during the end-of-game reveal beat: go to the standings now. */
+  /**
+   * Any seated player, during the end-of-game reveal beat: I've seen it. That player goes on to
+   * the standings; the race itself ends once every connected player has (or the beat runs out).
+   */
   CONTINUE: "spacechase2/continue",
+  /** The player who drew the card on show: I've read it. Nobody else has to wait any longer. */
+  CARD_OK: "spacechase2/card-ok",
+  /** Server -> the host: the saved race couldn't be opened. */
+  LOAD_FAILED: "spacechase2/load-failed",
   /** Server -> ONE client: the Satellite peek. Payload: { card: number, peek: number[] } (next draw first). */
   PEEK: "spacechase2/peek",
 } as const;
@@ -163,7 +170,7 @@ export class SC2Event extends Schema {
   /** MOVE: from / to spaces. */
   @type("int16") from = 0;
   @type("int16") to = 0;
-  /** DICE total, turns lost, uses left, etc. */
+  /** DICE total, turns lost, uses left, etc. CARD_DRAWN: the longest it stays up (ms), 0 = the usual time. */
   @type("int16") amount = 0;
   /** Die faces for DICE / ROLLOFF_ROLL. */
   @type(["uint8"]) dice = new ArraySchema<number>();
@@ -171,6 +178,51 @@ export class SC2Event extends Schema {
   @type("string") detail = "";
   /** Human-readable line ("Tristan drew Space Credit: go forward 20 spaces."). */
   @type("string") text = "";
+}
+
+/** What the history shows. Anything else (prompts, turn starts...) is only animated. */
+export const SC2_HISTORY_TYPES = [
+  "ROLLOFF_ROLL",
+  "TURN_SKIPPED",
+  "DICE",
+  "DOUBLES",
+  "MOVE",
+  "BUMP",
+  "SWAP",
+  "CARD_DRAWN",
+  "CARD_KEPT",
+  "LOSE_TURNS",
+  "EXTRA_TURNS",
+  "ABILITY",
+  "BLOCK",
+  "NO_EFFECT",
+  "DECK_EMPTY",
+  "PLAYER_LEFT",
+  "GAME_OVER",
+] as const;
+
+/**
+ * One line of the movement history. Like SC2Event but kept much longer, filed
+ * under the turn it happened in, and with no text (the view words it), so it
+ * can travel inside a save without anyone being able to put words in it.
+ */
+export class SC2HistoryEntry extends Schema {
+  /** The SC2Event this came from: the view shows it once that has played (0 = from a loaded save). */
+  @type("uint32") seq = 0;
+  @type("uint8") round = 0;
+  /** Counts up with each player's turn (a doubles bonus roll stays in the same one). */
+  @type("uint16") turn = 0;
+  /** Whose turn it was ("" = the roll for first). */
+  @type("string") owner = "";
+  @type("string") type = "";
+  @type("string") player = "";
+  @type("string") target = "";
+  @type("uint8") card = 0;
+  @type("int16") from = 0;
+  @type("int16") to = 0;
+  @type("int16") amount = 0;
+  @type(["uint8"]) dice = new ArraySchema<number>();
+  @type("string") detail = "";
 }
 
 /** The end-of-game beat: the room holds phase=PLAYING briefly so the view can show the win. */
@@ -220,12 +272,15 @@ export class SC2State extends BaseState {
   /** The last card drawn (public), 0 = none. */
   @type("uint8") topDiscard = 0;
   @type("uint8") reshufflesUsed = 0;
-  /** The deck ran out with no reshuffles left: dice only. */
+  /** No card can be drawn right now (used up, all turned off, or all being held). */
   @type("boolean") deckEmpty = false;
 
   // ---- feedback ----
   @type([SC2Event]) events = new ArraySchema<SC2Event>();
-  @type(["string"]) log = new ArraySchema<string>();
+  /** The movement history, oldest first. */
+  @type([SC2HistoryEntry]) history = new ArraySchema<SC2HistoryEntry>();
+  /** seq of the newest CARD_DRAWN its drawer has finished reading. */
+  @type("uint32") cardOkSeq = 0;
   @type(SC2Result) result = new SC2Result();
   /** Epoch ms the current choice times out (0 = no countdown). */
   @type("float64") actionDeadline = 0;
