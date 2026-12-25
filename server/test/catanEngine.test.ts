@@ -5,6 +5,7 @@
 // number placement (the official A-R variable setup) and startingPlayer.
 import assert from "node:assert/strict";
 import { CatanEngine } from "@backbone/shared";
+import { onTenPoints } from "./catanStates.js";
 import { parseSave, serializeSave, type SaveSeat, type SaveConfig } from "../src/games/catan/save.js";
 
 const {
@@ -1997,6 +1998,66 @@ describe("catan save: version gate + legal-move smoke", () => {
     assert.deepEqual([...opened].sort(), expected.sort(), "every phase was really tried");
   });
 
+  /** A game past the opening roll and setup, in seat 0's main phase. */
+  const inMain = (humans: number, twoPlayerVariant = false): GameState => {
+    let s = createInitialGameState(geo, { numPlayers: humans, seed: 31, numbers: "spiral", rollForOrder: true, twoPlayerVariant });
+    for (let player = 0; player < humans; player++) s = reduce(geo, s, { type: "rollForOrder", player, dice: player ? [1, 1] : [6, 6] }, TRUST);
+    const brain = new GreedyPolicy(1);
+    while (s.phase.startsWith("setup")) s = reduce(geo, s, brain.act(geo, s, s.currentPlayer));
+    s = toMain(s);
+    if (twoPlayerVariant) s = reduce(geo, s, { type: "rollDice", dice: [4, 4] }, TRUST); // two rolls a turn
+    assert.deepEqual([s.phase, s.currentPlayer], ["main", 0]);
+    return s;
+  };
+
+  it("a save opens while somebody waits on 10 points for their own turn, and they win when it starts", () => {
+    // Longest Road can pass to a player on somebody else's turn.
+    const parsed = reopen(onTenPoints(inMain(3), 1), 3);
+    assert.ok(parsed, "the save opens");
+    assert.equal(parsed.engine.winner, null, "not won yet: it isn't their turn");
+    const next = reduce(geo, parsed.engine, { type: "endTurn" });
+    assert.deepEqual([next.winner, next.phase], [1, "gameOver"]);
+  });
+
+  it("the same while the player on turn owes cards from a forced trade", () => {
+    const main = onTenPoints(inMain(2, true), 1);
+    main.players[1]!.hand = { ...emptyBag(), wool: 2 }; // two cards to take
+    for (const r of RESOURCES) main.bank[r] = 19 - main.players[0]!.hand[r] - main.players[1]!.hand[r];
+    const owing = reduce(geo, main, { type: "playForcedTrade" });
+    assert.equal(owing.phase, "forcedTradeGive");
+    const parsed = reopen(owing, 2);
+    assert.ok(parsed, "the save opens");
+    let s = reduce(geo, parsed.engine, { type: "forcedTradeGiveBack", cards: { wool: 2 } });
+    s = reduce(geo, s, { type: "endTurn" });
+    assert.deepEqual([s.winner, s.phase], [1, "gameOver"]);
+
+    // The one giving cards back is on turn, so 10 points there would have won already.
+    const giver = onTenPoints(inMain(2, true), 0);
+    giver.phase = "forcedTradeGive";
+    assert.throws(() => assertInvariants(giver), /missed win/);
+    assert.equal(reopen(giver, 2), null);
+  });
+
+  it("still refuses a player on turn who has 10 points and hasn't won", () => {
+    for (const phase of ["preRoll", "main", "moveRobber"] as const) {
+      const missed = onTenPoints(inMain(3), 0);
+      missed.phase = phase;
+      assert.throws(() => assertInvariants(missed), /missed win/, phase);
+      assert.equal(reopen(missed, 3), null, phase);
+    }
+  });
+
+  it("allows 10 points in the special building phase, where nobody is on turn", () => {
+    // Another player's building can hand Longest Road to the one who just ended their turn, or to
+    // one still waiting for their window. The engine doesn't end the game for either of them.
+    let s = reduce(geo, toMain(setupGame(5, 20)), { type: "endTurn" });
+    assert.deepEqual([s.phase, s.currentPlayer, s.specialBuilder], ["specialBuild", 0, 1]);
+    assert.doesNotThrow(() => assertInvariants(onTenPoints(s, 0)));
+    s = reduce(geo, onTenPoints(s, 2), { type: "endSpecialBuild" }); // now it is their window
+    assert.deepEqual([s.specialBuilder, s.winner], [2, null]);
+    assert.doesNotThrow(() => assertInvariants(s));
+  });
+
   it("refuses a made-up or damaged opening roll", () => {
     const roll = (s: GameState, player: number, dice: [number, number]) =>
       reduce(geo, s, { type: "rollForOrder", player, dice }, TRUST);
@@ -2074,6 +2135,7 @@ describe("catan save: version gate + legal-move smoke", () => {
     }
     assert.equal(placed, 4, "placed four distant cities for P0");
     engine.longestRoadHolder = 0; // +2 -> 10 VP total, while phase is still "main"
+    engine.currentPlayer = 0; // on turn: anyone else may be waiting for theirs
     assert.ok(victoryPoints(engine, 0) >= WINNING_VP, "fixture really is at/over the win line");
     assert.throws(() => assertInvariants(engine), /missed win/, "the engine net flags it");
   });

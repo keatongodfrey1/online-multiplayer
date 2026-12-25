@@ -4,6 +4,7 @@ import { defineRoom, defineServer } from "colyseus";
 import { CATAN, CatanEngine, CatanMsg, EndReason, LobbyMsg, Phase, ServerMsg } from "@backbone/shared";
 import { CatanRoom } from "../src/games/catan/CatanRoom.js";
 import { sanitizeAction } from "../src/games/catan/sanitize.js";
+import { onTenPoints } from "./catanStates.js";
 import { letIn, sleep, until } from "./StubRoom.js";
 
 const {
@@ -965,6 +966,20 @@ describe("catan", () => {
     const { room2, c2 } = await saveAndResume(room, clientFor(room, clients, 0), ["Player0", "Player1", "Player3"]);
     assert.deepEqual([...room2.state.seats].map((s) => s.gone), [false, true, false, false]);
     assert.equal(room2.seatOrder[2], c2[1]!.sessionId, "back in the seat they were playing");
+  });
+
+  it("a save made while somebody waits on 10 points opens again, and they win when their turn starts", async () => {
+    const { room, clients } = await startedGame(83, 3);
+    await driveSetup(room, clients);
+    await toMain(room, clients);
+    const onTurn = room.engine.currentPlayer;
+    const waiting = (onTurn + 1) % 3;
+    room.engine = onTenPoints(room.engine, waiting);
+
+    const { room2, c2 } = await saveAndResume(room, clientFor(room, clients, 0), names(3));
+    clientFor(room2, c2, onTurn)!.send(CatanMsg.ACTION, { type: "endTurn" });
+    await until(() => room2.state.phase === Phase.ENDED);
+    assert.equal(room2.state.endReason, `win:${waiting}`);
   });
 
   it("gates the start until the saved lineup returns; rematch afterward is a fresh game", async () => {
