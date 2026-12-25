@@ -36,6 +36,7 @@ import {
   type SC2ColorScheme,
   type SC2Settings,
   type SC2ShipDesign,
+  type SeatOption,
 } from "@backbone/shared";
 import { BaseGameRoom, type FrameworkSaveSeat } from "../../framework/BaseGameRoom.js";
 import { describeEvent } from "./eventText.js";
@@ -74,6 +75,8 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
   public dropGraceMs = 8000;
   /** How long the end-of-game winner beat holds before the standings screen. */
   public revealHoldMs = 12_000;
+  /** How long a paused race waits for people who are disconnected (a dinner break). */
+  public pauseGraceSeconds = 2 * 60 * 60;
   /** Scales the on-screen time the room waits for (tests set 0). */
   public animationScale = 1;
 
@@ -118,6 +121,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     this.onMessage(SC2Msg.PICK, (client, payload) => this.handlePick(client, payload));
     this.onMessage(SC2Msg.CONTINUE, (client) => this.handleContinue(client));
     this.onMessage(SC2Msg.CARD_OK, (client) => this.handleCardOk(client));
+    this.onMessage(SC2Msg.LEAVE_BEHIND, (client, payload) => this.handleLeaveBehind(client, payload));
     this.onMessage(SC2Msg.PAUSE, (client, payload) => this.handlePause(client, payload));
   }
 
@@ -180,6 +184,52 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     const level = (options as { level?: unknown; difficulty?: unknown } | null) ?? {};
     bot.ready = true;
     bot.botLevel = level.level === "sneaky" || level.difficulty === "sneaky" ? "sneaky" : "easy";
+  }
+
+  /**
+   * A bot's color can clash with a person's after a saved race (it came with
+   * the save), and a race can't start like that: people keep theirs.
+   */
+  private fixColorPicks(): void {
+    const all = this.lobbyPlayers();
+    const used = new Set<string>();
+    for (const p of [...all.filter((x) => !x.isBot), ...all.filter((x) => x.isBot)]) {
+      if (used.has(p.colorScheme)) p.colorScheme = SC2_COLOR_SCHEMES.find((c) => !used.has(c)) ?? p.colorScheme;
+      used.add(p.colorScheme);
+    }
+  }
+
+  /** People (never the host) the race can't start with: still choosing, or with no ship in the saved race. */
+  private notReady(): SC2Player[] {
+    const pilots = this.stagedPilots();
+    return this.lobbyPlayers().filter(
+      (p) => !p.isBot && p.sessionId !== this.state.hostSessionId && (pilots ? !pilots.has(p.nickname.toLowerCase()) : !p.ready),
+    );
+  }
+
+  /** The people in the staged saved race, by lower-case name (null = no save staged). */
+  private stagedPilots(): Set<string> | null {
+    const load = this.pendingLoad?.payload as ParsedSave | undefined;
+    return load ? new Set(load.seats.filter((s) => !s.isBot).map((s) => s.nickname.toLowerCase())) : null;
+  }
+
+  private handleLeaveBehind(client: Client, payload: unknown): void {
+    if (this.state.phase !== Phase.LOBBY || client.sessionId !== this.state.hostSessionId) return;
+    const ids = (payload as { ids?: unknown } | null)?.ids;
+    if (!Array.isArray(ids)) return;
+    for (const p of this.notReady()) if (ids.includes(p.sessionId)) this.leaveBehind(p.sessionId, "started");
+  }
+
+  /**
+   * Nobody is pulled into a race half way through choosing. A saved race starts
+   * without the people who aren't here (a computer flies for them), but the host
+   * has to be one of its pilots.
+   */
+  protected override canStartGame(): boolean {
+    const pilots = this.stagedPilots();
+    const host = this.state.players.get(this.state.hostSessionId);
+    if (pilots && !pilots.has(host?.nickname.toLowerCase() ?? "")) return false;
+    return this.notReady().length === 0;
   }
 
   private settingsFromConfig(): Partial<SC2Settings> {
@@ -246,13 +296,20 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
       this.histRound = load.engine.round;
       this.histTurn = last?.turn ?? 0;
       this.histOwner = load.engine.turn?.playerId ?? "";
-      this.seatOrder = load.seats.map((s) =>
-        s.gone
-          ? ""
-          : (players.find((p) => p.isBot === s.isBot && p.nickname.toLowerCase() === s.nickname.toLowerCase())?.sessionId ?? ""),
-      );
+      // "" = not here (they had left before the save, or haven't come back): a computer flies it.
+      this.seatOrder = load.seats.map((s, i) => {
+        const p = players.find((x) => x.isBot === s.isBot && x.nickname.toLowerCase() === s.nickname.toLowerCase());
+        if (!p) return "";
+        // They fly the saved ship, so that's what a rematch starts from too.
+        const ship = load.engine.players[i]!;
+        p.shipDesign = ship.shipDesign;
+        p.colorScheme = ship.colorScheme;
+        p.ability = ship.ability ?? "";
+        return p.sessionId;
+      });
     } else {
       this.fixAbilityPicks();
+      this.fixColorPicks();
       const settings = this.settingsFromConfig();
       const config: SC2.GameConfig = {
         settings,
@@ -299,7 +356,9 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
   }
 
   protected override onSaveStaged(parsed: unknown): void {
-    this.writeConfig((parsed as ParsedSave).engine.settings);
+    const save = parsed as ParsedSave;
+    this.writeConfig(save.engine.settings);
+    syncList(this.state.savedPilots, save.seats.filter((s) => !s.isBot).map((s) => s.nickname));
   }
 
   protected override onLoadedBotSeated(bot: SC2Player, savedSeat: FrameworkSaveSeat): void {
@@ -537,6 +596,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
       for (const [k, t] of this.dueAt) this.dueAt.set(k, t + late);
       this.clearPause();
     }
+    this.restartGraceTimers(); // a paused race waits much longer (graceSecondsInGame)
   }
 
   private clearPause(): void {
@@ -776,6 +836,11 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     if (payload) client.send(SC2Msg.PEEK, payload);
   }
 
+  /** A break can be long, and nobody is held up by it: a paused race keeps everyone's ship. */
+  protected override graceSecondsInGame(): number {
+    return this.pausedAt ? this.pauseGraceSeconds : super.graceSecondsInGame();
+  }
+
   /** The race flies on with a computer in the empty ship, as long as one person is still here. */
   protected override endsWhenPlayerLeaves(): boolean {
     return ![...this.state.players.values()].some((p) => !p.isBot);
@@ -811,12 +876,23 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     this.scheduleAuto(null);
   }
 
+  /** The host decides who takes over a ship whose pilot left. */
+  protected override claimableSeats(): SeatOption[] {
+    if (!this.engine || this.engine.phase === "over") return [];
+    return this.seatOrder.flatMap((sid, i) =>
+      sid === "" && !this.engine.players[i]?.isBot ? [{ index: i, nickname: this.state.ships[i]?.nickname ?? "" }] : []
+    );
+  }
+
   protected override findReclaimableSeat(newcomer?: SC2Player): number {
-    if (!this.engine || this.engine.phase === "over") return -1;
-    const open = this.seatOrder.flatMap((sid, i) => (sid === "" && !this.engine.players[i]?.isBot ? [i] : []));
-    const name = newcomer?.nickname.toLowerCase();
-    // Their own ship if it's one of the empty ones, else the first.
-    return open.find((i) => this.state.ships[i]?.nickname.toLowerCase() === name) ?? open[0] ?? -1;
+    return this.ownOrFirst(this.claimableSeats(), newcomer);
+  }
+
+  protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
+    const peek = this.lastPeek.get(oldSessionId);
+    this.lastPeek.delete(oldSessionId);
+    if (peek) this.lastPeek.set(newSessionId, peek);
+    return this.seatOrder.indexOf(oldSessionId);
   }
 
   protected override reclaimSeat(i: number, player: SC2Player): void {

@@ -131,6 +131,15 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
   little longer than that (`RECONNECT` in `client/src/framework/GameClient.ts`:
   raise it with the grace period), then says the connection was lost and offers
   Rejoin.
+- **Longer breaks**: a game can hold disconnected seats longer at times by
+  overriding `graceSecondsInGame()` and calling `restartGraceTimers()` whenever
+  the answer changes. Space Chase holds them for 2 hours while a race is paused.
+  The free host still sleeps after about 15 idle minutes and forgets every game,
+  so a game that wants to survive that keeps its own copy on the host's device:
+  `hasCopy(code)` in its GameDefinition sends a player whose game is gone to its
+  title screen with `lostCode`, and `goneNotice` tells everyone else what to do.
+- **Starting without someone**: `leaveBehind(sessionId, reason)` removes a player
+  who wasn't ready (or didn't vote) and tells them why.
 - **Playing on after someone leaves**: a game whose bots fly empty seats can
   override `endsWhenPlayerLeaves()`, and `playersToStart()` so a save made after
   a departure can start with fewer people. Only Space Chase does today.
@@ -148,6 +157,20 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
   The framework owns the join policy and the clean "no open seat" rejection;
   the game implements `findReclaimableSeat(newcomer)`/`reclaimSeat`. Give a
   returning player their own seat by name first, as Space Chase does.
+- **Seats in a running game need a yes** (with `supportsReclaim`): anyone with
+  the code can type any name, and a seat comes with its hidden cards. So a
+  dropped player's seat claimed from another device, and an empty seat in games
+  that implement `claimableSeats()`, go to whoever the host lets in: the host is
+  asked first, everyone after 20 seconds, and it ends after 45. The owner's
+  rule - don't skip it. No question is needed for the same browser under the
+  same name (`JoinOptions.deviceId`), or when no other person ever had a seat.
+  The asking device repeats its join every 2 seconds (`SeatAsks.ts`, client
+  `seatReturn.ts`) instead of waiting inside `onJoin`, where it would get no
+  keepalives. `RoomScreen` shows the question over every game, including those
+  with `ownScreens`. A game implements `seatForHandover` (return the seat index
+  and move anything keyed by the old sessionId); `reclaimSeat` and
+  `onPlayerReconnected` then run as usual. Device ids are private: never sync,
+  save or log them.
 - **Winner's name**: `state.winnerName` is stamped by `endGame`. Show it
   instead of looking the seat up - the winner may have left the results.
 - **Turn alerts** (client, `framework/turnAlert.ts`) and **slept-tablet

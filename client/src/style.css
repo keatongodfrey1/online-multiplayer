@@ -830,6 +830,49 @@ button.spl-gem.selected {
   min-width: 110px;
   min-height: 44px;
 }
+/* Above the screen that opened it, whichever game or menu that is. */
+.seat-return {
+  z-index: 120;
+}
+/* "Let them in?": over the game, without stopping it. Below the reconnect overlay. */
+.seat-request {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 98;
+  width: min(420px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 16px 20px;
+  background: var(--card);
+  color: var(--text);
+  border: 2px solid var(--accent);
+  border-radius: 12px;
+  text-align: center;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+}
+.seat-request p {
+  margin: 0 0 12px;
+}
+/* A phone held sideways: keep to the left, as the games put their buttons on the right. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .seat-request {
+    left: max(12px, env(safe-area-inset-left));
+    transform: none;
+    width: min(340px, 50vw);
+    padding: 10px 14px;
+  }
+  .seat-request p {
+    margin-bottom: 8px;
+  }
+}
+.seat-request .overlay-btns {
+  flex-wrap: wrap;
+}
+.seat-request button {
+  min-width: 100px;
+  min-height: 44px;
+}
 .overlay-btns {
   display: flex;
   justify-content: center;
@@ -3113,6 +3156,13 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   justify-content: flex-start;
   text-align: left;
 }
+.sc2-targets button {
+  max-width: 100%;
+}
+.sc2-targets button > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .sc2-prompt .sc2-btns .muted {
   white-space: nowrap;
 }
@@ -3683,7 +3733,8 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   opacity: 0.85;
 }
 .sc2-tube-flow {
-  animation: sc2-flow 0.9s linear infinite;
+  /* Stepped like the other pixel-art strips: smooth motion here costs twice the battery. */
+  animation: sc2-flow 0.9s steps(9) infinite;
 }
 @keyframes sc2-flow {
   to {
@@ -3723,7 +3774,7 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   }
 }
 .sc2-turnarrow-bob {
-  animation: sc2-bob 0.8s ease-in-out infinite;
+  animation: sc2-bob 0.8s steps(4) infinite;
 }
 @keyframes sc2-bob {
   50% {
@@ -4578,6 +4629,10 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   align-items: center;
   gap: 5px;
 }
+.sc2-standname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sc2-standings b {
   font-weight: 400;
   color: var(--warn);
@@ -4598,14 +4653,60 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   }
 }
 @media (orientation: landscape) and (max-height: 520px) {
-  .sc2-victory-foot {
-    flex-direction: row;
-    justify-content: center;
-    gap: 16px;
-    padding-top: 30px;
+  /* A sideways phone is too short to stack them: the picture (all of VICTORY!) beside the words. */
+  .sc2-victory {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    background: #0a0a14 url("/games/spacechase2/board/bg_space_far_portrait.webp") center / cover;
   }
-  .sc2-victory-foot > :is(p, .sc2-standings) {
-    display: none;
+  .sc2-victory-scene {
+    position: relative;
+    left: auto;
+    height: 100vh;
+    height: 100dvh;
+    min-width: 0;
+    aspect-ratio: 1.04;
+    transform: none;
+    background-size: auto 100%;
+    -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent);
+    mask-image: linear-gradient(90deg, #000 92%, transparent);
+  }
+  .sc2-winner {
+    width: 29%;
+  }
+  .sc2-firework {
+    width: 32%;
+  }
+  .sc2-victory-foot {
+    position: relative;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px max(12px, env(safe-area-inset-right)) 6px 6px;
+    background: none;
+  }
+  .sc2-result-name {
+    font-size: clamp(1.4rem, 4vw, 2.2rem);
+    line-height: 1;
+    overflow-wrap: anywhere;
+  }
+  .sc2-victory-foot p {
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+  .sc2-standings {
+    display: grid;
+    grid-template-columns: minmax(0, max-content);
+    gap: 1px;
+    max-width: 100%;
+  }
+  .sc2-standings li {
+    max-width: 100%;
+    white-space: nowrap;
+    line-height: 1.2;
+  }
+  .sc2-standings .sc2-thumb {
+    width: 24px;
+    height: 24px;
   }
 }
 
@@ -4755,6 +4856,32 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+/* A race this device kept when it was paused, after the server lost it. */
+.sc2-pausedrace {
+  padding: 10px 12px;
+  border: 20px solid transparent;
+  border-image: url("/games/spacechase2/ui/ui_panel.png") 64 / 20px stretch;
+  background: rgba(16, 16, 26, 0.92);
+  background-clip: padding-box;
+}
+.sc2-pausedrace h2 {
+  font-size: 1.7rem;
+}
+.sc2-pausedwho {
+  color: var(--accent);
+}
+.sc2-pausedhint {
+  color: var(--muted);
+}
+.sc2-pausebox > .sc2-kept {
+  color: #7fe3a0;
+}
+.sc2-pausebox > .sc2-kept.bad {
+  color: var(--warn);
+}
+.sc2-ask .sc2-modal p {
+  margin: 0 0 10px;
 }
 /* Above the form, so a message never pushes a button off a small screen. */
 .sc2-playform .sc2-front-error {
@@ -5410,6 +5537,79 @@ button.sc2-bay:hover .sc2-bayin,
   font-size: 1.9rem;
 }
 
+/* Someone wants a ship: over the board, under Settings and Pause, above the choices. */
+.sc2-seatask {
+  position: fixed;
+  z-index: 98; /* over the pause screen too */
+  top: calc(max(6px, env(safe-area-inset-top)) + 50px);
+  left: 50vw;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(440px, 100vw - 16px);
+  padding: 2px 6px 4px;
+  border: 14px solid transparent;
+  border-image: url("/games/spacechase2/ui/ui_panel.png") 64 / 14px stretch;
+  background: rgba(16, 16, 26, 0.96);
+  background-clip: padding-box;
+  color: var(--text);
+  text-align: center;
+}
+.sc2-seatask[hidden] {
+  display: none;
+}
+.sc2-seatask p {
+  margin: 0 0 4px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.sc2-seatask .sc2-hudbtns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 6px;
+}
+.sc2-seatask button {
+  max-width: 100%;
+}
+.sc2-seatask .sc2-framebtn {
+  height: 46px;
+  min-height: 46px;
+}
+/* Up to five ships and No: three to a row, short enough to stay above Roll Dice on a small phone. */
+.sc2-seatask.many .sc2-hudbtns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.sc2-seatask.many .sc2-framebtn {
+  min-width: 0;
+  padding: 0;
+  font-size: 0.95rem;
+}
+.sc2-seatask button span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (orientation: landscape) {
+  /* The middle of the board: the panel beside it is clamp(290px, 31vw, 430px) wide. */
+  .sc2-seatask {
+    left: calc((100vw - clamp(290px, 31vw, 430px)) / 2);
+    width: min(440px, 100vw - clamp(290px, 31vw, 430px) - 80px);
+  }
+}
+@media (orientation: landscape) and (max-width: 760px) {
+  body:not(:has(.sc2-pause)) .sc2-seatask.many .sc2-hudbtns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* On the pause screen there is no top bar to keep clear of. */
+body:has(.sc2-pause) .sc2-seatask {
+  top: max(4px, env(safe-area-inset-top));
+  left: 50vw;
+  width: min(480px, 100vw - 16px);
+}
+
 /* Pause. */
 .sc2-pause {
   z-index: 75;
@@ -5718,7 +5918,7 @@ button.sc2-bay:hover .sc2-bayin,
   }
   .sc2-pausebox > :is(h2, p) {
     flex-basis: 100%;
-    max-width: none;
+    max-width: 96vw;
   }
   .sc2-playform {
     gap: 3px;

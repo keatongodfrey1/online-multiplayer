@@ -5,9 +5,9 @@
  * the UI until the player leaves.
  */
 import type { Room } from "@colyseus/sdk";
-import type { BaseState } from "@backbone/shared";
+import { type BaseState, JoinError } from "@backbone/shared";
 import { NameProblem, openArcade } from "./arcade/arcadeScreen.js";
-import { GameClient, friendlyJoinError, isNameProblem } from "./framework/GameClient.js";
+import { GameClient, friendlyJoinError, isGameGone, isNameProblem } from "./framework/GameClient.js";
 import type { GameDefinition } from "./framework/GameView.js";
 import { clearSession, loadNickname, loadSession, saveNickname, saveSession } from "./framework/session.js";
 import { installWakeUpHandler } from "./framework/wakeUp.js";
@@ -31,7 +31,7 @@ function leaveFront(): void {
 }
 
 /** A game's own title screen (only for games that have one). */
-function showTitle(game: GameDefinition, startAt: "title" | "menu", notice?: string): void {
+function showTitle(game: GameDefinition, startAt: "title" | "menu", notice?: string, lostCode?: string): void {
   leaveFront();
   app.innerHTML = "";
   const enter = async (open: () => Promise<Room<any, BaseState>>): Promise<void> => {
@@ -47,6 +47,7 @@ function showTitle(game: GameDefinition, startAt: "title" | "menu", notice?: str
     nickname: loadNickname(),
     startAt,
     notice,
+    lostCode,
     create: (nickname) => enter(() => client.create(game.gameType, nickname)),
     join: (code, nickname) => enter(() => client.join(code, nickname)),
     quit: () => showHome({ from: game.gameType }),
@@ -124,11 +125,24 @@ function enterRoom(room: Room<any, BaseState>, gameType: string): void {
         const back = await client.rejoin();
         return () => enterRoom(back.room, back.gameType);
       } catch (error) {
-        throw new Error(friendlyJoinError(error));
+        const offer = offerCopy(error, room.roomId, gameType);
+        if (offer) return offer;
+        throw new Error((isGameGone(error) && game.goneNotice) || friendlyJoinError(error));
       }
     },
   });
   screen.mount(app);
+}
+
+/** The server has lost this game, but the game kept a copy on this device: how to show that (else null). */
+function offerCopy(error: unknown, code: string, gameType: string): (() => void) | null {
+  const game = getGame(gameType);
+  if (!isGameGone(error) || !game?.openTitleScreen || !game.hasCopy?.(code)) return null;
+  return () => {
+    currentRoom = undefined;
+    clearSession();
+    showTitle(game, "menu", undefined, code);
+  };
 }
 
 /** The page was refreshed (or reloaded itself after a sleep), rather than opened fresh. */
@@ -144,17 +158,32 @@ async function boot(): Promise<void> {
   const inviteCode = takeInviteCode();
   const before = loadSession();
   let resumed = await client.tryResume();
-  if (!resumed && before && !inviteCode && isReload()) {
+  let moved = "";
+  let gone = "";
+  if (!resumed && before && !inviteCode && (isReload() || getGame(before.gameType)?.hasCopy?.(before.code))) {
     // The held seat has gone, but some games let you take it back by name.
     saveSession(before);
-    resumed = await client.rejoin().catch(() => null);
-    if (!resumed) clearSession();
+    try {
+      resumed = await client.rejoin();
+    } catch (error) {
+      const offer = offerCopy(error, before.code, before.gameType);
+      if (offer) return offer();
+      if ((error as { code?: number }).code === JoinError.SEAT_MOVED) moved = (error as Error).message;
+      else if (isGameGone(error)) gone = getGame(before.gameType)?.goneNotice ?? "";
+      clearSession();
+    }
   }
   if (resumed) {
     enterRoom(resumed.room, resumed.gameType);
   } else if (before && !inviteCode && isReload()) {
     // They were in a game a moment ago: say what happened, with the code ready.
-    showHome({ code: before.code, notice: `You lost the connection to game ${before.code}. Join again to get back in, if it's still going.` });
+    showHome(
+      moved
+        ? { notice: moved }
+        : gone
+          ? { notice: gone, from: before.gameType }
+          : { code: before.code, notice: `You lost the connection to game ${before.code}. Join again to get back in, if it's still going.` }
+    );
   } else {
     showHome({ code: inviteCode || undefined });
   }

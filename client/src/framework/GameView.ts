@@ -5,7 +5,7 @@
  * when the game ends or the player leaves. A rematch mounts a FRESH view.
  */
 import type { Room } from "@colyseus/sdk";
-import type { BaseState } from "@backbone/shared";
+import type { BaseState, SeatRequestPayload } from "@backbone/shared";
 
 export interface GameViewContext {
   mySessionId: string;
@@ -21,6 +21,8 @@ export interface TitleScreenContext {
   startAt: "title" | "menu";
   /** Something to tell the player ("You were removed from the game by the host."). */
   notice?: string;
+  /** The game this page can't get back into, because the server no longer has it (see GameDefinition.hasCopy). */
+  lostCode?: string;
   /** Create a room / join one by code. Success replaces the screen; failure rejects with a readable message. */
   create(nickname: string): Promise<void>;
   join(code: string, nickname: string): Promise<void>;
@@ -54,6 +56,14 @@ export interface GameDefinition {
    */
   openTitleScreen?(root: HTMLElement, ctx: TitleScreenContext): () => void;
   /**
+   * Does this device have its own copy of game `code`? If a page can't get back
+   * into it because the server no longer has it, the player then goes to the
+   * game's title screen (lostCode), which can offer the copy.
+   */
+  hasCopy?(code: string): boolean;
+  /** What to tell a player whose game the server no longer has (and who has no copy). */
+  goneNotice?: string;
+  /**
    * Optional full-screen lobby and results, drawn entirely by the game: Game
    * Night then shows no page, header or card of its own around it, in any
    * phase. Each is a GameView mounted once for its phase, so it keeps its own
@@ -72,6 +82,14 @@ export interface GameDefinition {
    * ended phase. (For games without ownScreens.)
    */
   endingHoldMs?: number;
+  /**
+   * Optional: draw the "let them in?" question in the game's own style, into
+   * `el` (empty or holding the last one, on top of the game). Redrawn when the
+   * request changes; hidden by the framework once it is settled. Without
+   * `ask.seats` a dropped player wants their own seat back; otherwise reply with
+   * the index of the one you give. Default: a plain banner.
+   */
+  drawSeatRequest?(el: HTMLElement, ask: SeatRequestPayload, reply: (allow: boolean, seat?: number) => void): void;
   /** Factory - a fresh view per mounted game. */
   createView(): GameView;
   /**

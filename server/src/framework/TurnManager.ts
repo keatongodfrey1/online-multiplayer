@@ -100,6 +100,12 @@ export class TurnManager {
     if (i <= this.index) this.index++;
   }
 
+  /** Same seat and turn clock, new sessionId (a player came back on another device). */
+  replace(oldSessionId: string, sessionId: string): void {
+    const i = this.order.indexOf(oldSessionId);
+    if (i !== -1) this.order[i] = sessionId;
+  }
+
   /** Freeze the turn clock (current player disconnected). */
   pause(): void {
     if (!this.timer || this.pausedRemainingMs !== undefined) return;

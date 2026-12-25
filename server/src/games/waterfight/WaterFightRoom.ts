@@ -746,12 +746,21 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     super.endGame(reason);
   }
 
-  /** Their own seat by name if it's one of the empty ones, else the first. */
   protected override findReclaimableSeat(newcomer?: WaterFightPlayer): number {
     if (!this.engine || this.engine.over) return -1;
-    const open = this.seatOrder.flatMap((sid, i) => (sid === "" ? [i] : []));
-    const name = newcomer?.nickname.toLowerCase();
-    return open.find((i) => this.state.seats[i]?.nickname.toLowerCase() === name) ?? open[0] ?? -1;
+    const open = this.seatOrder.flatMap((sid, index) =>
+      sid === "" ? [{ index, nickname: this.state.seats[index]?.nickname ?? "" }] : []
+    );
+    return this.ownOrFirst(open, newcomer);
+  }
+
+  protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
+    this.grantedHands.delete(oldSessionId);
+    this.lostAt.delete(oldSessionId);
+    const reveal = this.lastReveal.get(oldSessionId);
+    this.lastReveal.delete(oldSessionId);
+    if (reveal) this.lastReveal.set(newSessionId, reveal);
+    return this.engineSeatOf(oldSessionId);
   }
 
   protected override reclaimSeat(seat: number, player: WaterFightPlayer): void {

@@ -23,6 +23,8 @@ import {
 } from "./spacechase/SpaceChaseView.js";
 import { HangarScreen } from "./spacechase2/hangar.js";
 import { ResultsScreen } from "./spacechase2/results.js";
+import { loadPausedRace } from "./spacechase2/saves.js";
+import { drawSeatRequest as drawSpaceChase2SeatRequest } from "./spacechase2/seatAsk.js";
 import { SpaceChase2View } from "./spacechase2/SpaceChase2View.js";
 import { openTitleScreen as openSpaceChase2Title } from "./spacechase2/titleScreen.js";
 import {
@@ -77,6 +79,9 @@ export const games: GameDefinition[] = [
     displayName: "Space Chase (new)",
     description: `${SC2_DESCRIPTION} 2-6 players.`,
     openTitleScreen: openSpaceChase2Title,
+    hasCopy: (code) => loadPausedRace()?.code === code,
+    drawSeatRequest: drawSpaceChase2SeatRequest,
+    goneNotice: "That race is gone from the site. If it was paused, the host can bring it back: ask them for the new code.",
     ownScreens: { lobby: () => new HangarScreen(), results: () => new ResultsScreen() },
     createView: () => new SpaceChase2View(),
   },
