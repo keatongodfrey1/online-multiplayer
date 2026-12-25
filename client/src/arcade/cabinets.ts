@@ -32,7 +32,7 @@ export const CABINETS: Cabinet[] = [
   { gameType: "paperio", name: "Paper.io", players: "2-8", art: "cabinet_paper_io", attract: "attract_paper_io" },
   { gameType: "catan", name: "Catan", players: "2-4", art: "cabinet_catan", attract: "attract_catan" },
   { gameType: "splendor", name: "Splendor", players: "2-4", art: "cabinet_splendor", attract: "attract_splendor" },
-  { gameType: "tictactoe", name: "Tic-Tac-Toe", players: "2", art: "cabinet_tic_tac_toe", attract: "attract_tic_tac_toe" },
+  { gameType: "tictactoe", name: "Tic-Tac-Toe", players: "1-2", art: "cabinet_tic_tac_toe", attract: "attract_tic_tac_toe" },
 ];
 
 /** Still in the code, still joinable by code, but without a machine of its own. */

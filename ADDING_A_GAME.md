@@ -83,7 +83,7 @@ tests won't catch it. See `GAME_BUILD_PLAYBOOK.md`.
 
 Available hooks (all optional): `onPlayerJoinedMidGame`, `onPlayerDropped`,
 `onPlayerReconnected`, `onPlayerLeftForGood`, `syncPrivate`, `onGameEnded`.
-Turn-based? Instantiate a `TurnManager` (copy TicTacToeRoom). Real-time?
+Turn-based? Instantiate a `TurnManager` (copy SplendorRoom). Real-time?
 Instantiate a `TickLoop` (copy ArenaRoom).
 
 ### 3. `server/src/app.config.ts` - one line in the rooms map

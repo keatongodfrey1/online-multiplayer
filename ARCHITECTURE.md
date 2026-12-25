@@ -160,8 +160,8 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
   "abandoned"; `awayBudgetSeconds` caps the total time a player can be
   disconnected per game, so dropping on purpose can't stall a turn clock. Don't
   set it on long games: tablets fall asleep. A turn can also pass TO someone who
-  is away, so re-check the clock after every turn change (see
-  `TicTacToeRoom.syncClock`).
+  is away, so check `connected` whenever the clock runs, not only when someone
+  drops (see `TicTacToeRoom.tick`).
 - **Showing how it was won** (client, games without `ownScreens`):
   `endingHoldMs` in the registry keeps the game's view up that long before the
   results; the view must draw the ended phase.
@@ -187,7 +187,7 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
 
 Schema gotchas:
 - Every synced field needs `@type(...)`. A subclass that adds NO new
-  fields must be tagged `@entity` (see `TicTacToePlayer`).
+  fields must be tagged `@entity`.
 - Only the server mutates state. Client-side state objects are read-only
   mirrors.
 - Validate EVERY message payload on the server: type-check, range-check,
@@ -196,7 +196,7 @@ Schema gotchas:
 
 ## Turn-based games: TurnManager
 
-Owned by the game room (see `TicTacToeRoom`):
+Owned by the game room (see `SplendorRoom`):
 `start(orderOfSessionIds)`, `isTurn(sessionId)` guard in move handlers,
 `next()`, `remove(sessionId)` when a player leaves, `stop()` at game end.
 Optional per-turn timeout (`turnSeconds` + `onTimeout`). Wire the
