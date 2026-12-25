@@ -13,6 +13,7 @@ import {
   ROOM_CODE_REGEX,
   type BaseState,
 } from "@backbone/shared";
+import { withPassword } from "./password.js";
 import { joinOrReturn } from "./seatReturn.js";
 import {
   clearSession,
@@ -49,15 +50,19 @@ export class GameClient {
   }
 
   async create(gameType: string, nickname: string): Promise<Room<any, BaseState>> {
-    const room = await this.sdk.create<BaseState>(gameType, { nickname, deviceId: deviceId() } satisfies JoinOptions);
+    const room = await withPassword((password) =>
+      this.sdk.create<BaseState>(gameType, { nickname, deviceId: deviceId(), ...(password ? { password } : {}) } satisfies JoinOptions)
+    )();
     this.persist(room, room.name || gameType, nickname);
     return room;
   }
 
   /** Join; if the name is a dropped player's, ask the people in the game for that seat. */
   private joinRoom(code: string, nickname: string): Promise<Room<any, BaseState>> {
-    return joinOrReturn((askId) =>
-      this.sdk.joinById<BaseState>(code, { nickname, askId, deviceId: deviceId() } satisfies JoinOptions)
+    return joinOrReturn(
+      withPassword((password, askId?: string) =>
+        this.sdk.joinById<BaseState>(code, { nickname, askId, deviceId: deviceId(), ...(password ? { password } : {}) } satisfies JoinOptions)
+      )
     );
   }
 
@@ -178,6 +183,7 @@ export function friendlyJoinError(error: unknown): string {
     case JoinError.SERVER_AT_CAPACITY:
     case JoinError.SEAT_DENIED:
     case JoinError.SEAT_MOVED:
+    case JoinError.NOT_SET_UP:
       return e.message || "Could not join the game.";
     default:
       break;

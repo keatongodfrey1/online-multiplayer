@@ -32,6 +32,7 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 |---|---|
 | Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs. The owner approved fixing all 22 plus four improvements (new history, board signs, looking around the board, bigger dice); merged as #67. Seven follow-up fixes merged as #75; see below. |
 | Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens and the 12 review fixes merged (#64). Not tried on a real phone or iPad yet. Five art runs are left. |
+| Mah Jongg (`mahjongg`) | New. The rules half is built: rules with sources, two cards of our own, engine, helper, computer players, room, League tables, password. A plain test table on development servers only. The real screens are being designed (`mahjongg/DESIGN.md`). Not in the arcade yet. See `mahjongg/RULES.md` and `mahjongg/REVIEW.md`. |
 | The Perfect Palace (`perfectpalace`) | Review finished. **Waiting for the owner's choices.** |
 | Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. Now plays **Fade**, with computer players. Look: Temple of Embers. The board is a stand-in; the style test, art and full-screen screens are next. |
 | Catan, Splendor, Paper.io | Reviewed Dec 24, nothing chosen yet. Each needs its own name and world. They still open Game Night's old lobby after START. |

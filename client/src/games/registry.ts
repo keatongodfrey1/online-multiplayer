@@ -2,13 +2,14 @@
  * Every game registers itself here with one entry.
  * The arcade gives each one a machine; its painting is listed in ../arcade/cabinets.ts.
  */
-import { ARENA, CATAN, PAPERIO, PERFECT_PALACE, SC2_DESCRIPTION, SC_PLAYER_COLORS, SPACE_CHASE, SPACE_CHASE_2, SPLENDOR, TICTACTOE, WATER_FIGHT } from "@backbone/shared";
+import { ARENA, CATAN, MAHJONGG, PAPERIO, PERFECT_PALACE, SC2_DESCRIPTION, SC_PLAYER_COLORS, SPACE_CHASE, SPACE_CHASE_2, SPLENDOR, TICTACTOE, WATER_FIGHT } from "@backbone/shared";
 import type { GameDefinition } from "../framework/GameView.js";
 import { FightView } from "./waterfight/FightView.js";
 import { LobbyScreen } from "./waterfight/lobbyScreen.js";
 import { ResultsScreen as WaterFightResults } from "./waterfight/results.js";
 import { drawSeatRequest as drawWaterFightSeatRequest } from "./waterfight/seatAsk.js";
 import { openTitleScreen as openWaterFightTitle } from "./waterfight/titleScreen.js";
+import { PlainView, renderPlainSettings } from "./mahjongg/PlainView.js";
 import { ArenaView } from "./arena/ArenaView.js";
 import { PaperIoView, paperIoSeatColor, renderPaperIoGameSummary, renderPaperIoLobbySettings } from "./paperio/PaperIoView.js";
 import { CatanView, renderCatanGameSummary, renderCatanLobbySettings } from "./catan/CatanView.js";
@@ -114,6 +115,16 @@ export const games: GameDefinition[] = [
     ownScreens: { lobby: () => new LobbyScreen(), results: () => new WaterFightResults() },
     createView: () => new FightView(),
   },
+  // Not for players yet: only on development servers, with a plain table for testing the rules.
+  ...(import.meta.env.DEV
+    ? [{
+        gameType: MAHJONGG,
+        displayName: "Mah Jongg (test)",
+        description: "1-4 players",
+        createView: () => new PlainView(),
+        renderLobbySettings: renderPlainSettings,
+      }]
+    : []),
 ];
 
 export function getGame(gameType: string): GameDefinition | undefined {
