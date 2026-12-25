@@ -787,7 +787,8 @@ function resolveThrowFlip(s: GameState): void {
     return;
   }
   const p = s.players[attacker]!;
-  if (handHas(p, "hit") || handHas(p, "wild")) {
+  // Nobody wants to rescue a throw that was Redirected back at them.
+  if (attacker !== target && (handHas(p, "hit") || handHas(p, "wild"))) {
     s.awaiting = { seats: [attacker], kind: "POWER_SAVE" }; // rescue it with a Power Throw?
     return;
   }
@@ -856,8 +857,16 @@ function startThrow(
   st.sureShot = false;
   if (soaker) spendKind(s, attacker, "soaker"); // R2: declared pre-flip (wasted on a Miss)
   emit(s, "attack", attacker, target, 0, `💧 ${who(s, attacker)} throws a balloon at ${who(s, target)}`, "balloon");
+  if (soaker) tellSoaker(s, attacker, spread ? -1 : target);
   if (spread) armSplashDraw(s, { attacker, target, soaker, damage, spread }, sure);
   else offerReaction(s, { kind: "THROW", attacker, target, soaker, sure, damage, redirectedSeats: [] });
+}
+
+/** The Soaker is public the moment it is played: otherwise a Dodge that does nothing looks like a bug. */
+function tellSoaker(s: GameState, attacker: number, target: number): void {
+  const { label } = CARD_INFO.soaker;
+  s.log.push(`${who(s, attacker)} adds a ${label}: Dodges don't work`);
+  emit(s, "soaker", attacker, target, 0, `${who(s, attacker)} adds a ${label}`, "soaker");
 }
 
 /** Commit a big attack. Single-target: pre-flip reaction window. Multi-target:
@@ -866,6 +875,7 @@ function startBig(s: GameState, attacker: number, target: number, big: BigKind, 
   spendKind(s, attacker, big);
   if (soaker) spendKind(s, attacker, "soaker");
   emit(s, "attack", attacker, target, 0, `${CARD_INFO[big].label}! ${who(s, attacker)} attacks ${who(s, target)}`, big);
+  if (soaker) tellSoaker(s, attacker, spread ? -1 : target);
   const { blockNumber, damage } = bigStats(big);
   if (spread) {
     spendKind(s, attacker, spread.modifier);
@@ -1172,10 +1182,13 @@ export function isLegalMove(s: GameState, move: Move): boolean {
 /** Answer block and push prompts for whoever has nothing to play, so the table never waits
  *  on a choice with one option. Ends when someone has a real decision or the turn moves on. */
 function skipEmptyPrompts(s: GameState): void {
-  while (s.options.autoPass && !s.over && (s.awaiting.kind === "DEFEND" || s.awaiting.kind === "ATTACKER_RESPOND")) {
-    const only = legalResolutions(s);
-    if (only.length > 1) return;
-    const outcome = advanceLadder(s, only[0]!);
+  while (!s.over && (s.awaiting.kind === "DEFEND" || s.awaiting.kind === "ATTACKER_RESPOND")) {
+    const atk = s.awaiting.attack!;
+    // Never ask anyone to push through their own block (their throw came back at them).
+    const own = s.awaiting.kind === "ATTACKER_RESPOND" && atk.attackerSeat === currentTarget(atk);
+    const choices = legalResolutions(s);
+    if (!own && (!s.options.autoPass || choices.length > 1)) return;
+    const outcome = advanceLadder(s, choices[0]!); // always the pass
     if (outcome.resolved) resolveTarget(s, outcome.hit);
   }
 }
@@ -1460,7 +1473,16 @@ function reduceResolution(state: GameState, res: Resolution): ApplyResult {
     startThrow(s, seat, res.target!, { soaker: res.soaker, free });
     return { state: s, awaiting: s.awaiting, events };
   }
+  // Show the back and forth of a block, not only how it ends. Generic: which card stays secret.
+  const { attackerSeat } = s.awaiting.attack!;
+  if (res.kind === "ATTACKER_RESPOND" && res.respond !== "pass") {
+    const target = currentTarget(s.awaiting.attack!);
+    emit(s, "power", attackerSeat, target, 0, `💥 ${who(s, attackerSeat)} pushes through the block!`, "hit");
+  }
   const outcome = advanceLadder(s, res);
+  // A Wild ends the block at once and a Dodge doesn't, but nobody may see which it was, so both say this.
+  const wild = res.kind === "DEFEND" && res.defense === "wild_miss";
+  if (res.kind === "DEFEND" && (!outcome.resolved || wild)) emit(s, "dodge", seat, attackerSeat, 0, `🛡️ ${who(s, seat)} is blocking it!`);
   if (outcome.resolved) resolveTarget(s, outcome.hit);
   return { state: s, awaiting: s.awaiting, events };
 }

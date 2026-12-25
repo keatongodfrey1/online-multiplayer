@@ -59,12 +59,18 @@ const KEEP_WORTH: Partial<Record<CardKind, [first: number, dropPerCopy: number]>
 };
 
 /** The computer player. It plays every card in the game, shops, uses its fighter's move, and
- *  attacks whoever looks beatable without always ganging up on one player. It only looks at
+ *  attacks whoever is doing best more often than not. It only looks at
  *  what a person in its seat could see: the table, hand sizes and its own hand. */
 export class SmartPolicy implements Policy {
   private rng: () => number;
-  constructor(seed: number) {
+  /** `easy`: holds back. It shops and uses its fighter less, keeps its attacks plain, and often
+   *  lets a throw through or a block stand. */
+  constructor(seed: number, private easy = false) {
     this.rng = lcg(seed ^ 0x55555555);
+  }
+  /** An Easy player often doesn't think of it. */
+  private forgets(chance: number): boolean {
+    return this.easy && this.rng() < chance;
   }
 
   private best<T>(items: readonly T[], score: (t: T) => number): T | undefined {
@@ -81,10 +87,10 @@ export class SmartPolicy implements Policy {
     return livingSeats(s).filter((t) => t !== me).map((t) => s.players[t]!);
   }
 
-  /** Low on lives and short on cards is a good target; the dice keep it from being the same
-   *  player every time. */
+  /** Whoever has the most hearts is a fair target, so nobody is out early; the dice keep it
+   *  from being the same player every time. */
   private victim(s: GameState, me: number): number {
-    return this.best(this.opponents(s, me), (p) => -p.lives * 0.3 - p.hand.length * 0.1 + this.rng() * 3)!.seat;
+    return this.best(this.opponents(s, me), (p) => p.lives + this.rng() * 3)!.seat;
   }
 
   private worth(s: GameState, me: PlayerState, kind: CardKind): number {
@@ -102,7 +108,7 @@ export class SmartPolicy implements Policy {
   }
 
   private support(s: GameState, me: PlayerState): Move | undefined {
-    if (s.supportUsed) return undefined;
+    if (s.supportUsed || this.forgets(0.6)) return undefined;
     const rich = this.best(this.opponents(s, me.seat), (p) => p.hand.length)!; // fullest hand
     const cards = rich.hand.length;
     const junk = count(me, "treasure") + count(me, "hit");
@@ -128,7 +134,7 @@ export class SmartPolicy implements Policy {
 
   /** Spend Treasure (and Balloons past the first two) on the best cards showing. */
   private shop(s: GameState, me: PlayerState): Move | undefined {
-    if (s.shopped || me.statuses.noShop) return undefined;
+    if (s.shopped || me.statuses.noShop || this.forgets(0.6)) return undefined;
     const balloons = me.hand.filter((c) => c.kind === "balloon").slice(2);
     const spare = [...me.hand.filter((c) => c.kind === "treasure"), ...balloons];
     const coins = spare.reduce((n, c) => n + coinValue(c.kind), 0);
@@ -142,7 +148,7 @@ export class SmartPolicy implements Policy {
   }
 
   private fighter(s: GameState, me: PlayerState): Move | undefined {
-    if (!me.fighter || me.fighterUses <= 0 || s.fighterMoved) return undefined;
+    if (!me.fighter || me.fighterUses <= 0 || s.fighterMoved || this.forgets(0.6)) return undefined;
     const canAttack = count(me, "balloon") > 0;
     switch (me.fighter) {
       case "striker":
@@ -180,6 +186,11 @@ export class SmartPolicy implements Policy {
     const soaker = count(me, "soaker") > 0;
     const extras = (withSoaker: boolean) => ({ ...(withSoaker ? { soaker: true } : {}), ...(spread ? { spread } : {}) });
     const tries: Move[] = [];
+    if (this.easy) {
+      const plain: Move = { kind: "THROW", target };
+      if (this.forgets(0.1)) return { kind: "END_TURN" };
+      if (this.forgets(0.7) && isLegal(s, plain)) return plain;
+    }
     if (count(me, "flashflood") > 0 && others.length > 0 && s.phase === "playing") tries.push({ kind: "FLASH_FLOOD" });
     const big = this.bigInHand(me);
     if (big) tries.push({ kind: "PLAY_BIG", big, target, ...extras(soaker) });
@@ -203,6 +214,9 @@ export class SmartPolicy implements Policy {
     /** The first of these that is legal. */
     const pick = (...wanted: Resolution[]): Resolution =>
       wanted.find((w) => legal.some((l) => JSON.stringify(l) === JSON.stringify(w))) ?? legal[0]!;
+    const skip = legal[0]!; // passing always comes first
+    if ((s.awaiting.kind === "POWER_SAVE" || s.awaiting.kind === "ATTACKER_RESPOND" || s.awaiting.kind === "REACT" || s.awaiting.kind === "EXTRA_THROW") && this.forgets(0.6)) return skip;
+    if (s.awaiting.kind === "DEFEND" && this.forgets(0.6)) return skip;
     switch (s.awaiting.kind) {
       case "DISCARD": {
         const seen: Partial<Record<CardKind, number>> = {};

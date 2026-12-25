@@ -17,6 +17,8 @@ export interface SaveSeat {
   isBot: boolean;
   /** Seat had left for good when saved; stays ghost-played on resume. */
   gone: boolean;
+  /** An Easy computer player. */
+  easy?: boolean;
 }
 
 export interface ParsedSave {
@@ -371,8 +373,12 @@ function clampInt(x: unknown, lo: number, hi: number): number {
 
 // ---- public API ----
 
+const SAVED_LOG_LINES = 30;
+
 export function serializeSave(input: { engine: GameState; seats: SaveSeat[]; options: ParsedSave["options"] }): object {
-  return { v: 1, engine: input.engine, seats: input.seats, options: input.options };
+  // A save travels as one message, so leave out what a resumed game doesn't need.
+  const engine = { ...input.engine, log: input.engine.log.slice(-SAVED_LOG_LINES), events: [], reveals: [] };
+  return { v: 1, engine, seats: input.seats, options: input.options };
 }
 
 export function parseSave(raw: unknown): ParsedSave | null {
@@ -382,7 +388,7 @@ export function parseSave(raw: unknown): ParsedSave | null {
     const seats: SaveSeat[] = (raw.seats as unknown[]).map((s) => {
       need(isObj(s) && isStr(s.nickname) && isBool(s.isBot) && isBool(s.gone), "seat");
       // Cap the (host-supplied) nickname — it is displayed and fed into the engine log.
-      return { nickname: (s.nickname as string).slice(0, 24), isBot: s.isBot as boolean, gone: s.gone as boolean };
+      return { nickname: (s.nickname as string).slice(0, 24), isBot: s.isBot as boolean, gone: s.gone as boolean, ...(s.easy === true ? { easy: true } : {}) };
     });
     need(isObj(raw.options) && isStr(raw.options.mode) && Object.hasOwn(WF_MODES, raw.options.mode) && isBool(raw.options.fighters), "options");
     const options = { mode: raw.options.mode as WFMode, fighters: raw.options.fighters };

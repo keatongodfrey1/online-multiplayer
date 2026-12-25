@@ -64,7 +64,7 @@ export function createGame(
     mainDeck: buildMainDeck(opts.mainHit, opts.mainMiss),
     mainDiscard: [],
     usedPile: [],
-    stacks: buildStacks(),
+    stacks: buildStacks(playerCount),
     splashPile,
     splashDiscard: [],
     phase: "playing",

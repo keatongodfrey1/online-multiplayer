@@ -106,15 +106,19 @@ export const STACK_COMPOSITIONS: Record<StackId, Comp> = {
 const compSize = (c: Comp): number => Object.values(c).reduce((a, b) => a + (b ?? 0), 0);
 export const SHOP_TOTAL: number = compSize(DEFENSE_DEPOT) + compSize(MISCHIEF_MARKET) + compSize(ATTACK_ARSENAL);
 
-/** Build the three ordered (unshuffled) shop stacks with unique ids. */
-export function buildStacks(): Record<StackId, Card[]> {
+/** Cards that hit several opponents at once. A 2-player game has no use for them, so it leaves them out. */
+export const SPREAD_KINDS: ReadonlySet<CardKind> = new Set<CardKind>(["triplesplash", "splashzone"]);
+export const SPREAD_TOTAL: number = [...SPREAD_KINDS].reduce((n, k) => n + (ATTACK_ARSENAL[k] ?? 0), 0);
+
+/** Build the three ordered (unshuffled) shop stacks. Ids are the same whatever the number of players. */
+export function buildStacks(players = 3): Record<StackId, Card[]> {
   let id = SHOP_ID_BASE;
   const build = (comp: Comp): Card[] => {
     const arr: Card[] = [];
     for (const [kind, count] of Object.entries(comp)) {
       for (let i = 0; i < (count ?? 0); i++) arr.push({ id: id++, kind: kind as CardKind });
     }
-    return arr;
+    return players === 2 ? arr.filter((c) => !SPREAD_KINDS.has(c.kind)) : arr;
   };
   return { defense: build(DEFENSE_DEPOT), mischief: build(MISCHIEF_MARKET), attack: build(ATTACK_ARSENAL) };
 }

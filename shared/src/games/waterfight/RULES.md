@@ -18,6 +18,8 @@ Fighters are on by default and can be turned off.
 - Everyone starts with 4 cards, always including a Balloon and a Dodge, plus the free shop cards.
 - Everyone rolls 2 dice. The highest goes first; ties roll again. Everyone except the first player
   gets 1 extra card.
+- With 2 players, Triple Splash and Splash Zone are left out, both dealt and in the shop: they need two
+  opponents.
 
 ## Your turn
 
@@ -33,6 +35,8 @@ Fighters are on by default and can be turned off.
 - On a hit the target may block with a Dodge, Umbrella, Wild or Water Wall. You may push through a
   block with a Power Throw or Wild, and they may block again. Nothing
   answers a Wild or a Water Wall.
+- If a throw is Redirected back at the thrower they may block it, but they are never asked to push
+  through their own block or to rescue the throw.
 - Big attacks (Mega, Giant, Golden) and Flash Flood skip the splash draw.
 - Soaker, Launcher, Triple Splash and Splash Zone are added to a throw. All but the Launcher also
   work with big attacks.
@@ -40,7 +44,7 @@ Fighters are on by default and can be turned off.
 ## Shop
 
 - Two cards from each of the three stalls are face up for everyone. A bought card is replaced.
-- Pay by selling cards from your hand: Treasure 2 coins, Balloon 1, Wild 3. You choose what to sell
+- Pay by selling cards from your hand: Treasure 2 coins, Balloon 1, Wild 5. You choose what to sell
   and there is no change.
 
 ## Storm Clouds
@@ -70,9 +74,18 @@ move works once.
 ## Clock
 
 45 seconds for a turn, 15 for an answer. When it runs out the game picks the gentlest choice.
+Other people dropping out or coming back never changes the clock.
+
+## Leaving and computer players
+
+- Lose your connection and the table waits about 15 seconds before passing for you. Your cards stay yours.
+- Leave for good and a computer player takes your seat, with 2 players too. Come back with the code and
+  you get your own seat back. The fight ends when nobody is left, and a win already won is kept.
+- Computer players lean toward whoever has the most hearts, with some luck. The host can add an Easy one,
+  which shops, blocks and uses its fighter's move less often.
 
 ## Checking the balance
 
 Change a number and re-run many games with `SmartPolicy` (`engine/policies.ts`) in every seat. At the
-time of writing each fighter wins 24 to 29% of 4-player Normal games (25% is even) and 45 to 53% of
-2-player ones.
+time of writing each fighter wins 22 to 28% of 4-player Normal games (25% is even) and 45 to 55% of
+2-player ones. The first knock-out comes around turn 17 of 24 with 4 players.

@@ -355,7 +355,8 @@ export type Resolution =
 export interface GameEvent {
   /** Routing key for the client (e.g. "damage" | "soak" | "save" | "heal" | "event"
    *  | "support" | "attack" | "react" | "suddendeath" | "turn" | "draw" | "roll" | "power"
-   *  | "comeback" | "fighter" | "shop"). */
+   *  | "dodge" | "comeback" | "fighter" | "shop"). "soaker" follows the "attack" it was added to. "dodge" is a block the attacker may still
+   *  push through; "defend" is one that held. */
   kind: string;
   /** Actor seat, or -1 (e.g. a table Event has no actor). */
   seat: number;

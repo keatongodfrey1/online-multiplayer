@@ -13,6 +13,7 @@ import { WF_DEFAULT_MODE, WF_REACTION_SECONDS, WF_TURN_SECONDS } from "./constan
 
 export * as WaterFightEngine from "./engine/index.js";
 export * from "./constants.js";
+export * from "./show.js";
 
 export const WATER_FIGHT = "waterfight";
 
@@ -45,6 +46,8 @@ export class WaterFightCard extends Schema {
 export class WaterFightPlayer extends BasePlayer {
   /** Fighter picked in the lobby ("" = none yet, so one is dealt at random). */
   @type("string") fighter = "";
+  /** A computer player that goes easy on people. */
+  @type("boolean") easy = false;
 }
 
 /** The end-of-game "result reveal" beat: while `pending` is true the game is over
@@ -77,8 +80,8 @@ export class WaterFightResult extends Schema {
 export class WaterFightEvent extends Schema {
   /** Room-owned monotonic id; the client toasts each `seq` once (primed on mount). */
   @type("uint32") seq = 0;
-  /** Routing key ("damage"|"soak"|"save"|"heal"|"event"|"support"|"attack"|"react"
-   *  |"draw"|"suddendeath"|"turn"|"roll"|"power"|"comeback"|"fighter"|"shop"). */
+  /** Routing key ("damage"|"soak"|"save"|"heal"|"event"|"support"|"attack"|"soaker"|"react"
+   *  |"draw"|"suddendeath"|"turn"|"roll"|"power"|"dodge"|"comeback"|"fighter"|"shop"). */
   @type("string") kind = "";
   /** Actor seat, or -1. */
   @type("int8") seat = -1;
@@ -172,6 +175,8 @@ export class WaterFightState extends BaseState {
   @type("uint8") attackDamage = 0;
   /** Soaker Cannon active — hand Miss is negated for this attack. */
   @type("boolean") attackSoaker = false;
+  /** Dodges already played against this attack (a Mega takes two). */
+  @type("uint8") attackBlocked = 0;
   /** During a REACT window: the kind of card being reacted to ("THROW"|"PLAY_BIG"|"SUPPORT"). */
   @type("string") pendingKind = "";
   /** The SPECIFIC incoming card kind (the support/big), so the React banner can name it

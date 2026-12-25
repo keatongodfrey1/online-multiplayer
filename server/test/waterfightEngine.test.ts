@@ -618,8 +618,9 @@ describe("water fight engine: shop (D4)", () => {
     const g = game(2, 5);
     assert.equal(g.stacks.defense.length, 16);
     assert.equal(g.stacks.mischief.length, 19);
-    assert.equal(g.stacks.attack.length, 18, "Attack Arsenal has Soaker x3");
+    assert.equal(g.stacks.attack.length, 15, "Attack Arsenal without the 3 cards that need two opponents");
     assertInvariants(g);
+    assert.equal(game(3, 5).stacks.attack.length, 18, "Attack Arsenal has Soaker x3");
   });
 
   it("sells the chosen cards for coins and takes the chosen face-up card, without ending the turn", () => {
@@ -2165,5 +2166,108 @@ describe("water fight: CARD_INFO (player-facing card reference)", () => {
     for (const kind of [...Object.keys(WF.MAIN_DECK_COMPOSITION), "event"]) {
       assert.equal(info[kind]?.stack, undefined, `CARD_INFO["${kind}"] should have no stack`);
     }
+  });
+});
+
+describe("water fight engine: review fixes", () => {
+  /** Seat 0 throws a balloon that hits seat 1, who holds `hand`. Prompts with one answer skip. */
+  function incoming(hand: CardKind[], attacker: CardKind[] = ["balloon"], pc = 3): GameState {
+    const g = game(pc, 5, { autoPass: true });
+    setHand(g, 0, attacker);
+    setHand(g, 1, hand);
+    for (let i = 2; i < pc; i++) setHand(g, i, []);
+    forceSplash(g, "hit");
+    return applyMove(g, { kind: "THROW", target: 1 }).state;
+  }
+
+  it("a Dodge and a Wild send exactly the same public events", () => {
+    const told = (kind: "miss" | "wild") => {
+      const g = incoming([kind, "umbrella"]);
+      const r = applyResolutionRaw(g, { kind: "DEFEND", defense: kind === "miss" ? "miss" : "wild_miss" });
+      return { events: r.state.events, log: r.state.log, awaiting: r.state.awaiting.kind, discard: r.state.mainDiscard.length + r.state.usedPile.length };
+    };
+    assert.deepEqual(told("wild"), told("miss"));
+    assert.deepEqual(told("wild").events.map((e) => e.kind).slice(0, 2), ["dodge", "defend"]);
+  });
+
+  it("nobody is asked to push through their own block, or to rescue a throw at themselves", () => {
+    const back = (verdict: "hit" | "miss") => {
+      const g = game(3, 5, { autoPass: true });
+      setHand(g, 0, ["balloon", "miss", "hit", "wild"]);
+      setHand(g, 1, ["redirect"]);
+      setHand(g, 2, []);
+      forceSplash(g, verdict);
+      const r = applyResolution(applyMove(g, { kind: "THROW", target: 1 }).state, { kind: "REACT", action: "redirect", target: 0 });
+      return r.state;
+    };
+    const defending = back("hit");
+    assert.equal(defending.awaiting.kind, "DEFEND");
+    assert.deepEqual(defending.awaiting.seats, [0]);
+    const blocked = applyResolutionRaw(defending, { kind: "DEFEND", defense: "miss" }).state;
+    assert.notEqual(blocked.awaiting.kind, "ATTACKER_RESPOND", "no Power Throw against yourself");
+    assert.equal(blocked.players[0]!.lives, 3);
+    assert.ok(blocked.players[0]!.hand.some((c) => c.kind === "hit"), "the Power Throw is still in hand");
+    const missed = back("miss");
+    assert.notEqual(missed.awaiting.kind, "POWER_SAVE", "no rescue against yourself");
+    assert.equal(missed.players[0]!.lives, 3);
+  });
+
+  it("says when a Soaker is on the throw, in public and in the log", () => {
+    const g = game(3, 5, { autoPass: true });
+    setHand(g, 0, ["balloon", "soaker", "launcher"]);
+    setHand(g, 1, ["miss"]);
+    const r = applyMoveRaw(g, { kind: "THROW", target: 1, soaker: true, launcher: true });
+    const told = r.state.events.find((e) => e.kind === "soaker");
+    assert.deepEqual([told?.seat, told?.target, told?.detailKind], [0, 1, "soaker"]);
+    assert.ok(r.state.log.some((l) => /Soaker/.test(l)));
+    assert.equal(r.state.players[1]!.lives, 2, "the Dodge did nothing");
+    const big = game(3, 5);
+    setHand(big, 0, ["mega", "soaker"]);
+    assert.ok(applyMoveRaw(big, { kind: "PLAY_BIG", big: "mega", target: 1, soaker: true }).state.events.some((e) => e.kind === "soaker"));
+  });
+
+  it("2-player games leave out the cards that need two opponents; bigger games keep them", () => {
+    const spread = (g: GameState) =>
+      [...g.stacks.defense, ...g.stacks.mischief, ...g.stacks.attack, ...g.players.flatMap((p) => p.hand)].filter((c) => c.kind === "triplesplash" || c.kind === "splashzone").length;
+    for (let seed = 1; seed <= 40; seed++) {
+      const two = createGame(2, seed, WF_MODES.chaos.options);
+      assert.equal(spread(two), 0);
+      assertInvariants(two);
+    }
+    const three = createGame(3, 1);
+    assert.equal(spread(three), 3);
+    assertInvariants(three);
+  });
+
+  it("computer players lean toward whoever has the most hearts, but not every time", () => {
+    const hits = [0, 0, 0, 0];
+    for (let seed = 1; seed <= 300; seed++) {
+      const g = game(4, 9);
+      setHand(g, 0, ["balloon"]);
+      [3, 1, 2, 3].forEach((lives, i) => (g.players[i]!.lives = lives));
+      const m = new SmartPolicy(seed).move(g) as { kind: string; target: number };
+      assert.equal(m.kind, "THROW");
+      hits[m.target]! += 1;
+    }
+    assert.ok(hits[3]! > hits[2]! && hits[2]! > hits[1]!, `most hearts first: ${hits}`);
+    assert.ok(hits[1]! > 0, "still some luck");
+  });
+
+  it("an Easy computer player finishes games legally, and loses to a normal one more often than not", function () {
+    this.timeout(30_000);
+    let easyWins = 0;
+    const N = 80;
+    for (let seed = 1; seed <= N; seed++) {
+      let g = createGame(2, seed);
+      const easy = seed % 2;
+      const who = [0, 1].map((i) => new SmartPolicy(seed * 10 + i, i === easy));
+      for (let i = 0; i < 5000 && !g.over; i++) {
+        const p = who[g.awaiting.seats[0]!]!;
+        g = (g.awaiting.kind === "MOVE" ? applyMoveRaw(g, p.move(g)) : applyResolutionRaw(g, p.resolve(g))).state;
+      }
+      assert.ok(g.over);
+      if (g.winner === easy) easyWins++;
+    }
+    assert.ok(easyWins < N * 0.4, `easy won ${easyWins} of ${N}`);
   });
 });
