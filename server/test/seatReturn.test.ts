@@ -6,7 +6,7 @@
 import assert from "node:assert";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { defineRoom, defineServer } from "colyseus";
-import { JoinError, LobbyMsg, PerfectPalaceEngine, PerfectPalaceMsg, Phase, ServerMsg } from "@backbone/shared";
+import { JoinError, LobbyMsg, PerfectPalaceEngine, PerfectPalaceMsg, Phase, type SeatRequestPayload, ServerMsg } from "@backbone/shared";
 import { CatanRoom } from "../src/games/catan/CatanRoom.js";
 import { PerfectPalaceRoom } from "../src/games/perfectpalace/PerfectPalaceRoom.js";
 import { SpaceChase2Room } from "../src/games/spacechase2/SpaceChase2Room.js";
@@ -23,6 +23,8 @@ const GAMES = {
 };
 const ID = "a".repeat(32);
 const OTHER_ID = "b".repeat(32);
+/** The browser each person starts on. */
+const device = (nickname: string) => nickname.charCodeAt(0).toString(16).padStart(32, "d");
 
 function makeConfig() {
   return defineServer({
@@ -42,11 +44,13 @@ describe("coming back on another device", () => {
     const room = (await colyseus.createRoom(game, {})) as any;
     const clients: any[] = [];
     for (const nickname of names) {
-      const c = (await colyseus.connectTo(room, { nickname })) as any;
+      const c = (await colyseus.connectTo(room, { nickname, deviceId: device(nickname) })) as any;
       c.reconnection.enabled = false;
       c.onMessage("*", () => {});
       c.asked = [];
-      c.onMessage(ServerMsg.SEAT_REQUEST, (p: { nickname: string }) => c.asked.push(p.nickname));
+      c.over = [];
+      c.onMessage(ServerMsg.SEAT_REQUEST, (p: SeatRequestPayload) => c.asked.push(p));
+      c.onMessage(ServerMsg.SEAT_REQUEST_OVER, (p: { id: number }) => c.over.push(p.id));
       clients.push(c);
     }
     setup(room);
@@ -58,8 +62,8 @@ describe("coming back on another device", () => {
     await c.leave(false);
     await until(() => room.state.players.get(c.sessionId)?.connected === false);
   };
-  const join = async (room: any, nickname: string, askId?: string) => {
-    const c = (await colyseus.sdk.joinById(room.roomId, { nickname, askId })) as any;
+  const join = async (room: any, nickname: string, askId?: string, deviceId?: string) => {
+    const c = (await colyseus.sdk.joinById(room.roomId, { nickname, askId, deviceId })) as any;
     c.reconnection.enabled = false;
     c.onMessage("*", () => {});
     return c;
@@ -70,12 +74,16 @@ describe("coming back on another device", () => {
       if (text) assert.match(e.message, text);
       return true;
     });
+  const say = async (c: any, allow: boolean, seat?: number) => {
+    await until(() => c.asked.length > 0);
+    c.send(LobbyMsg.SEAT_ANSWER, { id: c.asked.at(-1).id, allow, seat });
+    await sleep(60);
+  };
   /** Ask, have `approver` say yes, and come in. */
   const returnTo = async (room: any, nickname: string, approver: any) => {
     await refused(join(room, nickname, ID), JoinError.SEAT_WAITING);
-    await until(() => approver.asked.includes(nickname));
-    approver.send(LobbyMsg.SEAT_ANSWER, { nickname, allow: true });
-    await sleep(60);
+    await until(() => approver.asked.some((a: SeatRequestPayload) => a.nickname === nickname));
+    await say(approver, true);
     return join(room, nickname, ID);
   };
 
@@ -111,14 +119,15 @@ describe("coming back on another device", () => {
     await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING, /Ann/);
     await until(() => ann.asked.length === 1);
     assert.deepStrictEqual(cal.asked, [], "only the host is asked");
-    cal.send(LobbyMsg.SEAT_ANSWER, { nickname: "Ben", allow: true }); // not Cal's to give
-    for (const bad of [null, "x", {}, { nickname: "Ben" }, { nickname: 1, allow: true }]) ann.send(LobbyMsg.SEAT_ANSWER, bad);
+    const { id } = ann.asked[0];
+    cal.send(LobbyMsg.SEAT_ANSWER, { id, allow: true }); // not Cal's to give
+    for (const bad of [null, "x", {}, { id }, { allow: true }, { id: id + 1, allow: true }, { id, allow: "yes" }]) ann.send(LobbyMsg.SEAT_ANSWER, bad);
     await sleep(60);
     await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING);
 
-    ann.send(LobbyMsg.SEAT_ANSWER, { nickname: "Ben", allow: true });
-    await sleep(60);
-    await refused(join(room, "Ben", OTHER_ID), JoinError.SEAT_DENIED, /already asking/); // the yes was for ID
+    await refused(join(room, "Ben", OTHER_ID), JoinError.SEAT_DENIED, /already asking/);
+    await say(ann, true);
+    await refused(join(room, "Ben", OTHER_ID), JoinError.SEAT_WAITING); // the yes was for ID
     await join(room, "Ben", ID);
     assert.strictEqual(room.state.players.size, 3);
   });
@@ -129,8 +138,7 @@ describe("coming back on another device", () => {
     await drop(room, ben);
     await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING);
     await until(() => ann.asked.length === 1);
-    ann.send(LobbyMsg.SEAT_ANSWER, { nickname: "Ben", allow: false });
-    await sleep(60);
+    await say(ann, false);
     await refused(join(room, "Ben", ID), JoinError.SEAT_DENIED);
     await refused(join(room, "Ben", OTHER_ID), JoinError.SEAT_DENIED);
     await sleep(60);
@@ -199,5 +207,221 @@ describe("coming back on another device", () => {
     assert.strictEqual(room.state.turnDeadline, 0);
     await returnTo(room, name, clients.find((c) => c !== cur)!);
     assert.ok(room.state.turnDeadline > 0);
+  });
+
+  it("the same browser gets its seat back without asking, by name and id together", async () => {
+    const { room, clients } = await table("catan", ["Ann", "Ben", "Cal"]);
+    const [ann, ben, cal] = clients;
+    await drop(room, ben);
+    await drop(room, cal);
+    await refused(join(room, "Ben", undefined, device("Cal")), JoinError.SEAT_HELD); // a brother's name on a shared tablet
+    for (const bad of [undefined, "", "d", device("Ben").toUpperCase(), device("Ben") + "0"]) {
+      await refused(join(room, "Ben", undefined, bad), JoinError.SEAT_HELD);
+    }
+    const back = await join(room, "Ben", undefined, device("Ben"));
+    assert.ok(room.seatOrder.includes(back.sessionId));
+    assert.deepStrictEqual(ann.asked, []);
+  });
+
+  it("device ids stay on the server", async () => {
+    const said: string[] = [];
+    const real = { log: console.log, error: console.error, warn: console.warn, info: console.info };
+    for (const k of ["log", "error", "warn", "info"] as const) console[k] = (...a: unknown[]) => void said.push(a.map((x) => (x instanceof Error ? x.stack : JSON.stringify(x))).join(" "));
+    try {
+      const { room, clients } = await table("catan", ["Ann", "Ben", "Cal"]);
+      const heard: string[] = [];
+      clients[0].onMessage("*", (_t: unknown, m: unknown) => heard.push(JSON.stringify(m)));
+      await drop(room, clients[1]);
+      await refused(join(room, "Ben", ID, OTHER_ID), JoinError.SEAT_WAITING);
+      await say(clients[0], true);
+      await join(room, "Ben", ID, OTHER_ID);
+      const everything = JSON.stringify([room.state.toJSON(), room.serializeSave(), clients[0].asked, heard, said]);
+      for (const secret of [device("Ann"), device("Ben"), ID, OTHER_ID]) assert.ok(!everything.includes(secret));
+    } finally {
+      Object.assign(console, real);
+    }
+  });
+
+  for (const [game, names] of [["catan", 4], ["spacechase2", 6]] as const) {
+    it(`${game}: a full table of ${names} still lets the dropped player ask`, async () => {
+      const { room, clients } = await table(game, ["Ann", "Ben", "Cal", "Dee", "Eli", "Fay"].slice(0, names));
+      await refused(join(room, "Zoe"), JoinError.ROOM_FULL);
+      await drop(room, clients.at(-1));
+      const last = ["Dee", "Fay"][names === 4 ? 0 : 1]!;
+      await returnTo(room, last, clients[0]);
+      assert.strictEqual(room.state.players.size, names);
+      await refused(join(room, "Zoe"), JoinError.ROOM_FULL);
+    });
+  }
+
+  it("coming back on the first device settles the question for both sides", async () => {
+    const { room, clients } = await table("waterfight", ["Ann", "Ben"]);
+    const [ann, ben] = clients;
+    await drop(room, ben);
+    await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING);
+    await until(() => ann.asked.length === 1);
+    const own = (await colyseus.sdk.reconnect(ben.reconnectionToken)) as any;
+    own.onMessage("*", () => {});
+    await until(() => ann.over.includes(ann.asked[0].id));
+    await refused(join(room, "Ben", ID), JoinError.SEAT_DENIED, /came back on their first device/);
+    ann.send(LobbyMsg.SEAT_ANSWER, { id: ann.asked[0].id, allow: true }); // too late
+    await sleep(60);
+    await refused(join(room, "Ben", ID), JoinError.DUPLICATE_NICKNAME);
+  });
+
+  it("a refreshed approver is asked again, and if they go the next one is", async () => {
+    const { room, clients } = await table("catan", ["Ann", "Ben", "Cal"]);
+    const [ann, ben, cal] = clients;
+    await drop(room, ben);
+    await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING, /Ann/);
+    await drop(room, ann); // refreshing
+    const fresh = (await colyseus.sdk.reconnect(ann.reconnectionToken)) as any;
+    fresh.asked = [];
+    fresh.reconnection.enabled = false;
+    fresh.onMessage("*", () => {});
+    fresh.onMessage(ServerMsg.SEAT_REQUEST, (p: SeatRequestPayload) => fresh.asked.push(p));
+    await until(() => room.state.players.get(ann.sessionId).connected);
+    await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING, /Ann/);
+    await until(() => fresh.asked.length === 1);
+    await fresh.leave();
+    await until(() => room.state.players.size === 2);
+    await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING, /Cal/);
+    await say(cal, true);
+    await join(room, "Ben", ID);
+  });
+
+  it("after a while everybody is asked, and in the end the asker is told nobody answered", async () => {
+    const { room, clients } = await table("catan", ["Ann", "Ben", "Cal"]);
+    room.seatAsks.everyoneAfterSeconds = 0.2;
+    room.seatAsks.giveUpAfterSeconds = 0.6;
+    await drop(room, clients[1]);
+    await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING, /Ann/);
+    assert.strictEqual(clients[2].asked.length, 0);
+    await sleep(250);
+    await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING, /someone in the game/);
+    await until(() => clients[2].asked.length === 1);
+    await sleep(400);
+    await refused(join(room, "Ben", ID), JoinError.SEAT_DENIED, /Nobody answered/);
+    await until(() => clients[0].over.length === 1 && clients[2].over.length === 1);
+    await refused(join(room, "Ben", OTHER_ID), JoinError.SEAT_WAITING); // and may try again
+    await say(clients[2], true).catch(() => {});
+  });
+
+  it("the host can't be pestered: a few new requests a minute per game", async () => {
+    const { room, clients } = await table("catan", ["Ann", "Ben"]);
+    room.seatAsks.giveUpAfterSeconds = 0;
+    await drop(room, clients[1]);
+    const id = (n: number) => String(n).padStart(32, "0");
+    for (let n = 0; n < 6; n++) await refused(join(room, "Ben", id(n)), JoinError.SEAT_DENIED, /Nobody answered/);
+    await refused(join(room, "Ben", id(7)), JoinError.SEAT_DENIED, /too many times/);
+  });
+
+  it("a yes for a game that has ended lets nobody in", async () => {
+    const { room, clients } = await table("catan", ["Ann", "Ben", "Cal"]);
+    await drop(room, clients[1]);
+    await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING);
+    await say(clients[0], true);
+    room.endGame("draw");
+    await refused(join(room, "Ben", ID), JoinError.SEAT_DENIED, /ended/);
+    await refused(join(room, "Ben", ID), JoinError.GAME_IN_PROGRESS, /finished/);
+  });
+
+  it("the old device is told where the seat went and can't get in", async () => {
+    const { room, clients } = await table("catan", ["Ann", "Ben"]);
+    const [ann, ben] = clients;
+    const oldHand = ben.state;
+    await drop(room, ben);
+    await refused(join(room, "Ben", ID, OTHER_ID), JoinError.SEAT_WAITING);
+    await say(ann, true);
+    await join(room, "Ben", ID, OTHER_ID);
+    const before = JSON.stringify(oldHand.toJSON());
+    await assert.rejects(colyseus.sdk.reconnect(ben.reconnectionToken));
+    await refused(join(room, "Ben", undefined, device("Ben")), JoinError.SEAT_MOVED, /another device/);
+    await sleep(150);
+    assert.strictEqual(JSON.stringify(oldHand.toJSON()), before, "nothing more reached it");
+  });
+
+  it("alone against computers, a player gets back in from any device", async () => {
+    const room = (await colyseus.createRoom("splendor", {})) as any;
+    const ann = (await colyseus.connectTo(room, { nickname: "Ann", deviceId: device("Ann") })) as any;
+    ann.reconnection.enabled = false;
+    ann.onMessage("*", () => {});
+    ann.send(LobbyMsg.ADD_BOT, {});
+    await until(() => room.state.players.size === 2);
+    ann.send(LobbyMsg.START, {});
+    await until(() => room.state.phase === Phase.PLAYING);
+    await drop(room, ann);
+    await refused(join(room, "Bob", ID), JoinError.GAME_IN_PROGRESS); // someone else gets nothing
+    await join(room, "Ann");
+    assert.strictEqual(room.state.phase, Phase.PLAYING);
+  });
+
+  describe("space chase: ships whose pilot left for good", () => {
+    async function race(leavers: number) {
+      const t = await table("spacechase2", ["Ann", "Ben", "Cal", "Dee"]);
+      for (const c of t.clients.slice(1, 1 + leavers)) await c.leave();
+      await until(() => t.room.state.players.size === 4 - leavers);
+      return t;
+    }
+
+    it("nobody takes one unless the host says so", async () => {
+      const { room, clients } = await race(1);
+      const ben = room.seatOrder.indexOf("");
+      await refused(join(room, "Zoe"), JoinError.SEAT_OPEN);
+      await refused(join(room, "Ben"), JoinError.SEAT_OPEN); // his name alone is not enough either
+      await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
+      await until(() => clients[0].asked.length === 1);
+      assert.deepStrictEqual(clients[0].asked[0].seats, [{ index: ben, nickname: "Ben" }]);
+      await say(clients[0], true, ben);
+      const zoe = await join(room, "Zoe", ID);
+      assert.strictEqual(room.seatOrder[ben], zoe.sessionId);
+      assert.strictEqual(room.state.ships[ben].nickname, "Zoe");
+    });
+
+    it("with several, the host picks; a seat that isn't empty can't be given", async () => {
+      const { room, clients } = await race(2);
+      await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
+      await until(() => clients[0].asked.length === 1);
+      const seats = clients[0].asked[0].seats as { index: number; nickname: string }[];
+      assert.deepStrictEqual(seats.map((s) => s.nickname).sort(), ["Ben", "Cal"]);
+      const taken = room.seatOrder.indexOf(clients[0].sessionId);
+      await say(clients[0], true, taken);
+      await say(clients[0], true);
+      await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
+      const cal = seats.find((s) => s.nickname === "Cal")!.index;
+      await say(clients[0], true, cal);
+      const zoe = await join(room, "Zoe", ID);
+      assert.strictEqual(room.seatOrder[cal], zoe.sessionId);
+    });
+
+    it("the pilot who left comes straight back on the same browser, to their own ship", async () => {
+      const { room, clients } = await race(2);
+      const back = await join(room, "Cal", undefined, device("Cal"));
+      const i = room.seatOrder.indexOf(back.sessionId);
+      assert.strictEqual(room.state.ships[i].nickname, "Cal");
+      assert.deepStrictEqual(clients[0].asked, []);
+    });
+
+    it("a yes for a dropped pilot still counts if their hold runs out just then", async () => {
+      const { room, clients } = await table("spacechase2", ["Ann", "Ben", "Cal"]);
+      const i = room.seatOrder.indexOf(clients[1].sessionId);
+      await drop(room, clients[1]);
+      await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING);
+      await say(clients[0], true);
+      room.pendingReconnections.get(clients[1].sessionId).reject(new Error("grace over"));
+      await until(() => room.state.players.size === 2);
+      const ben = await join(room, "Ben", ID);
+      assert.strictEqual(room.seatOrder[i], ben.sessionId);
+    });
+
+    it("works while the race is paused", async () => {
+      const { room, clients } = await table("spacechase2", ["Ann", "Ben", "Cal"]);
+      room.setPaused(`p${room.seatOrder.indexOf(clients[0].sessionId)}`);
+      const paused = room.state.pausedBy;
+      assert.ok(paused);
+      await drop(room, clients[1]);
+      await returnTo(room, "Ben", clients[0]);
+      assert.strictEqual(room.state.pausedBy, paused, "and stays paused");
+    });
   });
 });

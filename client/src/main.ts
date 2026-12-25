@@ -5,7 +5,7 @@
  * the UI until the player leaves.
  */
 import type { Room } from "@colyseus/sdk";
-import type { BaseState } from "@backbone/shared";
+import { type BaseState, JoinError } from "@backbone/shared";
 import { NameProblem, openArcade } from "./arcade/arcadeScreen.js";
 import { GameClient, friendlyJoinError, isNameProblem } from "./framework/GameClient.js";
 import type { GameDefinition } from "./framework/GameView.js";
@@ -144,17 +144,21 @@ async function boot(): Promise<void> {
   const inviteCode = takeInviteCode();
   const before = loadSession();
   let resumed = await client.tryResume();
+  let moved: string | undefined;
   if (!resumed && before && !inviteCode && isReload()) {
     // The held seat has gone, but some games let you take it back by name.
     saveSession(before);
-    resumed = await client.rejoin().catch(() => null);
+    resumed = await client.rejoin().catch((error: { code?: number; message?: string }) => {
+      if (error?.code === JoinError.SEAT_MOVED) moved = error.message;
+      return null;
+    });
     if (!resumed) clearSession();
   }
   if (resumed) {
     enterRoom(resumed.room, resumed.gameType);
   } else if (before && !inviteCode && isReload()) {
     // They were in a game a moment ago: say what happened, with the code ready.
-    showHome({ code: before.code, notice: `You lost the connection to game ${before.code}. Join again to get back in, if it's still going.` });
+    showHome(moved ? { notice: moved } : { code: before.code, notice: `You lost the connection to game ${before.code}. Join again to get back in, if it's still going.` });
   } else {
     showHome({ code: inviteCode || undefined });
   }

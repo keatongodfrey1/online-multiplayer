@@ -148,14 +148,20 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
   The framework owns the join policy and the clean "no open seat" rejection;
   the game implements `findReclaimableSeat(newcomer)`/`reclaimSeat`. Give a
   returning player their own seat by name first, as Space Chase does.
-- **Coming back on another device** (with `supportsReclaim`): joining under a
-  dropped player's name asks the host (or, while the host is away, the next
-  player who is there) to let them in; only then do they get that seat, hidden
-  cards included. The owner's rule - don't skip the approval. The asking device
-  repeats its join every 2 seconds (`client/src/framework/seatReturn.ts`). The
-  game implements `seatForHandover`: return the seat index and move anything
-  keyed by the old sessionId; `reclaimSeat` and `onPlayerReconnected` then run
-  as usual.
+- **Seats in a running game need a yes** (with `supportsReclaim`): anyone with
+  the code can type any name, and a seat comes with its hidden cards. So a
+  dropped player's seat claimed from another device, and an empty seat in games
+  that implement `claimableSeats()`, go to whoever the host lets in: the host is
+  asked first, everyone after 20 seconds, and it ends after 45. The owner's
+  rule - don't skip it. No question is needed for the same browser under the
+  same name (`JoinOptions.deviceId`), or when no other person ever had a seat.
+  The asking device repeats its join every 2 seconds (`SeatAsks.ts`, client
+  `seatReturn.ts`) instead of waiting inside `onJoin`, where it would get no
+  keepalives. `RoomScreen` shows the question over every game, including those
+  with `ownScreens`. A game implements `seatForHandover` (return the seat index
+  and move anything keyed by the old sessionId); `reclaimSeat` and
+  `onPlayerReconnected` then run as usual. Device ids are private: never sync,
+  save or log them.
 - **Winner's name**: `state.winnerName` is stamped by `endGame`. Show it
   instead of looking the seat up - the winner may have left the results.
 - **Turn alerts** (client, `framework/turnAlert.ts`) and **slept-tablet

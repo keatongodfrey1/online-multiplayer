@@ -16,6 +16,8 @@ import {
   EndReason,
   LobbyMsg,
   Phase,
+  type SeatAnswerPayload,
+  type SeatRequestPayload,
   ServerMsg,
 } from "@backbone/shared";
 import type { GameDefinition, GameView } from "../framework/GameView.js";
@@ -37,9 +39,9 @@ export class RoomScreen {
   private view?: GameView;
   private mountedPhase = "";
   private leaving = false;
-  /** Hides the "let them back in?" question once the requests stop. */
-  private seatTimer?: ReturnType<typeof setTimeout>;
-  private answeredSeat = "";
+  /** Hides the "let them in?" question once the requests stop. */
+  private askTimer?: ReturnType<typeof setTimeout>;
+  private answeredAsk = 0;
   /** Running while a finished game's board stays up (GameDefinition.endingHoldMs). */
   private holdTimer?: ReturnType<typeof setTimeout>;
   /** Everyone seen here, by seat, so the results can still name someone who has left. */
@@ -64,7 +66,7 @@ export class RoomScreen {
           <button id="leave-btn" class="subtle">Leave</button>
         </header>`}
         <div id="phase-root"></div>
-        <div id="seat-request" class="seat-request" role="alertdialog" aria-label="Let a player back in" hidden></div>
+        <div id="seat-request" class="seat-request" role="alertdialog" aria-label="Let a player in" hidden></div>
         <div id="reconnect-overlay" class="overlay" hidden>
           <div class="overlay-box" role="alertdialog" aria-label="Connection"></div>
         </div>
@@ -107,7 +109,11 @@ export class RoomScreen {
       )
     );
 
-    this.room.onMessage(ServerMsg.SEAT_REQUEST, (payload: { nickname: string }) => this.showSeatRequest(payload.nickname));
+    this.room.onMessage(ServerMsg.SEAT_REQUEST, (ask: SeatRequestPayload) => this.showSeatRequest(ask));
+    this.room.onMessage(ServerMsg.SEAT_REQUEST_OVER, ({ id }: { id: number }) => {
+      const el = this.root?.querySelector<HTMLElement>("#seat-request");
+      if (el?.dataset.id === String(id)) el.hidden = true;
+    });
 
     this.room.onLeave((code) => {
       if (code === CloseCode.CONSENTED || code === CloseCode.NORMAL_CLOSURE) this.exitToHome();
@@ -137,26 +143,46 @@ export class RoomScreen {
   }
 
   /**
-   * Someone says they are a player who dropped, on another device. The request
-   * repeats while they wait, so the question goes away soon after they give up.
+   * Someone wants a seat in this game. The request repeats while they wait, so
+   * the question also goes away soon after they give up.
    */
-  private showSeatRequest(nickname: string): void {
+  private showSeatRequest(ask: SeatRequestPayload): void {
     const el = this.root?.querySelector<HTMLElement>("#seat-request");
-    if (!el || this.answeredSeat === nickname) return;
-    clearTimeout(this.seatTimer);
-    this.seatTimer = setTimeout(() => (el.hidden = true), 6000);
-    if (!el.hidden && el.dataset.nickname === nickname) return;
-    el.dataset.nickname = nickname;
-    el.innerHTML = `<p><b>${escapeHtml(nickname)}</b> wants to come back on another device. They'll get the same seat and cards.</p>
-      <div class="overlay-btns"><button class="primary" data-allow="1">Let them in</button><button class="subtle" data-allow="">No</button></div>`;
+    if (!el || this.answeredAsk === ask.id) return;
+    clearTimeout(this.askTimer);
+    this.askTimer = setTimeout(() => (el.hidden = true), 6000);
+    const shown = JSON.stringify(ask);
+    if (!el.hidden && el.dataset.shown === shown) return;
+    el.dataset.shown = shown;
+    el.dataset.id = String(ask.id);
     el.hidden = false;
+    const reply = (allow: boolean, seat?: number): void => {
+      const answer: SeatAnswerPayload = { id: ask.id, allow, seat };
+      this.room.send(LobbyMsg.SEAT_ANSWER, answer);
+      this.answeredAsk = ask.id; // one more request may already be on its way
+      el.hidden = true;
+    };
+    if (this.game.drawSeatRequest) {
+      el.className = "";
+      this.game.drawSeatRequest(el, ask, reply);
+      return;
+    }
+    const who = `<b>${escapeHtml(ask.nickname)}</b>`;
+    const seats = ask.seats ?? [];
+    const line = !ask.seats
+      ? `${who} wants to come back on another device. They'll get the same seat and cards.`
+      : seats.length === 1
+        ? `${who} wants to join and take ${escapeHtml(seats[0]!.nickname)}'s empty seat.`
+        : `${who} wants to join. Which empty seat do they get?`;
+    const yes =
+      seats.length > 1
+        ? seats.map((s) => `<button class="primary" data-seat="${s.index}">${escapeHtml(s.nickname)}'s</button>`).join("")
+        : `<button class="primary" data-seat="${seats[0]?.index ?? ""}">Let them in</button>`;
+    el.innerHTML = `<p>${line}</p><div class="overlay-btns">${yes}<button class="subtle" data-no>No</button></div>`;
     el.querySelectorAll<HTMLButtonElement>("button").forEach((btn) =>
       btn.addEventListener("click", () => {
-        this.room.send(LobbyMsg.SEAT_ANSWER, { nickname, allow: !!btn.dataset.allow });
-        el.hidden = true;
-        // One more request may already be on its way: don't ask again for it.
-        this.answeredSeat = nickname;
-        setTimeout(() => (this.answeredSeat = ""), 4000);
+        const { seat } = btn.dataset;
+        reply(seat !== undefined, seat ? Number(seat) : undefined);
       })
     );
   }

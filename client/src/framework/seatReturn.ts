@@ -1,38 +1,40 @@
 /**
- * Coming back to a dropped player's seat from another device: the person says
- * it is them, then someone in the game has to let them in (see
- * BaseGameRoom.answerReturn). Their device keeps asking until it gets an answer.
+ * Asking for a seat in a running game: your own from another device, or one
+ * somebody left. Someone in the game has to say yes (see the server's
+ * SeatAsks). This device keeps asking until it gets an answer.
  */
 import { JoinError } from "@backbone/shared";
 import { escapeHtml } from "./dom.js";
+import { randomSecret } from "./session.js";
 
-/** How often to ask. Well under the server's RETURN_ASK_TTL_MS. */
+/** How often to ask. The server takes 8 seconds of silence as giving up. */
 const ASK_EVERY_MS = 2000;
 
 const codeOf = (error: unknown): number | undefined => (error as { code?: number })?.code;
 const messageOf = (error: unknown): string => (error as Error)?.message ?? "";
 
 /**
- * Join, and if the name belongs to somebody who has dropped, offer to take that
- * seat back. `attempt` joins once, with the ask id when there is one.
+ * Join, and if that needs a yes from someone in the game, offer to ask for it.
+ * `attempt` joins once, with the ask id when there is one.
  */
 export async function joinOrReturn<T>(attempt: (askId?: string) => Promise<T>): Promise<T> {
   try {
     return await attempt();
   } catch (error) {
-    if (codeOf(error) !== JoinError.SEAT_HELD) throw error;
-    return askToReturn(attempt, error);
+    const code = codeOf(error);
+    if (code !== JoinError.SEAT_HELD && code !== JoinError.SEAT_OPEN) throw error;
+    return askForSeat(attempt, messageOf(error), code === JoinError.SEAT_HELD);
   }
 }
 
-function askToReturn<T>(attempt: (askId?: string) => Promise<T>, held: unknown): Promise<T> {
+function askForSeat<T>(attempt: (askId?: string) => Promise<T>, question: string, ownSeat: boolean): Promise<T> {
   // Not guessable, so an approval lets in only the device that was approved.
-  const askId = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const askId = randomSecret();
   const el = document.createElement("div");
   el.className = "overlay seat-return";
-  el.innerHTML = `<div class="overlay-box" role="alertdialog" aria-modal="true" aria-label="Get your seat back">
-      <p aria-live="polite">${escapeHtml(messageOf(held))} Is that you?</p>
-      <div class="overlay-btns"><button class="primary" data-go="yes">Yes, that's me</button><button class="subtle" data-go="no">No</button></div>
+  el.innerHTML = `<div class="overlay-box" role="alertdialog" aria-modal="true" aria-label="Ask for a seat">
+      <p aria-live="polite">${escapeHtml(question)}</p>
+      <div class="overlay-btns"><button class="primary" data-go="yes">${ownSeat ? "Yes, that's me" : "Ask"}</button><button class="subtle" data-go="no">No</button></div>
     </div>`;
   document.body.appendChild(el);
   const line = el.querySelector("p")!;
@@ -55,11 +57,13 @@ function askToReturn<T>(attempt: (askId?: string) => Promise<T>, held: unknown):
     no.addEventListener("click", () =>
       finish(() =>
         reject(
-          !asked
-            ? Object.assign(new Error("That name is taken in this game. Pick another one."), {
+          asked
+            ? new Error("You stopped waiting.")
+            : ownSeat
+              ? Object.assign(new Error("That name is taken in this game. Pick another one."), {
                 code: JoinError.DUPLICATE_NICKNAME,
               })
-            : new Error("You stopped waiting for your seat.")
+              : new Error("That game has already started.")
         )
       )
     );
@@ -84,7 +88,7 @@ function askToReturn<T>(attempt: (askId?: string) => Promise<T>, held: unknown):
       yes.hidden = true;
       no.textContent = "Cancel";
       no.focus();
-      line.textContent = "Asking to be let back in…";
+      line.textContent = "Asking to be let in…";
       void ask();
     });
   });

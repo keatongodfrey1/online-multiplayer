@@ -834,7 +834,7 @@ button.spl-gem.selected {
 .seat-return {
   z-index: 120;
 }
-/* "Let them back in?": over the game, without stopping it. Below the reconnect overlay. */
+/* "Let them in?": over the game, without stopping it. Below the reconnect overlay. */
 .seat-request {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
@@ -854,8 +854,23 @@ button.spl-gem.selected {
 .seat-request p {
   margin: 0 0 12px;
 }
+/* A phone held sideways: keep to the left, as the games put their buttons on the right. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .seat-request {
+    left: max(12px, env(safe-area-inset-left));
+    transform: none;
+    width: min(340px, 50vw);
+    padding: 10px 14px;
+  }
+  .seat-request p {
+    margin-bottom: 8px;
+  }
+}
+.seat-request .overlay-btns {
+  flex-wrap: wrap;
+}
 .seat-request button {
-  min-width: 110px;
+  min-width: 100px;
   min-height: 44px;
 }
 .overlay-btns {

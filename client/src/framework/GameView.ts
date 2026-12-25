@@ -5,7 +5,7 @@
  * when the game ends or the player leaves. A rematch mounts a FRESH view.
  */
 import type { Room } from "@colyseus/sdk";
-import type { BaseState } from "@backbone/shared";
+import type { BaseState, SeatRequestPayload } from "@backbone/shared";
 
 export interface GameViewContext {
   mySessionId: string;
@@ -72,6 +72,14 @@ export interface GameDefinition {
    * ended phase. (For games without ownScreens.)
    */
   endingHoldMs?: number;
+  /**
+   * Optional: draw the "let them in?" question in the game's own style, into
+   * `el` (empty or holding the last one, on top of the game). Redrawn when the
+   * request changes; hidden by the framework once it is settled. Without
+   * `ask.seats` a dropped player wants their own seat back; otherwise reply with
+   * the index of the one you give. Default: a plain banner.
+   */
+  drawSeatRequest?(el: HTMLElement, ask: SeatRequestPayload, reply: (allow: boolean, seat?: number) => void): void;
   /** Factory - a fresh view per mounted game. */
   createView(): GameView;
   /**

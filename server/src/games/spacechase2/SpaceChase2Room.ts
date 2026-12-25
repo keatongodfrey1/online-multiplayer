@@ -36,6 +36,7 @@ import {
   type SC2ColorScheme,
   type SC2Settings,
   type SC2ShipDesign,
+  type SeatOption,
 } from "@backbone/shared";
 import { BaseGameRoom, type FrameworkSaveSeat } from "../../framework/BaseGameRoom.js";
 import { describeEvent } from "./eventText.js";
@@ -809,6 +810,14 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     });
     this.syncFromEngine();
     this.scheduleAuto(null);
+  }
+
+  /** The host decides who takes over a ship whose pilot left. */
+  protected override claimableSeats(): SeatOption[] {
+    if (!this.engine || this.engine.phase === "over") return [];
+    return this.seatOrder.flatMap((sid, i) =>
+      sid === "" && !this.engine.players[i]?.isBot ? [{ index: i, nickname: this.state.ships[i]?.nickname ?? "" }] : []
+    );
   }
 
   protected override findReclaimableSeat(newcomer?: SC2Player): number {
