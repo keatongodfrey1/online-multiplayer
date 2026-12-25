@@ -169,7 +169,7 @@ export class FightView implements GameView, Captions {
     const behind = this.queue.reduce((n, b) => n + showMs(b.beats), 0);
     if (behind > 14000) this.catchUp();
     else {
-      this.s.speed(behind > 4500 ? 1.4 : 1); // never faster: quick cuts turn into flashing
+      this.s.speed(behind > 4500 ? 1.25 : 1); // never faster: quick cuts turn into flashing
       void this.run();
     }
   };

@@ -170,9 +170,10 @@ export class LobbyScreen implements GameView {
       return [{ tag, at: this.s.toScreen(a.x, a.y - a.h * 0.04), w: box.offsetWidth, h: box.offsetHeight }];
     });
     const placed: { x: number; y: number; w: number; h: number }[] = [];
+    const floor = (this.ui.querySelector(".wf-readybar")?.getBoundingClientRect().top ?? innerHeight) - 8; // above the buttons
     for (const { tag, at, w, h } of tags) {
       const x = Math.max(w / 2 + 6, Math.min(innerWidth - w / 2 - 6, at[0]));
-      let y = at[1];
+      let y = Math.min(at[1], floor);
       for (const p of [...placed].sort((a, b) => b.y - a.y))
         if (Math.abs(p.x - x) < (p.w + w) / 2 + 4 && y > p.y - p.h - 4 && y - h < p.y + 4) y = p.y - p.h - 4;
       placed.push({ x, y, w, h });

@@ -280,7 +280,7 @@ export function bolt(g: G, x: number, y: number, seed: number, width: number): v
 }
 
 /** A wall of water with a curling, foaming crest. `x` is its front edge, moving left. */
-export function wave(g: G, x: number, W: number, H: number, frame: number, colors: readonly [string, string, string] = ["#1aa7e0", "#0f5cc0", WATER]): void {
+export function wave(g: G, x: number, W: number, H: number, frame: number, colors: readonly [string, string, string] = ["#1aa7e0", "#0f5cc0", "#9be3f7"]): void {
   // The lip and the strokes change shape four times a second: any faster and so much light water flickers.
   const q = rng(Math.floor(frame / 3) * 31 + 7);
   const top = H * 0.2;
@@ -311,7 +311,7 @@ export function wave(g: G, x: number, W: number, H: number, frame: number, color
   g.fill();
   g.lineWidth = 16;
   g.stroke();
-  crest(70, 40, 30);
+  crest(34, 26, 30); // a thin bright edge: a wide white one sweeping by is a flash
   g.fillStyle = colors[0];
   g.fill();
   crest(190, 120, 24);
@@ -347,12 +347,12 @@ export function wave(g: G, x: number, W: number, H: number, frame: number, color
   g.lineWidth = 8;
   g.fillStyle = colors[2];
   for (const pass of [0, 1]) {
-    const p = rng(frame * 31 + 99);
+    const p = rng(Math.floor(frame / 3) * 31 + 99);
     for (let i = 0; i < 40; i++) {
       const back = Math.max(0, (i - 27) / 13);
       const xx = x + 90 + (Math.min(i, 27) / 27) * W * 1.24 + back * W * 0.72;
       const yy = top + 60 - Math.sin(Math.min(1, i / 9) * 1.5) * 90 + p() * 26 + (Math.min(i, 27) / 27) * 70 + (H - top) * 0.92 * back ** 1.35;
-      const r = 24 + p() * 34;
+      const r = 16 + p() * 24;
       g.beginPath();
       g.arc(xx, yy, r, 0, 7);
       if (pass) g.fill();

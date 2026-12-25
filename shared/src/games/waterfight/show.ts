@@ -42,7 +42,7 @@ export interface ShowContext {
 }
 
 const MS: Record<BeatKind, number> = {
-  flip: 1100, miss: 950, throw: 650, big: 1350, flood: 1600, soaker: 1500, power: 950, dodge: 800, block: 1150, react: 1400,
+  flip: 1100, miss: 950, throw: 650, big: 1350, flood: 2100, soaker: 1500, power: 950, dodge: 800, block: 1150, react: 1400,
   hit: 1150, soak: 3100, save: 1800, heal: 850, support: 1700, event: 2300, fighter: 1800, shop: 1250, draw: 450,
   turn: 600, roll: 500, comeback: 2300, sudden: 2700,
 };

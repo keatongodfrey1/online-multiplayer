@@ -84,7 +84,7 @@ export function word(s: Stage, name: string, text: string, o: { x?: number; y?: 
     const pop = easeOut(t / 0.13);
     const leave = easeIn((t - dur + 0.16) / 0.16);
     const q = rng(s.seed(8));
-    const size = lerp(2.4, 1, pop) * (1 + 0.014 * (s.frame % 2));
+    const size = lerp(1.5, 1, pop) * (1 + 0.014 * (s.frame % 2));
     g.globalAlpha = clamp(pop * 1.4) * (1 - leave);
     g.translate(x + (q() - 0.5) * 5, y + (q() - 0.5) * 5 - leave * 90);
     g.rotate(rot);
@@ -147,7 +147,7 @@ function muzzleFlash(s: Stage, a: Actor, size: number): void {
   void s.effect(0.4, "front", (g, t, _k) => {
     const f = Math.floor(t * 12);
     burst(g, x, y, ([170, 250, 210, 110][f] ?? 60) * size, 11, seed + f, ORANGE, 9, 0.42);
-    burst(g, x, y, ([110, 170, 130, 60][f] ?? 30) * size, 9, seed + f + 9, YELLOW, 0, 0.45);
+    burst(g, x, y, ([110, 170, 130, 60][f] ?? 30) * size, 9, seed + f + 9, "#ffb52e", 0, 0.45);
     drops(g, x, y, t, seed, 14, 330 * size);
   });
 }
@@ -174,7 +174,7 @@ export async function throwAt(s: Stage, a: Actor, b: Actor, kind = "basic"): Pro
     await wait(s, 0.55);
   } else if (!wound) await wait(s, 0.22);
   shoot(s, a, big ? bigShot(a) : "throw");
-  muzzleFlash(s, a, (big ? 0.9 : 0.55) * clamp(a.h / 620, 0.55, 1.2));
+  muzzleFlash(s, a, (big ? 0.6 : 0.5) * clamp(a.h / 620, 0.55, 1.2));
   s.jolt(big ? 18 : 7, big ? 9 : 4);
   const f = new Flight(s, a, b, kind);
   aim(s, s.muzzle(a), s.chest(b), big ? (s.tall ? 1.14 : 1.24) : 1.07, big ? 0.7 : 0.45);
@@ -427,8 +427,9 @@ export async function cancel(s: Stage, b: Actor, flight: Flight | undefined, tex
 export async function flood(s: Stage, a: Actor | undefined, everyone: Actor[]): Promise<void> {
   if (a) s.perform(a, 1.5, reel([{ pose: "windup" }, { pose: "windup" }, { pose: "windup" }, { pose: bigShot(a), dx: 18 }]));
   s.camera(s.W / 2, s.H * 0.5, 1.05, 0.5);
-  await wait(s, 0.4);
-  await waveThrough(s, everyone, 1.15);
+  await wait(s, 0.35);
+  await waveThrough(s, everyone, 1.4);
+  await wait(s, 0.35); // let the water settle before the first splash
 }
 
 async function waveThrough(s: Stage, everyone: Actor[], dur: number, colors?: [string, string, string]): Promise<void> {
@@ -473,7 +474,7 @@ const TALL: Panel[] = [
 export async function panels(s: Stage, b: Actor, by: Actor | undefined, w: { name: string; text: string; dur: number }): Promise<void> {
   const set = s.tall ? TALL : WIDE;
   const stay = w.dur - 0.32;
-  void wait(s, 0.3).then(() => word(s, w.name, w.text, { x: s.W / 2, y: s.H * (s.tall ? 0.36 : 0.55), w: s.tall ? 820 : 980, dur: stay - 0.12, rot: -0.07 }));
+  void wait(s, 0.3).then(() => word(s, w.name, w.text, { x: s.W / 2, y: s.H * (s.tall ? 0.36 : 0.55), w: s.tall ? 820 : 980, dur: stay, rot: -0.07 }));
   await s.effect(w.dur, "screen", (g, t, _k) => {
     const { W, H } = s;
     const leave = easeIn((t - stay) / 0.3);
@@ -489,7 +490,9 @@ export async function panels(s: Stage, b: Actor, by: Actor | undefined, w: { nam
       const pw = Math.max(...xs) - x;
       const ph = Math.max(...ys) - y;
       g.save();
-      g.translate(pn.from[0] * W * (1 - k + leave), pn.from[1] * H * (1 - k + leave) + leave * H * 0.4);
+      // It slides in and fades out: a page flying off sweeps its bright edges across everything again.
+      g.translate(pn.from[0] * W * (1 - k), pn.from[1] * H * (1 - k));
+      g.globalAlpha = 1 - clamp(leave);
       path(g, pts);
       g.save();
       g.clip();

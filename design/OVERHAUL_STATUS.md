@@ -30,7 +30,7 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 | Game | State |
 |---|---|
 | Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs, none of which crash or freeze a race. **Waiting for the owner to choose what gets fixed.** |
-| Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64. Five art runs are left. |
+| Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64, with the 12 review fixes the owner approved. It merges after 71 and 67. Five art runs are left. |
 | The Perfect Palace (`perfectpalace`) | Gameplay review in progress. Likely the next overhaul. |
 | Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. The owner chose a new version, **Fade**. Shared bugs first, then its rules. Look not chosen yet. |
 | Catan, Splendor, Paper.io, Arena | Not started. They open Game Night's old lobby after START. |
@@ -63,6 +63,8 @@ Later ideas: three zones on the board (needs new art), faster races with 5 or 6 
 - **Attack cards:** Splash Zone, Giant, Soaker and Flash Flood still need pictures. Mega, Triple Splash and Golden are in.
 - **Still to generate:** 19 event scenes, six action words, card back, two splash cards, shop background. Prompts are ready in `art-prompts/water-fight-cards-events.md`. The image generator hit its usage limit on Dec 24.
 - **Font:** the owner picked option A, Knewave for headings and Barlow Condensed for small text. It's in the game.
+- **Review fixes (Dec 24):** the owner approved numbers 1 to 8, 10, 12, 13 and 16 of the independent review, and they are built on pull request 64. That includes one rule change (no Triple Splash or Splash Zone with 2 players) and an Easy computer player. Numbers 9, 11, 14, 15 and 17 to 28 are not approved.
+- **Long saves** open only once pull request 67 is in: it raises the server's message size. Every other change works without it.
 - **Not checked:** a real phone or iPad mini.
 
 ## The Perfect Palace: decided so far
