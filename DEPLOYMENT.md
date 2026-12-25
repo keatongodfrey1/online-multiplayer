@@ -53,6 +53,19 @@ rebuilds and redeploys automatically in a few minutes. **Anyone mid-game
 during a deploy loses that game** (see limitations in the README), so
 deploy when nobody's playing.
 
+### Settings for Mah Jongg
+
+Mah Jongg stays shut until it has a password. In Render, open the service, then **Environment**:
+
+| Setting | What it is | Who sets it |
+|---|---|---|
+| `MAHJONGG_PASSWORD` | What your family types once on each device. Use a few words nobody would guess. | You: **Add Environment Variable** |
+| `MAHJONGG_SAVE_KEY` | Locks saved games so nobody can peek at the tiles. Different from the password. | Render makes it by itself, because it's in `render.yaml`. If it isn't there after the next deploy, add it by hand with the **Generate** button. Without it, saving is off. |
+| Secret file `mahjongg-card.json` | Only for a League card you have permission to use here. **Never put it in GitHub.** | You: **Secret Files**. Format: the top of `server/src/games/mahjongg/privateCard.ts` |
+
+Changing the password asks everybody for the new one. Changing the save key makes old saved
+games unreadable. If the card file has a mistake, the log says which section and line.
+
 ### Things to know about the free tier
 
 - **It sleeps.** After ~15 minutes with no visitors the service spins

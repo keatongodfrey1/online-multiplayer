@@ -9,3 +9,4 @@ export * from "./games/perfectpalace/index.js";
 export * from "./games/paperio/index.js";
 export * from "./games/waterfight/index.js";
 export * from "./games/spacechase2/index.js";
+export * from "./games/mahjongg/index.js";
