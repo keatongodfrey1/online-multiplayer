@@ -36,6 +36,7 @@ import {
   type SC2ColorScheme,
   type SC2Settings,
   type SC2ShipDesign,
+  type SeatOption,
 } from "@backbone/shared";
 import { BaseGameRoom, type FrameworkSaveSeat } from "../../framework/BaseGameRoom.js";
 import { describeEvent } from "./eventText.js";
@@ -811,12 +812,23 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
     this.scheduleAuto(null);
   }
 
+  /** The host decides who takes over a ship whose pilot left. */
+  protected override claimableSeats(): SeatOption[] {
+    if (!this.engine || this.engine.phase === "over") return [];
+    return this.seatOrder.flatMap((sid, i) =>
+      sid === "" && !this.engine.players[i]?.isBot ? [{ index: i, nickname: this.state.ships[i]?.nickname ?? "" }] : []
+    );
+  }
+
   protected override findReclaimableSeat(newcomer?: SC2Player): number {
-    if (!this.engine || this.engine.phase === "over") return -1;
-    const open = this.seatOrder.flatMap((sid, i) => (sid === "" && !this.engine.players[i]?.isBot ? [i] : []));
-    const name = newcomer?.nickname.toLowerCase();
-    // Their own ship if it's one of the empty ones, else the first.
-    return open.find((i) => this.state.ships[i]?.nickname.toLowerCase() === name) ?? open[0] ?? -1;
+    return this.ownOrFirst(this.claimableSeats(), newcomer);
+  }
+
+  protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
+    const peek = this.lastPeek.get(oldSessionId);
+    this.lastPeek.delete(oldSessionId);
+    if (peek) this.lastPeek.set(newSessionId, peek);
+    return this.seatOrder.indexOf(oldSessionId);
   }
 
   protected override reclaimSeat(i: number, player: SC2Player): void {

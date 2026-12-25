@@ -536,8 +536,17 @@ export class SplendorRoom extends BaseGameRoom<SplendorState> {
    * was playing it). onPlayerLeftForGood removed it from the TurnManager, so
    * reclaim must re-insert it into the rotation.
    */
-  protected override findReclaimableSeat(): number {
-    return [...this.state.seats].findIndex((seat) => seat.gone);
+  protected override findReclaimableSeat(newcomer?: BasePlayer): number {
+    const open = [...this.state.seats].flatMap((s, index) => (s.gone ? [{ index, nickname: s.nickname }] : []));
+    return this.ownOrFirst(open, newcomer);
+  }
+
+  protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
+    this.turns?.replace(oldSessionId, newSessionId);
+    // Still the same turn: its clock resumes (syncClock), it doesn't restart.
+    if (this.state.currentTurn === oldSessionId) this.state.currentTurn = newSessionId;
+    this.grantedReserved.delete(oldSessionId);
+    return this.seatOrder.indexOf(oldSessionId);
   }
 
   protected override reclaimSeat(i: number, player: BasePlayer): void {

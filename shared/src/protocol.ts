@@ -34,6 +34,8 @@ export const LobbyMsg = {
    * player who voted: start the rematch without the people who haven't.
    */
   REMATCH_SKIP: "lobby/rematchSkip",
+  /** Reply to ServerMsg.SEAT_REQUEST. Payload: SeatAnswerPayload. */
+  SEAT_ANSWER: "lobby/seatAnswer",
   /**
    * Host only, lobby only, games with supportsBots: seat an AI player.
    * Bots count toward min/max players, appear in the roster, and are
@@ -61,6 +63,13 @@ export const ServerMsg = {
   KICKED: "lobby/kicked",
   /** Sent to the old connection when the same player opens the game in another tab. */
   MOVED: "lobby/moved",
+  /**
+   * Somebody wants a seat in the running game. Sent to whoever may let them in,
+   * again and again while they wait. Payload: SeatRequestPayload.
+   */
+  SEAT_REQUEST: "lobby/seatRequest",
+  /** That question is settled or no longer matters. Payload: { id: number } */
+  SEAT_REQUEST_OVER: "lobby/seatRequestOver",
   /** Reply to LobbyMsg.SAVE: the save blob, for the host to store locally. */
   SAVE_DATA: "lobby/saveData",
 } as const;
@@ -103,6 +112,16 @@ export const JoinError = {
   GAME_IN_PROGRESS: 4103,
   ROOM_FULL: 4104,
   SERVER_AT_CAPACITY: 4105,
+  /** The name belongs to someone who has dropped: join again with an askId to ask for the seat. */
+  SEAT_HELD: 4106,
+  /** Asked; nobody has answered yet. Keep asking. */
+  SEAT_WAITING: 4107,
+  /** Asked, and it won't happen: a no, no answer, or the seat is no longer free. */
+  SEAT_DENIED: 4108,
+  /** The game is running but has an empty seat: join again with an askId to ask for it. */
+  SEAT_OPEN: 4109,
+  /** This device's seat was given to the same player on another device. */
+  SEAT_MOVED: 4110,
 } as const;
 
 /** End-of-game reasons written to BaseState.endReason. */
@@ -116,4 +135,30 @@ export const EndReason = {
 
 export interface JoinOptions {
   nickname: string;
+  /** Random id of one device's request for a seat (JoinError.SEAT_HELD / SEAT_OPEN). */
+  askId?: string;
+  /**
+   * Random id this browser keeps, so a player gets their own seat back without
+   * asking. As good as a key to that seat: never sync, save, log or send it on.
+   */
+  deviceId?: string;
+}
+
+/** An empty seat somebody could take, and whose it was. */
+export interface SeatOption {
+  index: number;
+  nickname: string;
+}
+export interface SeatRequestPayload {
+  id: number;
+  /** Who is asking. */
+  nickname: string;
+  /** The empty seats to choose from; absent when they ask for their own dropped seat. */
+  seats?: SeatOption[];
+}
+export interface SeatAnswerPayload {
+  id: number;
+  allow: boolean;
+  /** SeatOption.index, when there were seats to choose from. */
+  seat?: number;
 }

@@ -776,8 +776,14 @@ export class CatanRoom extends BaseGameRoom<CatanState> {
    * over by anyone with the room code, from any device or nickname; neutral
    * seats are never reclaimable.
    */
-  protected override findReclaimableSeat(): number {
-    return [...this.state.seats].findIndex((seat) => seat.gone && !seat.neutral);
+  protected override findReclaimableSeat(newcomer?: BasePlayer): number {
+    const open = [...this.state.seats].flatMap((s, index) => (s.gone && !s.neutral ? [{ index, nickname: s.nickname }] : []));
+    return this.ownOrFirst(open, newcomer);
+  }
+
+  protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
+    this.grantedPrivate.delete(oldSessionId);
+    return this.seatOrder.indexOf(oldSessionId);
   }
 
   protected override reclaimSeat(i: number, player: BasePlayer): void {

@@ -8,12 +8,15 @@ import { ColyseusSDK, type Room } from "@colyseus/sdk";
 import {
   ConnectionMsg,
   JoinError,
+  type JoinOptions,
   KEEPALIVE_INTERVAL_MS,
   ROOM_CODE_REGEX,
   type BaseState,
 } from "@backbone/shared";
+import { joinOrReturn } from "./seatReturn.js";
 import {
   clearSession,
+  deviceId,
   loadSession,
   saveNickname,
   saveSession,
@@ -46,9 +49,16 @@ export class GameClient {
   }
 
   async create(gameType: string, nickname: string): Promise<Room<any, BaseState>> {
-    const room = await this.sdk.create<BaseState>(gameType, { nickname });
+    const room = await this.sdk.create<BaseState>(gameType, { nickname, deviceId: deviceId() } satisfies JoinOptions);
     this.persist(room, room.name || gameType, nickname);
     return room;
+  }
+
+  /** Join; if the name is a dropped player's, ask the people in the game for that seat. */
+  private joinRoom(code: string, nickname: string): Promise<Room<any, BaseState>> {
+    return joinOrReturn((askId) =>
+      this.sdk.joinById<BaseState>(code, { nickname, askId, deviceId: deviceId() } satisfies JoinOptions)
+    );
   }
 
   /** Join by code. The game type comes back from the server (room.name). */
@@ -57,7 +67,7 @@ export class GameClient {
     if (!ROOM_CODE_REGEX.test(normalized)) {
       throw new Error("Codes are 4 letters, like KXRT.");
     }
-    const room = await this.sdk.joinById<BaseState>(normalized, { nickname });
+    const room = await this.joinRoom(normalized, nickname);
     this.persist(room, room.name, nickname);
     return room;
   }
@@ -91,7 +101,7 @@ export class GameClient {
     try {
       room = await this.sdk.reconnect<BaseState>(session.reconnectionToken);
     } catch {
-      room = await this.sdk.joinById<BaseState>(session.code, { nickname: session.nickname });
+      room = await this.joinRoom(session.code, session.nickname);
     }
     this.persist(room, session.gameType, session.nickname);
     return { room, gameType: session.gameType };
@@ -160,6 +170,8 @@ export function friendlyJoinError(error: unknown): string {
     case JoinError.GAME_IN_PROGRESS:
     case JoinError.ROOM_FULL:
     case JoinError.SERVER_AT_CAPACITY:
+    case JoinError.SEAT_DENIED:
+    case JoinError.SEAT_MOVED:
       return e.message || "Could not join the game.";
     default:
       break;
