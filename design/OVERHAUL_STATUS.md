@@ -16,6 +16,7 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 - Players see things happen: they click to roll, and rolls, draws and hits are shown. Full-screen scenes are for big moments only.
 - Rules text belongs to the owner. Don't reword it without asking.
 - Rule changes and fixes from a review need the owner's yes first. Only the owner merges.
+- In every game, nobody takes over a seat in a running game without the host's yes (or another player's, if the host is away). The exception is the seat's own player coming back on the same device. (ARCHITECTURE.md has the details.)
 
 ## The order that works
 
@@ -31,9 +32,9 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 |---|---|
 | Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs. The owner approved fixing all 22 plus four improvements (new history, board signs, looking around the board, bigger dice); merged as #67. Seven follow-up fixes were approved on Dec 24; see below. |
 | Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64, with the 12 review fixes the owner approved. Five art runs are left. |
-| The Perfect Palace (`perfectpalace`) | Gameplay review in progress. Likely the next overhaul. |
+| The Perfect Palace (`perfectpalace`) | Review finished. **Waiting for the owner's choices.** |
 | Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. Now plays **Fade**, with computer players. Look: Temple of Embers. The board is a stand-in; the style test, art and full-screen screens are next. |
-| Catan, Splendor, Paper.io | Not started. They open Game Night's old lobby after START. |
+| Catan, Splendor, Paper.io | Reviewed Dec 24, nothing chosen yet. Each needs its own name and world. They still open Game Night's old lobby after START. |
 | Dot Arena (`arena`) | **Retired Dec 24, 2026** by the owner after its review. No arcade cabinet. The code, tests and cabinet art stay, because it is the framework's real-time example. Don't rebuild it unless the owner asks. |
 | Old Space Chase (`spacechase`) | Kept on purpose, with no arcade cabinet. Don't delete it until the owner asks. |
 
