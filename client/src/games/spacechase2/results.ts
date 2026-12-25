@@ -7,6 +7,7 @@ import { ART } from "./boardSvg.js";
 import { bayShip } from "./hangar.js";
 import { ordinal, spaceLabel } from "./labels.js";
 import { artButton } from "./menuButton.js";
+import { clearPausedRace } from "./saves.js";
 import { installAudioUnlock, play, wantMusic } from "./sfx.js";
 
 export class ResultsScreen implements GameView {
@@ -25,6 +26,7 @@ export class ResultsScreen implements GameView {
     room.onStateChange(this.paint);
     installAudioUnlock();
     wantMusic(true);
+    if (room.state.endReason !== EndReason.ABANDONED) clearPausedRace(room.state.roomCode);
     this.paint();
   }
 

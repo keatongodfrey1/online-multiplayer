@@ -105,7 +105,9 @@ export class RoomScreen {
       this.exitToHome(
         payload?.reason === "rematch"
           ? "The others started a new game without you."
-          : "You were removed from the game by the host."
+          : payload?.reason === "started"
+            ? "The host started the game without you."
+            : "You were removed from the game by the host."
       )
     );
 

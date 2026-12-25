@@ -33,9 +33,9 @@ import { flashToast } from "../../framework/turnAlert.js";
 import { loadSaveSlots, writeSaveSlots } from "../../framework/saveSlots.js";
 import { DEMO_ART, demoHtml, playDemo } from "./abilityDemo.js";
 import { ART, cardArt, shipSvg } from "./boardSvg.js";
-import { SAVES_KEY } from "./labels.js";
 import { artButton, icon } from "./menuButton.js";
 import { around } from "./menuParts.js";
+import { clearPausedRace, loadPausedRace, movePausedRace, SAVES_KEY, takeReopening } from "./saves.js";
 import { installAudioUnlock, play, wantMusic } from "./sfx.js";
 
 type Picker = "ship" | "color" | "ability";
@@ -69,7 +69,7 @@ export class HangarScreen implements GameView {
   private openBay = "";
   /** The rule whose explanation is showing. */
   private rule = "turnLimit";
-  private asking: "leave" | "" = "";
+  private asking: "leave" | "launch" | "" = "";
   private note = "";
   private offLoadFailed?: () => void;
   private dragFrom: { x: number; id: number } | null = null;
@@ -113,7 +113,20 @@ export class HangarScreen implements GameView {
     for (const src of DEMO_ART) new Image().src = src;
     installAudioUnlock();
     wantMusic(true);
+    const race = takeReopening();
+    if (race && this.isHost()) {
+      this.page = "crew";
+      this.loadPaused();
+    }
     this.paint();
+  }
+
+  /** Carry on with the race that was saved when it was paused. */
+  private loadPaused(): void {
+    const race = loadPausedRace();
+    if (!race) return;
+    this.room.send(LobbyMsg.LOAD, race.save);
+    movePausedRace(this.state.roomCode);
   }
 
   unmount(): void {
@@ -138,6 +151,7 @@ export class HangarScreen implements GameView {
     }
     if (this.openBay && !this.state.players.has(this.openBay)) this.openBay = "";
     if (!this.isHost() && this.page === "saves") this.page = "crew";
+    if (this.asking === "launch" && (!this.isHost() || !this.mustAsk())) this.asking = "";
     this.paint();
   };
 
@@ -149,10 +163,31 @@ export class HangarScreen implements GameView {
 
   /** A saved race is waiting: who still has to join before it can launch? */
   private stagedLine(): string {
+    if (!this.hostFlies()) return `Saved race. Its pilots are ${escapeHtml(names([...this.state.savedPilots]))}. To open it, host with one of those names.`;
+    const missing = this.missing();
+    return missing.length ? `Not here yet: ${escapeHtml(names(missing))}. This race has a new code: send it to them.` : "Saved race loaded. Everyone's here!";
+  }
+
+  /** Pilots of the staged saved race who aren't here: a computer flies for them. */
+  private missing(): string[] {
+    if (!this.state.loadedSave) return [];
     const here = new Set(this.crew().map((p) => p.nickname.toLowerCase()));
-    const needed = (this.state.loadedSave.split("Players needed: ")[1] ?? "").split(", ");
-    const missing = needed.filter((n) => n && !here.has(n.toLowerCase()));
-    return missing.length ? `Saved race. Waiting for ${escapeHtml(missing.join(", "))} to join.` : "Saved race loaded. Everyone's here!";
+    return [...this.state.savedPilots].filter((n) => !here.has(n.toLowerCase()));
+  }
+
+  /** People the race can't start with: still choosing, or with no ship in the saved race. (The room has the same rule.) */
+  private leftOut(): SC2Player[] {
+    const pilots = this.state.loadedSave ? new Set([...this.state.savedPilots].map((n) => n.toLowerCase())) : null;
+    return this.crew().filter((p) => !p.isBot && !p.isHost && (pilots ? !pilots.has(p.nickname.toLowerCase()) : !p.ready));
+  }
+
+  private hostFlies(): boolean {
+    const host = this.crew().find((p) => p.isHost)?.nickname.toLowerCase() ?? "";
+    return !this.state.loadedSave || [...this.state.savedPilots].some((n) => n.toLowerCase() === host);
+  }
+
+  private mustAsk(): boolean {
+    return this.missing().length > 0 || this.leftOut().length > 0;
   }
 
   /** Who already has this color or ability ("" = it's free). Ships can be shared. */
@@ -260,8 +295,20 @@ export class HangarScreen implements GameView {
         this.page = go;
         break;
       case "launch":
+        if (this.mustAsk()) {
+          this.asking = "launch";
+          break;
+        }
         play("warp");
         return this.room.send(LobbyMsg.START, {});
+      case "launchnow": {
+        const ids = this.leftOut().map((p) => p.sessionId);
+        this.asking = "";
+        play("warp");
+        if (ids.length) this.room.send(SC2Msg.LEAVE_BEHIND, { ids });
+        this.room.send(LobbyMsg.START, {});
+        return this.paint();
+      }
       case "copy":
         return void this.copyLink();
       case "bay":
@@ -297,6 +344,12 @@ export class HangarScreen implements GameView {
         if (slot) this.room.send(LobbyMsg.LOAD, slot.save);
         return play("good");
       }
+      case "loadpaused":
+        this.loadPaused();
+        return play("good");
+      case "erasepaused":
+        clearPausedRace();
+        break;
       case "unload":
         return this.room.send(LobbyMsg.LOAD, null);
       case "erase":
@@ -400,7 +453,7 @@ export class HangarScreen implements GameView {
     if (!this.me()) return;
     const p = this.page;
     const body = p === "ship" || p === "color" || p === "ability" ? this.pickerHtml(p) : p === "crew" ? this.crewHtml() : this.consoleHtml(p);
-    const html = body + (this.asking ? this.leaveHtml() : "");
+    const html = body + (this.asking === "leave" ? this.leaveHtml() : this.asking === "launch" ? this.launchHtml() : "");
     if (html === this.painted) return;
     this.painted = html;
     const scroll = this.el.querySelector(".sc2-scroll")?.scrollTop ?? 0;
@@ -511,13 +564,13 @@ export class HangarScreen implements GameView {
       : `<div class="sc2-hudbtns">
           <button class="sc2-framebtn" data-go="back">Leave</button>
           ${staged ? (host ? `<button class="sc2-framebtn" data-go="unload">Cancel race</button>` : "") : `<button class="sc2-framebtn" data-go="reship">My ship</button><button class="sc2-framebtn" data-go="rules">Rules</button>`}
-          ${host && !staged && loadSaveSlots(SAVES_KEY).length ? `<button class="sc2-framebtn" data-go="saves">${icon("icon_save", 24)} Saved</button>` : ""}
+          ${host && !staged && (loadSaveSlots(SAVES_KEY).length || loadPausedRace()) ? `<button class="sc2-framebtn" data-go="saves">${icon("icon_save", 24)} Saved</button>` : ""}
         </div>`;
     return `${this.roomHtml(TITLE.crew, bays)}
       <div class="sc2-hud">
         <div class="sc2-coderow"><span>Code</span><b class="sc2-code">${escapeHtml(s.roomCode)}</b><button class="sc2-framebtn" data-go="copy">${this.note || "Copy link"}</button></div>
         <p class="sc2-hudline">${line}</p>
-        ${host ? artButton("launch", "launch", "Launch", need > 0 && !staged) : ""}
+        ${host ? artButton("launch", "launch", "Launch", staged ? !this.hostFlies() : need > 0) : ""}
         ${controls}
       </div>`;
   }
@@ -560,13 +613,17 @@ export class HangarScreen implements GameView {
       if (host && off.size) extra = `<button class="sc2-framebtn" data-go="allcards">All cards in</button>`;
     } else {
       const slots = loadSaveSlots(SAVES_KEY);
-      body = `<div class="sc2-savelist">${slots
+      const paused = loadPausedRace();
+      const pausedRow = paused
+        ? `<div class="sc2-saverow"><span><b>Paused race</b>${escapeHtml(paused.label.replace(" — ", ", "))}<br>${escapeHtml(when(paused.savedAt))}</span><button class="sc2-framebtn" data-go="loadpaused">Load</button><button class="sc2-framebtn sc2-danger" data-go="erasepaused">Delete</button></div>`
+        : "";
+      body = `<div class="sc2-savelist">${pausedRow}${slots
         .map(
           (s) =>
             `<div class="sc2-saverow"><span><b>${escapeHtml(s.label.replace(" — ", ", "))}</b>${escapeHtml(new Date(s.savedAt).toLocaleDateString())}</span><button class="sc2-framebtn" data-go="load" data-value="${escapeAttr(s.id)}">Load</button><button class="sc2-framebtn sc2-danger" data-go="erase" data-value="${escapeAttr(s.id)}">Delete</button></div>`,
         )
         .join("")}</div>`;
-      line = slots.length ? "Load one, then have the same pilots join with the same names." : "No saved races.";
+      line = slots.length || paused ? "Load one, then have the pilots join with the same names. A computer flies for anyone missing." : "No saved races.";
     }
     return `<div class="sc2-console" aria-hidden="true"></div>
       <div class="sc2-consolepanel wide"><h1 class="sc2-chrome">${TITLE[p]}</h1>
@@ -576,13 +633,39 @@ export class HangarScreen implements GameView {
       </div>`;
   }
 
+  /** "Start without them?": who, and what happens to them. */
+  private launchHtml(): string {
+    const missing = this.missing();
+    const out = this.leftOut();
+    const staged = !!this.state.loadedSave;
+    const all = names([...missing, ...out.map((p) => p.nickname)]);
+    const alone = !staged && this.state.players.size - out.length < this.state.minPlayers;
+    const why: string[] = [];
+    if (missing.length) why.push(`A computer flies for ${names(missing)}.`);
+    if (out.length) why.push(staged ? `${names(out.map((p) => p.nickname))} ${out.length === 1 ? "has" : "have"} no ship in this race.` : `${names(out.map((p) => p.nickname))} ${out.length === 1 ? "is" : "are"} still choosing.`);
+    if (alone) why.push("Without them you'd race alone. Add a CPU, or wait.");
+    const title = alone ? "Not enough pilots" : `Start without ${all}?`;
+    return `<div class="sc2-ask" role="alertdialog" aria-label="${escapeAttr(title)}"><div class="sc2-modal"><h2 class="sc2-chrome">${escapeHtml(title)}</h2>
+      ${why.map((w) => `<p>${escapeHtml(w)}</p>`).join("")}
+      <div class="sc2-hudbtns"><button class="sc2-framebtn" data-go="stay">Wait</button>${alone ? "" : `<button class="sc2-framebtn sc2-go" data-go="launchnow">Start</button>`}</div></div></div>`;
+  }
+
   private leaveHtml(): string {
     return `<div class="sc2-ask" role="alertdialog" aria-label="Leave the hangar?"><div class="sc2-modal"><h2 class="sc2-chrome">Leave the hangar?</h2>
       <div class="sc2-hudbtns"><button class="sc2-framebtn" data-go="stay">Stay</button><button class="sc2-framebtn sc2-danger" data-go="leave">Leave</button></div></div></div>`;
   }
 }
 
-/** A ship hovering in a bay, engines lit. */
+/** "Ben", "Ben and Cy", "Ben, Cy and Dee". */
+export function names(list: string[]): string {
+  return list.length < 2 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+}
+
+/** When a race was saved, in this device's own style. */
+export function when(at: number): string {
+  return new Date(at).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit", month: "short", day: "numeric" });
+}
+
 /** One light per use, like the lights on a ship's tag in the race. */
 function usesHtml(uses: number | null): string {
   const light = `<img src="${ART}/ui/ui_charge_pip_on.png" alt="" width="16" height="16">`;

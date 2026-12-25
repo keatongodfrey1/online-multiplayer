@@ -131,6 +131,15 @@ handled. ADDING_A_GAME.md has the exact wiring for each.
   little longer than that (`RECONNECT` in `client/src/framework/GameClient.ts`:
   raise it with the grace period), then says the connection was lost and offers
   Rejoin.
+- **Longer breaks**: a game can hold disconnected seats longer at times by
+  overriding `graceSecondsInGame()` and calling `restartGraceTimers()` whenever
+  the answer changes. Space Chase holds them for 2 hours while a race is paused.
+  The free host still sleeps after about 15 idle minutes and forgets every game,
+  so a game that wants to survive that keeps its own copy on the host's device:
+  `hasCopy(code)` in its GameDefinition sends a player whose game is gone to its
+  title screen with `lostCode`, and `goneNotice` tells everyone else what to do.
+- **Starting without someone**: `leaveBehind(sessionId, reason)` removes a player
+  who wasn't ready (or didn't vote) and tells them why.
 - **Playing on after someone leaves**: a game whose bots fly empty seats can
   override `endsWhenPlayerLeaves()`, and `playersToStart()` so a save made after
   a departure can start with fewer people. Only Space Chase does today.

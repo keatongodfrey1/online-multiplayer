@@ -9,6 +9,7 @@ import { ART } from "./boardSvg.js";
 import { closeHowToPlay, openHowToPlay } from "./howToPlay.js";
 import { artButton } from "./menuButton.js";
 import { TITLE_ART } from "./menuParts.js";
+import { loadPausedRace, reopenPausedRace } from "./saves.js";
 import { closeSettings, isSettingsOpen, openSettings } from "./settings.js";
 import { installAudioUnlock, play, wantMusic } from "./sfx.js";
 
@@ -20,7 +21,7 @@ const LOAD_MIN_MS = 900;
 /** Loaded once per visit; coming back to the menu is instant. */
 let loaded = false;
 
-type Page = "loading" | "title" | "menu" | "play";
+type Page = "loading" | "title" | "menu" | "play" | "paused";
 
 export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () => void {
   let closed = false;
@@ -29,6 +30,8 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
   let error = ctx.notice ?? "";
   let name = ctx.nickname;
   let code = "";
+  /** The race this page couldn't get back into, if it was saved here when it was paused. */
+  const lost = ctx.lostCode ? loadPausedRace() : null;
   installAudioUnlock();
   wantMusic(true);
 
@@ -37,7 +40,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
 
   const show = (to: Page): void => {
     page = to;
-    el.className = `sc2-screen sc2-front ${to === "play" ? "menu play" : to === "title" ? "start" : to}`;
+    el.className = `sc2-screen sc2-front ${to === "play" || to === "paused" ? "menu play" : to === "title" ? "start" : to}`;
     el.innerHTML = PAGES[to]();
     if (to === "title") el.querySelector<HTMLElement>("button")!.focus({ preventScroll: true });
   };
@@ -52,6 +55,16 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
       <nav class="sc2-frontbtns" aria-label="Main menu">${alertHtml()}
         ${artButton("play", "play", "Play")}${artButton("settings", "settings", "Settings")}${artButton("howto", "how_to_play", "How to play")}${artButton("quit", "quit", "Quit to Game Night")}
       </nav>`,
+    paused: () => `<div class="sc2-frontart" role="img" aria-label="Space Chase"></div>
+      <div class="sc2-frontbtns"><div class="sc2-playform sc2-pausedrace">
+        <h2 class="sc2-chrome">Your race is saved</h2>
+        <p>Race ${escapeHtml(ctx.lostCode ?? "")} stopped while everyone was away. This device kept a copy from when it was paused.</p>
+        <p class="sc2-pausedwho">${escapeHtml(lost?.label.replace(" — ", ", ") ?? "")}</p>
+        ${alertHtml()}
+        <button class="sc2-framebtn sc2-go" type="button" data-go="reopen">Continue the race</button>
+        <p class="sc2-pausedhint">You'll get a new code to share. A computer flies for anyone who isn't back.</p>
+        <button class="sc2-framebtn" type="button" data-go="menu">Not now</button>
+      </div></div>`,
     play: () => `<div class="sc2-frontart" role="img" aria-label="Space Chase"></div>
       <div class="sc2-frontbtns"><form class="sc2-playform">
         <label for="sc2-name">Pilot name</label>
@@ -74,6 +87,26 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
     }
     play("bad");
     if (focus) el.querySelector<HTMLElement>(focus)?.focus();
+  };
+
+  /** A new room with the paused race in it (the hangar loads it on arrival). */
+  const reopen = async (): Promise<void> => {
+    if (busy || !lost) return;
+    busy = true;
+    error = "";
+    play("warp");
+    el.className = "sc2-screen sc2-front loading";
+    el.innerHTML = loadingHtml("Opening your race", true);
+    reopenPausedRace();
+    try {
+      await ctx.create(lost.host || name);
+    } catch (e) {
+      busy = false;
+      if (closed) return;
+      error = (e as Error).message || "Something went wrong. Try again.";
+      play("bad");
+      show("paused");
+    }
   };
 
   const connect = async (join: boolean): Promise<void> => {
@@ -115,6 +148,8 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
       case "quit":
         play("tick");
         return ctx.quit();
+      case "reopen":
+        return void reopen();
       case "create":
       case "join":
         void connect(to === "join");
@@ -155,7 +190,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
   };
   document.addEventListener("keydown", onKey);
 
-  const first: Page = ctx.startAt === "title" ? "title" : "menu";
+  const first: Page = lost ? "paused" : ctx.startAt === "title" ? "title" : "menu";
   if (loaded) show(first);
   else {
     show("loading");

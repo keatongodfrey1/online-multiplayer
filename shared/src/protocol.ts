@@ -58,7 +58,8 @@ export const LobbyMsg = {
 export const ServerMsg = {
   /**
    * Sent when the player was removed: kicked by the host, or (payload
-   * { reason: "rematch" }) left behind by a rematch they never voted for.
+   * { reason: "rematch" }) left behind by a rematch they never voted for, or
+   * ({ reason: "started" }) by a host who didn't wait for them.
    */
   KICKED: "lobby/kicked",
   /** Sent to the old connection when the same player opens the game in another tab. */

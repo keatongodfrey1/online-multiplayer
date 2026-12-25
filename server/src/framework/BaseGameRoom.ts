@@ -177,6 +177,14 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   protected endsWhenPlayerLeaves(): boolean {
     return this.state.players.size < this.minPlayers;
   }
+  /**
+   * Seconds to hold a disconnected player's seat right now, mid-game. A game
+   * can hold it longer at times (a paused race); it then calls
+   * restartGraceTimers() whenever the answer changes.
+   */
+  protected graceSecondsInGame(): number {
+    return this.reconnectionGraceSeconds;
+  }
 
   // ---- save/resume hooks (reached only when supportsSaves) ---------------
   /** Build the save blob for the host to store (null = not saveable now). */
@@ -474,7 +482,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     clearTimeout(this.graceTimers.get(sessionId));
     let seconds = this.lobbyGraceSeconds;
     if (this.state.phase === Phase.PLAYING) {
-      seconds = this.reconnectionGraceSeconds;
+      seconds = this.graceSecondsInGame();
       if (this.awayBudgetSeconds !== undefined) {
         const left = this.awayBudgetSeconds - (this.awayMs.get(sessionId) ?? 0) / 1000;
         seconds = Math.min(seconds, Math.max(this.minGraceSeconds, left));
@@ -484,6 +492,11 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       sessionId,
       setTimeout(() => this.pendingReconnections.get(sessionId)?.reject(new Error("grace over")), seconds * 1000)
     );
+  }
+
+  /** Count again from now for everyone who is disconnected (the time allowed has changed). */
+  protected restartGraceTimers(): void {
+    for (const sessionId of this.graceTimers.keys()) this.armGraceTimer(sessionId);
   }
 
   onReconnect(client: Client) {
@@ -548,7 +561,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     this.awayMs.clear();
     // Someone may have dropped in the lobby or on the results: their seat now
     // gets the in-game grace period, not what was left of the short one.
-    for (const sessionId of this.graceTimers.keys()) this.armGraceTimer(sessionId);
+    this.restartGraceTimers();
     if (!this.allowLateJoin) {
       void this.lock();
     }
@@ -643,10 +656,16 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     if (this.state.phase !== Phase.ENDED || !this.state.rematchSkippable) return;
     if (!this.state.players.get(client.sessionId)?.wantsRematch) return;
     const missing = [...this.state.players.values()].filter((p) => !p.isBot && !p.wantsRematch);
-    for (const p of missing) {
-      this.ejectPlayer(p.sessionId, { reason: "rematch" });
-      this.removePlayerForGood(p.sessionId); // the last one starts the game
-    }
+    for (const p of missing) this.leaveBehind(p.sessionId, "rematch"); // the last one starts the game
+  }
+
+  /**
+   * Go on without someone: they are told why (`reason`, worded in RoomScreen)
+   * and are out of the roster by the time this returns.
+   */
+  protected leaveBehind(sessionId: string, reason: "rematch" | "started"): void {
+    this.ejectPlayer(sessionId, { reason });
+    this.removePlayerForGood(sessionId);
   }
 
   /** claimableSeats, in a running game where the host decides; else none. */

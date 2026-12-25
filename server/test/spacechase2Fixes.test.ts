@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { defineRoom, defineServer } from "colyseus";
-import { LobbyMsg, Phase, SC2_CARD_INFO, SC2Msg, ServerMsg, SPACE_CHASE_2, SpaceChase2Engine as SC2 } from "@backbone/shared";
+import { LobbyMsg, Phase, SC2_CARD_INFO, SC2Msg, type SC2Player, ServerMsg, SPACE_CHASE_2, SpaceChase2Engine as SC2 } from "@backbone/shared";
 import { describeEvent } from "../src/games/spacechase2/eventText.js";
 import { parseSave, serializeSave } from "../src/games/spacechase2/save.js";
 import { SpaceChase2Room } from "../src/games/spacechase2/SpaceChase2Room.js";
@@ -139,6 +139,8 @@ describe("spacechase2 review fixes - room", () => {
     room.animationScale = 0;
     room.state.config.choiceTimerSeconds = 0;
     tune?.(room);
+    for (const c of clients) c.send(SC2Msg.PICK, { ready: true });
+    await until(() => [...room.state.players.values()].every((p) => (p as SC2Player).ready));
     clients[0]!.send(LobbyMsg.START, {});
     await until(() => room.state.phase === Phase.PLAYING && !!room.engine);
     room.engine.forcedDice.push(...[6, 6, 5, 5, 4, 4].slice(0, humans * 2));
@@ -298,7 +300,9 @@ describe("spacechase2 review fixes - room", () => {
       for (let i = 0; i < 2; i++) {
         const room = (await colyseus.createRoom(SPACE_CHASE_2, { seed: 7 })) as unknown as SpaceChase2Room;
         const a = await colyseus.connectTo(room as any, { nickname: "A" });
-        await colyseus.connectTo(room as any, { nickname: "B" });
+        const b = await colyseus.connectTo(room as any, { nickname: "B" });
+        for (const c of [a, b]) c.send(SC2Msg.PICK, { ready: true });
+        await until(() => [...room.state.players.values()].every((p) => (p as SC2Player).ready));
         a.send(LobbyMsg.START, {});
         await until(() => !!room.engine);
         seeds.add(room.engine.seed);

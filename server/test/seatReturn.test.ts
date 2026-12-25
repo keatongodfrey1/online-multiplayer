@@ -54,6 +54,7 @@ describe("coming back on another device", () => {
       clients.push(c);
     }
     setup(room);
+    for (const p of room.state.players.values()) if ("ready" in p) p.ready = true; // done choosing (Space Chase)
     clients[0].send(LobbyMsg.START, {});
     await until(() => room.state.phase === Phase.PLAYING);
     return { room, clients };
