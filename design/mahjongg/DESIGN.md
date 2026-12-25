@@ -235,6 +235,8 @@ Chosen by the owner on Dec 25, 2026: "I love palm terrace". The painting is `spa
 | Colors | Ivory, warm linen, coral, brass, deep sea ink; green, blue and coral inks on tiles |
 | Tile art | Traditional counts and arrangements, built from single sticks and rings |
 
+All other screens and their art are planned in `SCREENS.md`.
+
 Settled as defaults unless the owner says otherwise: used tiles sorted while learning and on phones, loose at official tables on iPads and laptops; named players with habits; the name Mah Jongg.
 
 ## Rules for everything that isn't a painting
