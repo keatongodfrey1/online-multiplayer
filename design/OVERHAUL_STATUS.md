@@ -50,8 +50,9 @@ The owner approved seven ("Make all seven") and, for 24, "Save when paused".
 - **27** Launching while someone is choosing asks "Start without them?". They are told, not pulled in.
 - **30** The victory screen fits a sideways phone, with the reason and the finishing order.
 - **31** The board rests when nothing moves, and stops while paused.
-- **26 (still to do)** The host approves anyone taking an empty ship, except the same player on the same device.
-  The approval itself is being built for every game in the framework; Space Chase connects to it afterwards.
+- **26** Nobody takes a ship without a yes, except its own player back on the same device. The host is asked; everyone
+  racing is asked if the host is away or doesn't answer in 20 seconds, and after 45 seconds the person is told nobody
+  answered. The framework does the asking for every game; Space Chase draws the question in its own style.
 
 Not approved, don't build without asking: 28, 29, 32 to 47.
 

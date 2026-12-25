@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { boot, type ColyseusTestServer } from "@colyseus/testing";
 import { defineRoom, defineServer } from "colyseus";
-import { LobbyMsg, Phase, SC2Msg, type SC2Player, ServerMsg, SPACE_CHASE_2 } from "@backbone/shared";
+import { JoinError, LobbyMsg, Phase, SC2Msg, type SC2Player, type SeatRequestPayload, ServerMsg, SPACE_CHASE_2 } from "@backbone/shared";
 import { SpaceChase2Room } from "../src/games/spacechase2/SpaceChase2Room.js";
 import { makeTransport } from "../src/transport.js";
 import { sleep, until } from "./StubRoom.js";
@@ -168,6 +168,29 @@ describe("spacechase2 follow-up fixes", () => {
     by.Dad!.send(LobbyMsg.START, {});
     await sleep(150);
     assert.equal(room.state.phase, Phase.LOBBY);
+  });
+
+  it("26: a pilot missing from a saved race comes back late with the host's yes, and a paused race stays paused", async () => {
+    const saved = await racing(["Ava", "Ben"], 1);
+    const { room, by } = await staged(["Ava"], await saveOf(saved.by.Ava!));
+    by.Ava!.send(LobbyMsg.START, {});
+    await until(() => room.state.phase === Phase.PLAYING);
+    const asked: SeatRequestPayload[] = [];
+    by.Ava!.onMessage(ServerMsg.SEAT_REQUEST, (a: SeatRequestPayload) => asked.push(a));
+    by.Ava!.onMessage(ServerMsg.SEAT_REQUEST_OVER, () => {});
+    by.Ava!.send(SC2Msg.PAUSE, { on: true });
+    await until(() => room.state.pausedBy !== "");
+    const askId = "a".repeat(32);
+    const come = () => colyseus.sdk.joinById(room.roomId, { nickname: "Ben", askId });
+    const waiting = (e: any) => e.code === JoinError.SEAT_WAITING;
+    await assert.rejects(come(), waiting);
+    await until(() => asked.length > 0);
+    assert.deepEqual(asked[0]!.seats, [{ index: 1, nickname: "Ben" }], "his ship, never the computer player's");
+    by.Ava!.send(LobbyMsg.SEAT_ANSWER, { id: asked[0]!.id, allow: true, seat: 1 });
+    await sleep(80);
+    const ben = await come();
+    await until(() => room.state.ships[1]!.sessionId === ben.sessionId);
+    assert.equal(room.state.pausedBy, "p0");
   });
 
   it("27: nobody still choosing is pulled in; the host can go without them", async () => {

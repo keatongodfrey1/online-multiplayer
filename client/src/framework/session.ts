@@ -8,6 +8,28 @@
 
 const SESSION_KEY = "backbone:session";
 const NICKNAME_KEY = "backbone:nickname";
+const DEVICE_KEY = "backbone:device";
+
+/** 32 random hex digits: nobody can guess them. */
+export function randomSecret(): string {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+let device = "";
+/**
+ * A random id for this browser. It lets a player back into their own seat
+ * without asking, so it goes to the server only, and only when joining.
+ */
+export function deviceId(): string {
+  if (device) return device;
+  try {
+    device = localStorage.getItem(DEVICE_KEY) ?? "";
+    if (!device) localStorage.setItem(DEVICE_KEY, (device = randomSecret()));
+  } catch {
+    device ||= randomSecret(); // storage blocked: good until this page closes
+  }
+  return device;
+}
 
 export interface StoredSession {
   reconnectionToken: string;

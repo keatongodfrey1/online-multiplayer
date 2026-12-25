@@ -710,8 +710,16 @@ export class PerfectPalaceRoom extends BaseGameRoom<PerfectPalaceState> {
   }
 
   /** First vacated (left-for-good) seat a newcomer can take over. */
-  protected override findReclaimableSeat(): number {
-    return this.seatOrder.findIndex((sid, i) => !sid && !!this.engine?.players[i]);
+  protected override findReclaimableSeat(newcomer?: BasePlayer): number {
+    const open = this.seatOrder.flatMap((sid, index) =>
+      !sid && this.engine?.players[index] ? [{ index, nickname: this.state.seats[index]?.nickname ?? "" }] : []
+    );
+    return this.ownOrFirst(open, newcomer);
+  }
+
+  protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
+    this.engineIdBySession.delete(oldSessionId);
+    return this.seatOrder.indexOf(oldSessionId);
   }
 
   /** Bind a mid-game joiner to a vacated seat (its position/inventory intact). */

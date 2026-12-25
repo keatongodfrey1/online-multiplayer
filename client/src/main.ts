@@ -5,7 +5,7 @@
  * the UI until the player leaves.
  */
 import type { Room } from "@colyseus/sdk";
-import type { BaseState } from "@backbone/shared";
+import { type BaseState, JoinError } from "@backbone/shared";
 import { NameProblem, openArcade } from "./arcade/arcadeScreen.js";
 import { GameClient, friendlyJoinError, isGameGone, isNameProblem } from "./framework/GameClient.js";
 import type { GameDefinition } from "./framework/GameView.js";
@@ -158,6 +158,7 @@ async function boot(): Promise<void> {
   const inviteCode = takeInviteCode();
   const before = loadSession();
   let resumed = await client.tryResume();
+  let moved = "";
   let gone = "";
   if (!resumed && before && !inviteCode && (isReload() || getGame(before.gameType)?.hasCopy?.(before.code))) {
     // The held seat has gone, but some games let you take it back by name.
@@ -167,7 +168,8 @@ async function boot(): Promise<void> {
     } catch (error) {
       const offer = offerCopy(error, before.code, before.gameType);
       if (offer) return offer();
-      if (isGameGone(error)) gone = getGame(before.gameType)?.goneNotice ?? "";
+      if ((error as { code?: number }).code === JoinError.SEAT_MOVED) moved = (error as Error).message;
+      else if (isGameGone(error)) gone = getGame(before.gameType)?.goneNotice ?? "";
       clearSession();
     }
   }
@@ -175,7 +177,13 @@ async function boot(): Promise<void> {
     enterRoom(resumed.room, resumed.gameType);
   } else if (before && !inviteCode && isReload()) {
     // They were in a game a moment ago: say what happened, with the code ready.
-    showHome(gone ? { notice: gone, from: before.gameType } : { code: before.code, notice: `You lost the connection to game ${before.code}. Join again to get back in, if it's still going.` });
+    showHome(
+      moved
+        ? { notice: moved }
+        : gone
+          ? { notice: gone, from: before.gameType }
+          : { code: before.code, notice: `You lost the connection to game ${before.code}. Join again to get back in, if it's still going.` }
+    );
   } else {
     showHome({ code: inviteCode || undefined });
   }

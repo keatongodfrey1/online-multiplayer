@@ -12,6 +12,9 @@ import { sleep, until } from "./StubRoom.js";
 
 const CARD = (k: keyof typeof SC2_CARD_INFO) => SC2_CARD_INFO[k].id;
 const makeConfig = () => defineServer({ transport: makeTransport(), rooms: { [SPACE_CHASE_2]: defineRoom(SpaceChase2Room) } });
+/** The browser player `i` is on. */
+const deviceOf = (i: number) => String(i).padStart(32, "0");
+
 type SdkRoom = Awaited<ReturnType<ColyseusTestServer["connectTo"]>>;
 
 /** A race in progress with p0 to act, everyone on Start. */
@@ -131,7 +134,7 @@ describe("spacechase2 review fixes - room", () => {
   async function started(humans: number, tune?: (r: SpaceChase2Room) => void) {
     const room = (await colyseus.createRoom(SPACE_CHASE_2, {})) as unknown as SpaceChase2Room;
     const clients: SdkRoom[] = [];
-    for (let i = 0; i < humans; i++) clients.push(await colyseus.connectTo(room as any, { nickname: `Player${i}` }));
+    for (let i = 0; i < humans; i++) clients.push(await colyseus.connectTo(room as any, { nickname: `Player${i}`, deviceId: deviceOf(i) }));
     room.botDelayOverrideMs = 20;
     room.animationScale = 0;
     room.state.config.choiceTimerSeconds = 0;
@@ -151,7 +154,7 @@ describe("spacechase2 review fixes - room", () => {
     return { room, clients };
   }
 
-  it("3: a 2-player race flies on when one leaves, and the code gets the ship back", async () => {
+  it("3: a 2-player race flies on when one leaves, and they get their ship back", async () => {
     const { room, clients } = await started(2);
     await clients[1]!.leave(true);
     await until(() => room.state.players.size === 1);
@@ -161,7 +164,7 @@ describe("spacechase2 review fixes - room", () => {
     room.engine.forcedDice.push(1, 2); // no doubles: the turn passes to the empty ship
     clients[0]!.send(SC2Msg.ACTION, { type: "ROLL" });
     await until(() => [...room.state.events].some((e) => e.player === "p1" && (e.type === "DICE" || e.type === "CARD_DRAWN")), 4000);
-    const back = await colyseus.connectTo(room as any, { nickname: "Player1" });
+    const back = await colyseus.connectTo(room as any, { nickname: "Player1", deviceId: deviceOf(1) });
     await until(() => room.state.ships[1]!.sessionId === back.sessionId);
   });
 
@@ -211,16 +214,17 @@ describe("spacechase2 review fixes - room", () => {
     assert.equal(room2.state.players.size, 1, "still connected");
   });
 
-  it("coming back by name gets you your own ship, not the first empty one", async () => {
+  // Who else may take the other empty ship is up to the host: see seatReturn.test.ts.
+  it("coming back gets you your own ship, not the first empty one", async () => {
     const { room, clients } = await started(3);
     await clients[1]!.leave(true);
     await clients[2]!.leave(true);
     await until(() => room.state.players.size === 1);
-    const back = await colyseus.connectTo(room as any, { nickname: "player2" });
+    const back = await colyseus.connectTo(room as any, { nickname: "player2", deviceId: deviceOf(2) });
     await until(() => room.state.ships[2]!.sessionId === back.sessionId);
     assert.equal(room.state.ships[1]!.sessionId, "");
-    const other = await colyseus.connectTo(room as any, { nickname: "Someone" });
-    await until(() => room.state.ships[1]!.sessionId === other.sessionId);
+    await assert.rejects(colyseus.sdk.joinById(room.roomId, { nickname: "Someone" }), /Ask to take it/);
+    assert.equal(room.state.ships[1]!.sessionId, "");
   });
 
   it("4: a refresh on the winner's screen doesn't end it when nobody else is there", async () => {
