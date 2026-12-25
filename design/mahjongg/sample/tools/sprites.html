@@ -47,7 +47,7 @@ const sign=t=>/\d/.test(t)?t[1]:t==='O'?'0':t;
 const cut=`<filter id="cut" x="-5%" y="-5%" width="110%" height="112%"><feOffset in="SourceAlpha" dy="2.200" result="o"/><feFlood flood-color="#fff" flood-opacity=".95"/><feComposite in2="o" operator="in" result="lip"/><feOffset in="SourceAlpha" dy="-1.200" result="u"/><feFlood flood-color="#5b4a38" flood-opacity=".32"/><feComposite in2="u" operator="in" result="sh"/><feMerge><feMergeNode in="sh"/><feMergeNode in="lip"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
 function face(t,kind){
  if(kind==='m')return /\d/.test(t)?num(sign(t),120,150,176,col(t),'middle')+mark(t,120,222,2.5):`${num(sign(t),120,150,166,col(t),'middle')}${'FJO'.includes(t)?`<g transform="translate(120 224) scale(.62)">${t==='O'?`<rect x="-46" y="-52" width="92" height="104" rx="8" fill="none" ${st(B.d,12)}/>`:art(t)}</g>`:t==='G'?mark('b1',120,224,2):t==='R'?mark('c1',120,224,2):''}`;
- const w=kind==='l';return num(sign(t),20,90,86,col(t))+mark(t,203,58,1.12)+`<g transform="translate(120 ${w?172:199}) scale(${w?.77:1})">${art(t)}</g>`+(w?word(NAME(t),120,283,46,INK):'')}
+ const w=kind==='l',cr=t[0]==='c';return num(sign(t),20,90,86,col(t))+mark(t,203,58,1.12)+`<g transform="translate(120 ${w?(cr?163:172):199}) scale(${w?(cr?.68:.77):1})">${art(t)}</g>`+(w?word(NAME(t),120,283,46,INK):'')}
 const W=240,HH=300;
 function sheet(kind){return `<svg id="${kind}" width="${W*9}" height="${HH*4}" xmlns="http://www.w3.org/2000/svg">${cut}${ORDER.map((t,i)=>`<g transform="translate(${i%9*W} ${Math.floor(i/9)*HH})"><g filter="url(#cut)">${face(t,kind)}</g></g>`).join('')}</svg>`}
 
