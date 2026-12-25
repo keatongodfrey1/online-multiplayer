@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Palm Terrace sample</title>
+<meta name="claude:search" content="A playable sample of one mah jongg table on a sunny seaside terrace of the early 1960s. Pass three tiles, draw and rack one, call a discard and lay down a winning hand, at four screen sizes. Ivory tiles with coral backs, rattan racks, brass and stationery cards.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;1,6..96,500&family=Jost:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css"></head><body>
+<main id="room"><div id="stage" aria-label="Mah jongg table"></div></main>
+<button id="tab" aria-expanded="false" aria-controls="desk">Moments</button>
+<footer id="desk"><div id="moments" role="group" aria-label="Moments"></div><div id="sizes" role="group" aria-label="Screen size"></div><div id="opts" role="group" aria-label="Options"></div></footer>
+<p id="say" aria-live="polite"></p>
+<script src="engine.js"></script><script src="deal.js"></script><script src="table.js"></script></body></html>

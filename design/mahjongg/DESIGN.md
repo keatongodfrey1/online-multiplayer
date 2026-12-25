@@ -1,6 +1,6 @@
 # American Mah Jongg: design
 
-Status: plan sent to the owner on Dec 25, 2026. **The look isn't chosen yet, so no game screens until it is.** The rules are in `RULES.md` (rules branch). If the two disagree, `RULES.md` wins.
+Status: plan sent to the owner on Dec 25, 2026. **The look is Palm Terrace. No other screens until the owner approves the sample table.** The rules are in `RULES.md` (rules branch). If the two disagree, `RULES.md` wins.
 
 Open `prototype/index.html` through any local web server to try the ideas: a playable coached hand, the card tools, quick help, and six screen sizes. It is a sketch of how things work, not production code, and its looks were turned down.
 
@@ -220,26 +220,26 @@ The image generator paints pictures: the bird, flowers, joker, bamboo, rings, cr
 
 No dragons, lanterns, pagodas, brush lettering, "oriental" patterns or costumes. The game came from China, and the American version grew here from the 1920s: the looks draw on that American story, and the About page should tell both parts honestly.
 
-## The look
+## The look: Palm Terrace
 
-Status: **six new directions, waiting for paintings.** The owner turned down all five first looks, including the sketched table, tiles, coach and buttons: "I don't really like the looks of any of the game visuals. It needs to be much more sophisticated and lean a little feminine."
+Chosen by the owner on Dec 25, 2026: "I love palm terrace". The painting is `spacechase-art-incoming/palm_terrace.png`: a coral stucco terrace over the sea in the early 1960s, a scalloped awning, cane chairs, a woven table top, rattan racks with brass ends and ivory tiles with coral backs.
 
-The main chat is having these painted, all showing the same table, and the owner chooses from the paintings:
+**Next step for the owner:** approve one sample table before anything else is built. It is in `sample/` and plays a real hand with the rules engine: a pass, drawing and racking, a call, and laying down the win.
 
-| Direction | In a few words |
+| Part | Choice |
 |---|---|
-| Conservatory | A glasshouse at golden hour |
-| Hydrangea House | Soft blue coastal elegance |
-| Champagne Deco | 1920s pearl, velvet and gold |
-| Midnight Garden | Candlelight, plum and moonflowers |
-| Botanical Atelier | Fine watercolor and gouache |
-| Palm Terrace | 1960s resort chic |
+| Display type | Bodoni Moda italic: hand names, what players say, the win |
+| Everything else | Jost, a Futura-like face from the same years, 13 px at the smallest |
+| Tile numbers | Bodoni Moda in its sturdy small-size cut |
+| Characters | LXGW WenKai TC, printed by the game |
+| Colors | Ivory, warm linen, coral, brass, deep sea ink; green, blue and coral inks on tiles |
+| Tile art | Traditional counts and arrangements, built from single sticks and rings |
 
-The prototype still shows the first looks. Use it for how things work, never for how they look.
+Settled as defaults unless the owner says otherwise: used tiles sorted while learning and on phones, loose at official tables on iPads and laptops; named players with habits; the name Mah Jongg.
 
 ## Rules for everything that isn't a painting
 
-For whichever direction wins. The test for every screen: would it look at home on a beautiful real table set, and could a ten-year-old still play it without help?
+The test for every screen: would it look at home on a beautiful real table set, and could a ten-year-old still play it without help?
 
 **Type**
 - Two families: one refined display face with real contrast between thick and thin, used large and seldom (title, hand names, the winning moment); one clear, quiet face for everything else.
@@ -334,7 +334,7 @@ No shared framework change is needed for this plan so far. Any that appears goes
 
 ## Choices waiting for the owner
 
-1. The look: one of the six directions, from the paintings.
+1. The look: chosen, Palm Terrace. The sample table is waiting for the owner's approval.
 2. How used tiles are shown. Recommended: sorted while learning and on phones; a loose pile at official tables on an iPad or laptop; a switch for either. (The page still shows the earlier pick.)
 3. Characters or plain computer players. Recommended: three characters whose habits match how they play.
 4. The name of the game. Recommended: Mah Jongg, with its own logo.
@@ -342,4 +342,4 @@ No shared framework change is needed for this plan so far. Any that appears goes
 
 ## Next
 
-Paintings of the six directions → the owner picks → a small moving sample of the table → art list and screens at the same time, with stand-ins.
+The owner approves the sample table → the painted pieces drop in → screens, with stand-ins where art is missing.
