@@ -87,6 +87,11 @@ export class BoardFx {
     return () => this.end(item);
   }
 
+  /** An effect is on the board right now. */
+  get playing(): boolean {
+    return this.live.size > 0;
+  }
+
   update(): void {
     const now = this.now();
     for (const item of this.live) {

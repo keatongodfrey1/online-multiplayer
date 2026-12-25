@@ -163,7 +163,8 @@ export function boardSvg(tubes: Link[], holes: Link[]): string {
     const [b] = alongCurve(c, curveLength(c) - 62, 0, 1e9);
     if (a) tubeLayer.add(a.p.y, piece("tube_top.png", a.p.x, a.p.y, cap, cap, deg(a.heading)));
     if (b) tubeLayer.add(b.p.y, piece("tube_bottom.png", b.p.x, b.p.y, cap, cap, deg(b.heading)));
-    flows.push(`<path class="sc2-tube-flow" d="${curvePath(c)}" stroke="${PAL.lightHi}" stroke-opacity="0.7" stroke-width="5" fill="none" stroke-dasharray="10 30"/>`);
+    const ys = alongCurve(c, 20, 0, 60).map((q) => q.p.y);
+    flows.push(`<path class="sc2-tube-flow" data-top="${Math.min(...ys).toFixed(0)}" data-bottom="${Math.max(...ys).toFixed(0)}" d="${curvePath(c)}" stroke="${PAL.lightHi}" stroke-opacity="0.7" stroke-width="5" fill="none" stroke-dasharray="10 30"/>`);
   }
 
   const holeStarts = new Set(holes.map((h) => h.from));

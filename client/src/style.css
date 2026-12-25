@@ -3760,7 +3760,8 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   opacity: 0.85;
 }
 .sc2-tube-flow {
-  animation: sc2-flow 0.9s linear infinite;
+  /* Stepped like the other pixel-art strips: smooth motion here costs twice the battery. */
+  animation: sc2-flow 0.9s steps(9) infinite;
 }
 @keyframes sc2-flow {
   to {
@@ -3800,7 +3801,7 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   }
 }
 .sc2-turnarrow-bob {
-  animation: sc2-bob 0.8s ease-in-out infinite;
+  animation: sc2-bob 0.8s steps(4) infinite;
 }
 @keyframes sc2-bob {
   50% {
@@ -4655,6 +4656,10 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   align-items: center;
   gap: 5px;
 }
+.sc2-standname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sc2-standings b {
   font-weight: 400;
   color: var(--warn);
@@ -4675,14 +4680,60 @@ body:has(.sc2, .sc2-screen) .fw-info-popover {
   }
 }
 @media (orientation: landscape) and (max-height: 520px) {
-  .sc2-victory-foot {
-    flex-direction: row;
-    justify-content: center;
-    gap: 16px;
-    padding-top: 30px;
+  /* A sideways phone is too short to stack them: the picture (all of VICTORY!) beside the words. */
+  .sc2-victory {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    background: #0a0a14 url("/games/spacechase2/board/bg_space_far_portrait.webp") center / cover;
   }
-  .sc2-victory-foot > :is(p, .sc2-standings) {
-    display: none;
+  .sc2-victory-scene {
+    position: relative;
+    left: auto;
+    height: 100vh;
+    height: 100dvh;
+    min-width: 0;
+    aspect-ratio: 1.04;
+    transform: none;
+    background-size: auto 100%;
+    -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent);
+    mask-image: linear-gradient(90deg, #000 92%, transparent);
+  }
+  .sc2-winner {
+    width: 29%;
+  }
+  .sc2-firework {
+    width: 32%;
+  }
+  .sc2-victory-foot {
+    position: relative;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px max(12px, env(safe-area-inset-right)) 6px 6px;
+    background: none;
+  }
+  .sc2-result-name {
+    font-size: clamp(1.4rem, 4vw, 2.2rem);
+    line-height: 1;
+    overflow-wrap: anywhere;
+  }
+  .sc2-victory-foot p {
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+  .sc2-standings {
+    display: grid;
+    grid-template-columns: minmax(0, max-content);
+    gap: 1px;
+    max-width: 100%;
+  }
+  .sc2-standings li {
+    max-width: 100%;
+    white-space: nowrap;
+    line-height: 1.2;
+  }
+  .sc2-standings .sc2-thumb {
+    width: 24px;
+    height: 24px;
   }
 }
 
