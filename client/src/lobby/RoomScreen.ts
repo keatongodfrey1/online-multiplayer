@@ -4,11 +4,12 @@
  *  - lobby: live roster, host start/kick controls
  *  - playing: hands the #game-root element to the game's view
  *  - ended: result banner + rematch votes
- *  - "Reconnecting..." overlay during connection drops
+ *  - "Reconnecting..." overlay during connection drops, and a way back in if
+ *    that fails (never a silent trip to the home screen)
  *
  * All of it renders from BaseState, so it works for every game.
  */
-import type { Room } from "@colyseus/sdk";
+import { CloseCode, type Room } from "@colyseus/sdk";
 import {
   type BasePlayer,
   type BaseState,
@@ -24,6 +25,8 @@ import { escapeAttr, escapeHtml } from "../framework/dom.js";
 export interface RoomScreenHandlers {
   /** Player chose to leave (or was kicked / room closed). */
   onExit(notice?: string): void;
+  /** Try to get back in after the connection was lost. Resolves to a function that shows the game. */
+  rejoin(): Promise<() => void>;
 }
 
 /** Avatar background colours, picked by seat so a player's colour is stable. */
@@ -59,7 +62,7 @@ export class RoomScreen {
         </header>`}
         <div id="phase-root"></div>
         <div id="reconnect-overlay" class="overlay" hidden>
-          <div class="overlay-box">Reconnecting&hellip;</div>
+          <div class="overlay-box" role="alertdialog" aria-label="Connection"></div>
         </div>
       </div>
     `;
@@ -76,7 +79,7 @@ export class RoomScreen {
     // A genuine connection drop shows the overlay - unless we are deliberately
     // leaving, in which case we are already on our way home.
     this.room.onDrop(() => {
-      if (!this.leaving) this.setOverlay(true);
+      if (!this.leaving) this.showReconnecting();
     });
     this.room.onReconnect(() => {
       this.setOverlay(false);
@@ -96,7 +99,10 @@ export class RoomScreen {
       this.exitToHome("You were removed from the game by the host.")
     );
 
-    this.room.onLeave(() => this.exitToHome());
+    this.room.onLeave((code) => {
+      if (code === CloseCode.CONSENTED || code === CloseCode.NORMAL_CLOSURE) this.exitToHome();
+      else if (!this.leaving) this.showLost();
+    });
 
     this.render();
   }
@@ -118,6 +124,40 @@ export class RoomScreen {
     void this.room.leave(true);
     this.teardownView();
     this.handlers.onExit(notice);
+  }
+
+  private showReconnecting(): void {
+    const box = this.setOverlay(true);
+    if (!box || box.dataset.state === "reconnecting") return;
+    box.dataset.state = "reconnecting";
+    box.innerHTML = `<p>Reconnecting&hellip;</p><button class="subtle">Leave</button>`;
+    box.querySelector("button")!.addEventListener("click", () => this.exitToHome());
+  }
+
+  /** The page has stopped trying. Say so, and offer the way back in. */
+  private showLost(problem = ""): void {
+    const box = this.setOverlay(true);
+    if (!box) return;
+    box.dataset.state = "lost";
+    box.innerHTML = `<p><b>You lost the connection.</b></p>
+      <p>${problem ? escapeHtml(problem) : `Check your internet, then get back into game ${escapeHtml(this.room.roomId)}.`}</p>
+      <div class="overlay-btns"><button class="primary" data-lost="rejoin">Rejoin</button><button class="subtle" data-lost="leave">Leave</button></div>`;
+    box.querySelector('[data-lost="leave"]')!.addEventListener("click", () => this.exitToHome());
+    const again = box.querySelector<HTMLButtonElement>('[data-lost="rejoin"]')!;
+    again.focus();
+    again.addEventListener("click", async () => {
+      again.disabled = true;
+      again.textContent = "Rejoining…";
+      try {
+        const enter = await this.handlers.rejoin();
+        if (this.leaving) return;
+        this.leaving = true;
+        this.teardownView();
+        enter();
+      } catch (error) {
+        if (!this.leaving) this.showLost((error as Error).message);
+      }
+    });
   }
 
   /** Full re-render of the phase area; cheap at lobby scale. */
@@ -414,9 +454,14 @@ export class RoomScreen {
     return players.sort((a, b) => a.seat - b.seat);
   }
 
-  private setOverlay(visible: boolean): void {
+  /** Returns the box inside it, for the message. */
+  private setOverlay(visible: boolean): HTMLElement | null {
     const overlay = this.root?.querySelector<HTMLElement>("#reconnect-overlay");
-    if (overlay) overlay.hidden = !visible;
+    if (!overlay) return null;
+    overlay.hidden = !visible;
+    const box = overlay.querySelector<HTMLElement>(".overlay-box");
+    if (!visible && box) delete box.dataset.state;
+    return box;
   }
 
   private teardownView(): void {

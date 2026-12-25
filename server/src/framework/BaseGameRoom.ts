@@ -119,7 +119,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
    */
   protected onPlayerJoinedMidGame(player: BasePlayer): void {
     if (!this.supportsReclaim) return;
-    const seatIndex = this.findReclaimableSeat();
+    const seatIndex = this.findReclaimableSeat(player);
     if (seatIndex < 0) {
       // onJoin already inserted the player; undo it and reject so the SDK
       // surfaces a friendly home-screen message instead of a half-join.
@@ -157,6 +157,19 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     return this.state.players.size - humans.length === requiredBots;
   }
 
+  /** Fewest players a start needs. A game may let a loaded save start with fewer. */
+  protected playersToStart(): number {
+    return this.minPlayers;
+  }
+  /**
+   * Someone left for good mid-game: is that the end of it? By default a game
+   * below minPlayers is over. A game that flies on without them (a computer
+   * takes the seat) can override this.
+   */
+  protected endsWhenPlayerLeaves(): boolean {
+    return this.state.players.size < this.minPlayers;
+  }
+
   // ---- save/resume hooks (reached only when supportsSaves) ---------------
   /** Build the save blob for the host to store (null = not saveable now). */
   protected serializeSave(): object | null {
@@ -182,8 +195,8 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   protected onBotRemoved(sessionId: string): void {}
 
   // ---- seat-reclaim hooks (reached only when supportsReclaim) ------------
-  /** Engine-seat index of a seat a newcomer may take over, or -1 if none. */
-  protected findReclaimableSeat(): number {
+  /** Engine-seat index of a seat this newcomer may take over (their own by name, ideally), or -1 if none. */
+  protected findReclaimableSeat(newcomer?: BasePlayer): number {
     return -1;
   }
   /** Bind the newcomer to the seat (rebind mappings, re-grant private view). */
@@ -326,7 +339,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   /**
    * The page's own automatic reconnect comes here without the check above. If the
    * signal vanished without a goodbye, the old connection still looks open (we
-   * can't ping it, see app.config.ts), and Colyseus would wait 15 seconds for it
+   * can't ping it, see transport.ts), and Colyseus would wait 15 seconds for it
    * to close and then give up. The token proves it's the same player, so let the
    * old one go now. No MOVED message: this is the same page coming back.
    */
@@ -464,7 +477,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
   private handleStart(client: Client): void {
     if (this.state.phase !== Phase.LOBBY) return;
     if (client.sessionId !== this.state.hostSessionId) return;
-    if (this.state.players.size < this.minPlayers) return;
+    if (this.state.players.size < this.playersToStart()) return;
     if (!this.canStartGame()) return;
     this.startGame();
   }
@@ -608,10 +621,7 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
 
     this.onPlayerLeftForGood(player);
 
-    if (
-      this.state.phase === Phase.PLAYING &&
-      this.state.players.size < this.minPlayers
-    ) {
+    if (this.state.phase === Phase.PLAYING && this.endsWhenPlayerLeaves()) {
       this.endGame(EndReason.ABANDONED);
     }
     // A pending rematch may now be unanimous among the remaining players.

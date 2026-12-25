@@ -552,7 +552,17 @@ function execStep(s: GameState, step: Step, ev: Ev): void {
       }
       const from = p.position;
       const to = Math.min(SC2_FINISH, Math.max(0, from + delta));
-      if (to === from) return;
+      if (to === from) {
+        // Say so instead of doing nothing in silence. An "everyone goes back" card
+        // speaks up only when it moved nobody at all.
+        if (delta < 0 && from <= 0 && step.card !== undefined) {
+          if (step.batch === undefined) ev.push(noEffect(p.id, step.card, "on_start"));
+          else if (!s.queue.some((q) => "batch" in q && q.batch === step.batch) && !ev.some((e) => e.type === "MOVE" || e.type === "BLOCK")) {
+            ev.push(noEffect(p.id, step.card, "all_on_start"));
+          }
+        }
+        return;
+      }
       p.position = to;
       ev.push(moveEvent(p, from, step, step.reason));
       if (to >= SC2_FINISH) return endGame(s, p.id, "finish", ev);
@@ -566,7 +576,7 @@ function execStep(s: GameState, step: Step, ev: Ev): void {
       const from = p.position;
       const to = Math.min(SC2_FINISH, Math.max(0, step.dest));
       if (to === from) {
-        const e: GameEvent = { type: "NO_EFFECT", player: p.id, reason: `already on space ${to}` };
+        const e: GameEvent = { type: "NO_EFFECT", player: p.id, reason: to <= 0 ? "on_start" : `already on space ${to}` };
         if (step.card !== undefined) e.card = step.card;
         ev.push(e);
         return;
@@ -594,6 +604,11 @@ function execStep(s: GameState, step: Step, ev: Ev): void {
       const a = findPlayer(s, step.player);
       const b = findPlayer(s, step.target);
       if (!a || !b || a.gone || b.gone) return;
+      if (a.position === b.position) {
+        // Only possible on Start: nothing to swap, so no big scene.
+        if (step.card !== undefined) ev.push(noEffect(a.id, step.card, "both_on_start"));
+        return;
+      }
       const e: GameEvent = { type: "SWAP", player: a.id, target: b.id, playerFrom: a.position, targetFrom: b.position };
       if (step.card !== undefined) e.card = step.card;
       if (step.ability !== undefined) e.ability = step.ability;
@@ -1066,24 +1081,31 @@ export function playersToAct(s: GameState): PlayerId[] {
 
 /**
  * What to do for a player whose choice timer ran out: roll when it's a
- * roll/draw choice; otherwise a safe default (go yourself on "you or send"
- * cards, the first other player for attacks, the shield prompt's default).
+ * roll/draw choice; otherwise a safe default. On "you or send" cards that is
+ * going yourself, but only when it moves you forward; everywhere else a random
+ * other player (`rng`), and the shield prompt's own default.
  */
-export function defaultAction(s: GameState, playerId: PlayerId): Action | null {
+export function defaultAction(s: GameState, playerId: PlayerId, rng: () => number = () => 0): Action | null {
   if (s.phase === "rolloff") return s.rolloff.pending.includes(playerId) ? { type: "ROLLOFF", playerId } : null;
   const aw = s.awaiting;
   if (s.phase !== "playing" || !aw || aw.playerId !== playerId) return null;
+  const pick = (n: number) => Math.min(n - 1, Math.floor(rng() * n));
   switch (aw.kind) {
     case "action":
     case "roll":
       return { type: "ROLL", playerId };
     case "choose_player": {
-      if (aw.destination !== undefined && aw.eligible.includes(playerId)) return { type: "CHOOSE_PLAYER", playerId, targetId: playerId };
-      const t = aw.eligible.find((x) => x !== playerId) ?? aw.eligible[0]!;
-      return { type: "CHOOSE_PLAYER", playerId, targetId: t };
+      const others = aw.eligible.filter((x) => x !== playerId);
+      // "You go, or send someone": go only if it helps. Never pick yourself for a bad thing.
+      const helps = aw.destination !== undefined && aw.eligible.includes(playerId) && aw.destination > getPlayer(s, playerId).position;
+      const targetId = helps || others.length === 0 ? (helps ? playerId : aw.eligible[0]!) : others[pick(others.length)]!;
+      return { type: "CHOOSE_PLAYER", playerId, targetId };
     }
     case "choose_players": {
-      const pref = [...aw.eligible.filter((x) => x !== playerId), ...aw.eligible.filter((x) => x === playerId)];
+      const others = aw.eligible.filter((x) => x !== playerId);
+      const pref: PlayerId[] = [];
+      while (others.length) pref.push(...others.splice(pick(others.length), 1));
+      pref.push(...aw.eligible.filter((x) => x === playerId));
       return { type: "CHOOSE_PLAYERS", playerId, targetIds: pref.slice(0, aw.count) };
     }
     case "choose_option":

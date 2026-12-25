@@ -1,8 +1,9 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
-import { defineRoom, defineServer, monitor, playground, WebSocketTransport } from "colyseus";
+import { defineRoom, defineServer, monitor, playground } from "colyseus";
 import { ARENA, CATAN, PAPERIO, PERFECT_PALACE, SPACE_CHASE, SPACE_CHASE_2, SPLENDOR, TICTACTOE, WATER_FIGHT } from "@backbone/shared";
+import { makeTransport } from "./transport.js";
 import { ArenaRoom } from "./games/arena/ArenaRoom.js";
 import { CatanRoom } from "./games/catan/CatanRoom.js";
 import { PaperIoRoom } from "./games/paperio/PaperIoRoom.js";
@@ -22,20 +23,8 @@ const clientDist = path.resolve(
 );
 
 const server = defineServer({
-  /**
-   * WebSocket keepalive. Colyseus's default transport probes liveness with
-   * WebSocket-level ping/pong *control frames* (every 3s) and terminates any
-   * client that misses two pongs (~9s). Render's proxy does not relay those
-   * control frames, so in production the server wrongly decides every client
-   * is unresponsive and disconnects it a few seconds after it connects - an
-   * instant, unrecoverable "Reconnecting..." for everyone. Disabling the
-   * control-frame check (pingInterval: 0) stops the false terminations; the
-   * connection is instead kept warm by app-level (data-frame) heartbeats that
-   * proxies DO relay, sent in BOTH directions on a short interval - see
-   * ConnectionMsg in shared/protocol.ts (client->server) and BaseGameRoom's
-   * keepAlive broadcast (server->client).
-   */
-  transport: new WebSocketTransport({ pingInterval: 0 }),
+  /** Keepalive and message size: see transport.ts. */
+  transport: makeTransport(),
 
   /**
    * Game rooms. Every game registers itself here with one line - see
