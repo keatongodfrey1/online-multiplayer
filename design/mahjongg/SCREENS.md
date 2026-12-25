@@ -114,7 +114,7 @@ Computers never pretend to be people: the place card says "computer". No cheatin
 
 # Art
 
-## First run (already with the owner)
+## First run (done, in the sample)
 
 terrace_wide, terrace_tall, tile_front, tile_back, rack, art_bird, art_flower, art_joker, art_pieces, ui_pieces.
 
@@ -138,6 +138,7 @@ In order of how much they matter. All in the light, materials and brushwork of `
 Notes for the prompt:
 - 2 to 5 must be the same place as the chosen painting: same awning, tiles, planters and sea.
 - 4 and 5 should line up with `terrace_wide` and `terrace_tall`, so the light can change slowly without anything moving.
+- 5 (and any new upright terrace): far table edge about a sixth of the way down, awning and sea above it. The first `terrace_tall` has it more than a third down, which leaves too little table on a phone.
 - 1, 4 and 5 need the far edge of the table empty: Otis's rack stands there.
 - 6 to 8: everyday clothes of about 1962, different family backgrounds, painted with dignity. No costumes, no cigarettes or drinks.
 - 9 and 10: seen from slightly above, light from the upper left, soft short shadows that can be cut away, clear gaps, nothing cropped. Blank, because the game prints all words, pips and numbers.
