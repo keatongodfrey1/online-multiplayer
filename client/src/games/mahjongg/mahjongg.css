@@ -380,3 +380,9 @@ body:has(.mj) .overlay-box button.primary { border-image-source:url(/games/mahjo
 .mj .ask { gap:4px;padding:6px 0 }.mj .ask>h1 { font-size:24px;padding:0 58px }
 .mj .pick { padding:26px 30px 22px;gap:4px }.mj .pick .art { min-height:58px }.mj .pick h2 { font-size:25px }.mj .pick .say { line-height:1.28 }
 }
+/* The winning hand needs the middle of the table: on a wide screen the side players' groups step back. A tap on a player still shows them. */
+.mj .big.over .under .exs { opacity:0;transition:opacity .5s }
+@media(max-width:620px) { .mj .scorecard .paper { padding-left:42px;padding-right:42px } }
+.mj .over:not(.big) .nm em { display:none }
+.mj .over:not(.big) .nm:has(em) { padding-right:5px }
+.mj .totals li span { white-space:nowrap }

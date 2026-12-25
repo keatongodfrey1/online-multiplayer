@@ -214,7 +214,7 @@ export function overHtml(p: Plan, pic: Picture, fresh: boolean, buttons: string,
     const text = r.kind === "WALL" ? "The tiles ran out and nobody won, so nobody pays." : `Only ${r.alive === pic.me ? "you are" : `${escapeHtml(names[r.alive]!)} is`} still in. ${escapeHtml(whoPays(r, names, pic.me))}`;
     return `<div class="win quiet ${fresh ? "" : "still"}" style="--big:${big * 0.8}px;top:${top}px;bottom:${bottom}px"><h1>${title}</h1><div class="orn"></div><div class="tale">${text}${note ? `<br>${note}` : ""}</div><div class="go">${buttons}</div></div>`;
   }
-  const tw = shape === "tall" ? Math.min(46, (p.W - 46) / 7.5, ((p.H - top - big - 210) / 3 - 12) / 1.25) : shape === "low" ? Math.min(48, (p.W - 60) / 16) : shape === "ipad" ? Math.min(72, (p.W - 90) / 7.6) : Math.min(64, (p.W * 0.72) / 15.5, p.H * 0.085);
+  const tw = shape === "tall" ? Math.min(46, (p.W - 46) / 7.5, ((p.H - top - big - 240) / 3 - 12) / 1.25) : shape === "low" ? Math.min(48, (p.W - 60) / 16) : shape === "ipad" ? Math.min(72, (p.W - 90) / 7.6) : Math.min(64, (p.W * 0.68) / 15.5, p.H * 0.085);
   let i = 0;
   const hand = w.groups.map((g) => `<span class="grp">${Array.from({ length: g.count }, (_, k) => tileHtml(k < g.count - g.jokers ? g.tile : M.JOKER, { face: "p", lie: true, style: `--i:${i++}` })).join("")}</span>`).join("");
   const petals = Array.from({ length: 12 }, (_, k) => `<i class="petal" style="left:${(k * 37 + 9) % 100}%;--s:${9 + ((k * 5) % 8)}px;--d:${(9 + ((k * 1.7) % 6)).toFixed(1)}s;--l:${((k * 1.9) % 9).toFixed(1)}s;--x:${(k % 2 ? -1 : 1) * (40 + ((k * 13) % 70))}px"></i>`).join("");
