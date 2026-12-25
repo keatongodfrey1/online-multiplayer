@@ -475,6 +475,17 @@ describe("mah jongg room", function () {
     assert.equal(room.state.config.hands, 8);
   });
 
+  it("everybody picks their own emblem, and only a real one", async () => {
+    const room = (await colyseus.createRoom(MAHJONGG, {})) as any;
+    const ann: any = await colyseus.connectTo(room, { nickname: "Ann" });
+    const ben: any = await colyseus.connectTo(room, { nickname: "Ben" });
+    ann.send(MahjonggMsg.EMBLEM, { tile: 5 });
+    ann.send(MahjonggMsg.EMBLEM, null);
+    ben.send(MahjonggMsg.EMBLEM, { tile: 33 });
+    await until(() => room.state.players.get(ben.sessionId).emblem === 33);
+    assert.equal(room.state.players.get(ann.sessionId).emblem, 34);
+  });
+
   it("the host saves mid-game and opens it at a new table", async () => {
     const { room, people: [ann] } = await start(["Ann"], { hands: 4, clock: "relaxed", level: "hard" });
     await play(room, [ann], () => room.engine!.discards.length > 5);

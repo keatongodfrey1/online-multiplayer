@@ -1,0 +1,165 @@
+/** The front door: the terrace, "Sit down", what brings you here, your name and emblem, or a friend's code. */
+import "./mahjongg.css";
+import { MAHJONGG_EMBLEMS, MahjonggEngine as M, NICKNAME_MAX_LENGTH } from "@backbone/shared";
+import { escapeAttr, escapeHtml } from "../../framework/dom.js";
+import type { TitleScreenContext } from "../../framework/GameView.js";
+import { type Choice, chooserHtml, wireReel } from "./chooser.js";
+import { row, terrace, topBar } from "./front.js";
+import { prefs, setPrefs } from "./prefs.js";
+import { keptTable, keptTables, type Plan, planTable } from "./saves.js";
+import { btn, round } from "./scene.js";
+import { helpSheet } from "./sheets.js";
+import { tileHtml } from "./tiles.js";
+
+type Page = "title" | "menu" | "name" | "code" | "opening";
+const LAST = "mahjongg:last";
+const lastWish = (): string => {
+  try {
+    return localStorage.getItem(LAST) ?? "learn";
+  } catch {
+    return "learn";
+  }
+};
+
+export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () => void {
+  let closed = false;
+  let page: Page = ctx.startAt === "title" && !ctx.lostCode ? "title" : "menu";
+  let name = ctx.nickname;
+  let code = "";
+  let error = ctx.notice ?? "";
+  let wish = "";
+  let reel = { move: (_: number) => undefined as void };
+  let help = "";
+  const kept = (ctx.lostCode ? keptTable(ctx.lostCode) : undefined) ?? keptTables()[0];
+
+  const el = document.createElement("div");
+  el.className = "mj front";
+  root.appendChild(el);
+
+  const alert = () => `<p class="oops" role="alert">${escapeHtml(error)}</p>`;
+  const menu = (): Choice[] => [
+    ...(kept ? [{ id: "open", name: "Your table is still set", text: escapeHtml(kept.label), art: row([28, 30, 29, 27]), go: "Sit down again" }] : []),
+    { id: "learn", name: "Teach me", text: "Never played? Start here. A quiet table with a small card, and a coach who explains as you go.", art: row([0, 13, 22]), go: "Teach me" },
+    { id: "table", name: "Set a table", text: "With friends, with three computers, or some of each.", art: row([34, 35, 32, 31]), go: "Set a table" },
+    { id: "join", name: "Join a friend", text: "They have a code of four letters.", art: row([27, 28, 29, 30], 42), go: "I have a code" },
+  ];
+  const PAGES: Record<Page, () => string> = {
+    title: () => `<main class="hello"><h1>Mah Jongg</h1><div class="orn"></div>${row([33, 0, 34, 32, 31], 58)}${btn("in", "Sit down", "main")}${alert()}<p class="fine">Our own game and our own cards. Not affiliated with the National Mah Jongg League.</p></main>${topBar("Back to the arcade", false)}`,
+    menu: () => `${chooserHtml("What brings you here?", menu(), "wish")}${alert()}<button type="button" class="iam" data-go="rename">${name ? `${tileHtml(prefs().emblem, { face: "p", quiet: true })}<span>You are <b>${escapeHtml(name)}</b></span>` : "<span>Your name</span>"}</button>${topBar("Back to the arcade")}`,
+    name: () => `<form class="paperform"><h1>Your place card</h1><label for="mj-name">Your name</label>
+        <input id="mj-name" name="name" maxlength="${NICKNAME_MAX_LENGTH}" autocomplete="off" value="${escapeAttr(name)}">
+        <p id="mj-em">Your tile</p><div class="emblems" role="group" aria-labelledby="mj-em">${MAHJONGG_EMBLEMS.map((t) => `<button type="button" data-go="emblem" data-v="${t}" aria-pressed="${t === prefs().emblem}" aria-label="${M.tileName(t)}">${tileHtml(t, { face: "p", quiet: true })}</button>`).join("")}</div>
+        ${alert()}<button type="submit" class="btn main">${wish ? "Go on" : "That's me"}</button></form>${topBar("Back")}`,
+    code: () => `<form class="paperform"><h1>Join a friend</h1><label for="mj-code">The four letters on their invitation</label>
+        <input id="mj-code" class="code" name="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${escapeAttr(code)}">
+        ${alert()}<button type="submit" class="btn main">Join the table</button></form>${topBar("Back")}`,
+    opening: () => `<main class="hello wait"><div class="shuffle">${row([-1, -1, -1, -1], 44)}</div><p aria-live="polite">${wish === "join" ? "Finding your friend's table" : "Setting the table"}</p></main>`,
+  };
+
+  const show = (to: Page): void => {
+    page = to;
+    el.innerHTML = terrace(to) + PAGES[to]() + (help ? `<div class="sheet"><div role="dialog" aria-modal="true" aria-label="Quick help"><div class="paper">${helpSheet(help)}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>` : "");
+    if (to === "menu") reel = wireReel(el, kept && !wish ? "open" : wish || lastWish());
+    const input = el.querySelector("input");
+    if (input && !help) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  };
+  const go = (to: Page): void => {
+    error = "";
+    show(to);
+  };
+
+  const enter = async (): Promise<void> => {
+    if (!name) return go("name");
+    const joining = wish === "join";
+    if (joining && code.length !== 4) return go("code");
+    show("opening");
+    try {
+      const p: Plan = wish === "open" && kept ? { do: "open", code: kept.id } : wish === "learn" ? { do: "learn" } : { do: "table" };
+      planTable(joining ? null : p);
+      await (joining ? ctx.join(code, name) : ctx.create(name));
+    } catch (e) {
+      planTable(null);
+      if (closed) return;
+      error = (e as Error).message || "Something went wrong. Try again.";
+      show(joining ? "code" : "menu");
+    }
+  };
+
+  const press = (d: DOMStringMap): void => {
+    const { go: what, v = "" } = d;
+    switch (what) {
+      case "in":
+        return go("menu");
+      case "prev":
+      case "next":
+        return reel.move(what === "next" ? 1 : -1);
+      case "wish":
+        wish = v;
+        try {
+          if (v !== "open") localStorage.setItem(LAST, v === "learn" ? "table" : v);
+        } catch {
+          // it opens on "Teach me" again
+        }
+        if (v === "learn") setPrefs({ coach: "guide" });
+        return void enter();
+      case "rename":
+        wish = "";
+        return go("name");
+      case "emblem":
+        name = el.querySelector<HTMLInputElement>("#mj-name")?.value.trim() ?? name;
+        setPrefs({ emblem: Number(v) });
+        return show("name");
+      case "help":
+      case "helppage":
+        help = v || "turn";
+        return show(page);
+      case "close":
+        help = "";
+        return show(page);
+      case "back":
+        if (page === "title" || page === "menu") return ctx.quit();
+        wish = "";
+        return go("menu");
+    }
+  };
+
+  el.addEventListener("click", (ev) => {
+    const b = (ev.target as HTMLElement).closest<HTMLElement>("[data-go]");
+    if (b) press(b.dataset);
+    else if (page === "title") press({ go: "in" });
+    else if (help && !(ev.target as HTMLElement).closest(".sheet > div")) press({ go: "close" });
+  });
+  el.addEventListener("input", (ev) => {
+    const input = ev.target as HTMLInputElement;
+    if (input.id === "mj-code") code = input.value = input.value.toUpperCase().replace(/[^A-Z]/g, "");
+    else name = input.value.trim();
+  });
+  el.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (page === "name") {
+      if (!name) {
+        error = "Write your name first.";
+        return show("name");
+      }
+      if (!wish) return go("menu");
+    } else if (code.length !== 4) {
+      error = "A code has four letters, like KXRT.";
+      return show("code");
+    }
+    void enter();
+  });
+  const onKey = (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape") press({ go: help ? "close" : "back" });
+    else if (page === "menu" && !help && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) reel.move(ev.key === "ArrowRight" ? 1 : -1);
+  };
+  document.addEventListener("keydown", onKey);
+  show(page);
+  return () => {
+    closed = true;
+    document.removeEventListener("keydown", onKey);
+    el.remove();
+  };
+}

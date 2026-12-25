@@ -43,6 +43,8 @@ export const MahjonggMsg = {
   LOOK_BACK: "mahjongg/lookBack",
   /** Everybody at a table with a secret card, in the lobby: { have: boolean } "I own this card". */
   OWN_CARD: "mahjongg/ownCard",
+  /** Yourself, any time. Payload: { tile }: the tile that stands for you, one of MAHJONGG_EMBLEMS. */
+  EMBLEM: "mahjongg/emblem",
 } as const;
 
 export type MahjonggLevel = "easy" | "medium" | "hard";
@@ -51,6 +53,9 @@ export const MAHJONGG_LEVELS: readonly MahjonggLevel[] = ["easy", "medium", "har
 export const MAHJONGG_CLOCKS = { none: 0, relaxed: 60, quick: 25 } as const;
 export type MahjonggClock = keyof typeof MAHJONGG_CLOCKS;
 export const MAHJONGG_HANDS: readonly number[] = [1, 4, 8, 16];
+
+/** Tiles somebody can have as their emblem: flower, 1 bam, joker, soap, 1 dot, green, red, east. */
+export const MAHJONGG_EMBLEMS: readonly number[] = [34, 0, 35, 33, 18, 31, 32, 28];
 
 export interface MahjonggConfig {
   cardId: string;
@@ -88,6 +93,8 @@ export class MahjonggPlayer extends BasePlayer {
   @type("string") ask: "all" | "helpful" = "all";
   /** Has said that they own the League card this table plays with. */
   @type("boolean") hasCard = false;
+  /** Their emblem: a tile kind from MAHJONGG_EMBLEMS. */
+  @type("uint8") emblem = 34;
 }
 
 export class MahjonggExposure extends Schema {

@@ -1,3 +1,3 @@
 const {chromium}=require('playwright');(async()=>{require('fs').mkdirSync(__dirname+'/shots',{recursive:true});const b=await chromium.launch({proxy:{server:process.env.HTTPS_PROXY}});const p=await b.newPage({viewport:{width:2160,height:1200}});p.on('pageerror',e=>console.log(e.message));
-await p.goto('file://'+__dirname+'/sprites.html',{waitUntil:'networkidle'});await p.evaluate(()=>document.fonts.ready);await p.waitForTimeout(300);
+await p.goto('file://'+__dirname+'/sprites.html',{waitUntil:'networkidle'});await p.evaluate(()=>document.fonts.ready);await p.waitForTimeout(2500);
 for(const k of ['p','l','m'])await p.locator('#'+k).screenshot({path:__dirname+`/shots/face_${k}.png`,omitBackground:true});for(const k of ['fronds'])await p.locator('#'+k).screenshot({path:__dirname+`/shots/body_${k}.png`,omitBackground:true});await b.close()})()

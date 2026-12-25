@@ -1,6 +1,6 @@
 # Mah Jongg: every screen, and the art it needs
 
-Status: plan, Dec 25, 2026. **Nothing here is built until the owner approves the Palm Terrace sample table.** Rules for how things look are in `DESIGN.md`; what the server offers is in `shared/src/games/mahjongg/index.ts` on the rules branch.
+Status, Dec 25, 2026: the owner approved the Palm Terrace sample. **Steps 1 and 2 of "Building it" are built** (`client/src/games/mahjongg/`), with stand-ins for the second art run. The game stays out of the live arcade until steps 1 to 4 are done. Rules for how things look are in `DESIGN.md`; what the server offers is in `shared/src/games/mahjongg/index.ts` on the rules branch.
 
 One idea holds it together: **an afternoon at the terrace.** You arrive, you're handed an invitation, you sit down with a place card in front of you, you play while the light changes, and you go home with your score card. Every menu is a piece of 1960s resort stationery lying on that table, never a panel on a page.
 
@@ -154,6 +154,14 @@ The name (set in Bodoni Moda, as in the sample), every tile face, walls, buttons
 Tile on cloth, tile on rack, a soft shuffle, dice on wood, a small bell for Wait, one clear note for your turn, surf far away. All quiet, all off with one switch.
 
 # Building it
+
+How the table works, for whoever continues: the server's events wait in a queue and `TableView.ts` plays them one by one. `picture.ts` holds what is on the screen, and after the last event it is made equal to the state. `layout.ts` says where everything lies for each kind of screen, `controls.ts` what I may do now, `coach.ts` what the coach says, `scene.ts` and `sheets.ts` draw. All but the last two and `TableView.ts` are tested without a screen in `server/test/mahjonggScreens.test.ts`.
+
+Different from the plan above, on purpose:
+- "Teach me" opens a quiet learning table with the coach until the lessons exist (step 4).
+- A free chair says who will play there, and one choice sets how all of them play. A computer that already sits down can be set by itself.
+- A drawn tile lies in front of you for a moment and then goes on the rack by itself. A tap makes it go at once.
+- Leaving a table alone offers "Keep it for later"; pausing keeps a copy too. It waits first on the menu as "Your table is still set".
 
 1. The table on the real room, replacing `PlainView.ts`, with the painted pieces from the first run.
 2. Arriving, setting a table, the lobby, results: a whole game with friends and computers.

@@ -16,7 +16,7 @@ import { randomBytes } from "node:crypto";
 import type { Client } from "colyseus";
 import type { Delayed } from "@colyseus/timer";
 import {
-  EndReason, MAHJONGG_CLOCKS, MAHJONGG_HANDS, MAHJONGG_LEVELS, MahjonggDiscard, MahjonggEngine as M, MahjonggEvent, MahjonggExposure,
+  EndReason, MAHJONGG_CLOCKS, MAHJONGG_EMBLEMS, MAHJONGG_HANDS, MAHJONGG_LEVELS, MahjonggDiscard, MahjonggEngine as M, MahjonggEvent, MahjonggExposure,
   type MahjonggClock, type MahjonggLevel, type MahjonggLookBack, type MahjonggMine, MahjonggMsg, MahjonggPlayer, MahjonggSeat, MahjonggState, Phase, type SeatOption,
 } from "@backbone/shared";
 import { BaseGameRoom } from "../../framework/BaseGameRoom.js";
@@ -65,7 +65,7 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
   override allowLateJoin = true;
   override supportsReclaim = true;
   protected override supportsSaves = true;
-  protected override botNicknames = ["Opal", "Jade", "Willow", "Clover", "Pearl", "Maple"];
+  protected override botNicknames = ["Junie", "Mae", "Otis", "Pearl", "Clover", "Maple"];
 
   /** Server only: racks, wall and all. */
   public engine: M.GameState | null = null;
@@ -128,6 +128,7 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
     this.onMessage(MahjonggMsg.HELP, (client) => this.handleHelp(client));
     this.onMessage(MahjonggMsg.LOOK_BACK, (client) => this.handleLookBack(client));
     this.onMessage(MahjonggMsg.OWN_CARD, (client, payload) => this.handleOwnCard(client, payload));
+    this.onMessage(MahjonggMsg.EMBLEM, (client, payload) => this.handleEmblem(client, payload));
     this.state.canSave = canSave();
     this.state.secretCards = JSON.stringify(M.listSecretCards());
   }
@@ -163,6 +164,12 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
     if (!player || (ask !== "all" && ask !== "helpful")) return;
     player.ask = ask;
     if (this.playing()) this.refresh();
+  }
+
+  private handleEmblem(client: Client, payload: unknown): void {
+    const player = this.state.players.get(client.sessionId) as MahjonggPlayer | undefined;
+    const tile = (payload as { tile?: unknown } | null)?.tile;
+    if (player && MAHJONGG_EMBLEMS.includes(tile as number)) player.emblem = tile as number;
   }
 
   private handleOwnCard(client: Client, payload: unknown): void {
