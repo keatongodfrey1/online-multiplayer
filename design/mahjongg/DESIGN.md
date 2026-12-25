@@ -12,7 +12,7 @@ Open `prototype/index.html` through any local web server to try the ideas: a pla
 4. The card of winning hands is a tool you can sort, filter and pin, not a wall of numbers.
 5. The game never hides what happened, and never uses hidden tiles to help anyone.
 
-Not affiliated with the National Mah Jongg League; the game says so on its title, on the card screen and on the printed sheet. Points only, never money. Never copy any published card, its layout or its colors.
+Not affiliated with the National Mah Jongg League; the game says so on its title, on the card screen and on the printed sheet. Points only, never money. Our own card never copies a published card, its hands, layout or colors.
 
 ## Official game, help on top
 
@@ -122,33 +122,20 @@ The owner's direction: "Our card should be as close to the league card as possib
 
 ## Two kinds of table
 
-The owner wants both in the first complete version: our own cards, and a table where everyone uses a League card they bought.
+The owner wants both in the first complete version: our own cards, and a table where everyone holds a League card they bought.
 
 **Choosing.** One question when a table is made, two big cards to swipe between:
 
 - **Play with our card.** "The game shows every winning hand and can help you choose. Computer players can join."
-- **Play with your own League cards.** "Each person needs a card they bought from the National Mah Jongg League. The game never sees or shows its hands. You read your own card, and the table checks a win together." Everybody who joins confirms "I have my card" before the deal.
+- **Play with your own League cards.** "Each person needs a card they bought from the National Mah Jongg League. The game never shows its hands. You read your own card, and the coach can point you to the right place on it." Everybody who joins confirms "I have my card" before the deal.
 
-**Winning there.** It should feel like laying your hand down, not filling in a form.
+**The bridge.** After a few wins with our cards, a short lesson: what stays the same (14 tiles, groups, one color for one suit, where jokers fit), what is new (many more hands in small print, notes beside lines, X or C, a new card each year), and what is now up to you (you find the line yourself). It uses our own hands as examples and never shows or describes a League hand. A no-help game with our card is the last step before it.
 
-1. The winner's 14 tiles come forward. They tap between tiles to split them into groups, as on their card, and set the points with − and +.
-2. The game checks only what it can know without the card: 14 tiles, groups already showing stay as they are, no joker in a pair or single.
-3. "Lay it down": the groups tip over in front of everyone. Each player compares with their own card and answers "That's on my card" or "Can we look at that?" and may point at a group.
-4. A question is friendly: talk, sort again, or take the win back. When everyone accepts, the game does the sums and notices a hand without jokers. The winner says whether it is a singles and pairs hand, where that pays nothing extra.
+### The League table
 
-**Help there covers rules only.** The coach says: "I don't know what's on your card, so I can't tell you which hand to play. Ask me about any rule." Quick help works as usual. No closest hands, no pins, no Keep/Maybe/Go. The look back shows what happened, without judging choices.
+The owner has the League's permission to use its cards' hands in this private, password-protected family game only. The game never shows the card. **No League hand goes into this repository**, its history, pictures, tests, logs or messages.
 
-**The bridge.** After a few wins with our cards, a short lesson: what stays the same (14 tiles, groups, one color for one suit, where jokers fit), what is new (many more hands in small print, notes beside lines, X or C, a new card each year), and what is now up to you (nobody sorts the hands or says you have won). It uses our own hands as examples and never shows or describes a League hand. A no-help game with our card is the last step before it.
-
-Assumption to confirm with the rules chat: people only, because computer players can't play a card they can't know.
-
-### Likely plan, waiting for confirmation
-
-**Nothing here is decided or built.** The owner reports permission from the League to use its cards' hands in this private, password-protected family game only. That is being confirmed first. Until then the plan above stands, and no League hand goes into any file, commit, picture, test or message.
-
-If it is confirmed, the League table changes like this:
-
-| | People judge (plan above) | The game judges (likely) |
+| | People judge (fallback) | The game judges (the plan) |
 |---|---|---|
 | Who checks a win | Each player, with their own card | The server |
 | Computer players | No | Yes |
@@ -185,7 +172,20 @@ Then "Pin this line" keeps only its place ("Consecutive Run, line 3") and how cl
 - The browser never receives the card data. The coach for this table therefore runs on the server and sends one player only the short answers above. (With our own card it can keep running in the browser.)
 - Repeated questions must not add up to the whole card: hints only about tiles you really hold in a real game, and none for made-up hands.
 - The password is checked by the server, not just hidden by the page. If it needs shared framework code, it goes to the main chat first.
-- If permission is refused or ends, this table goes back to people judging, so the splitting-and-accepting screen stays designed.
+- If the permission ever ends, the table goes back to people judging (below).
+
+### Fallback: people judge the win
+
+Only if the permission ever ends. People only, because computer players can't play a card they can't know.
+
+**Winning there.** It should feel like laying your hand down, not filling in a form.
+
+1. The winner's 14 tiles come forward. They tap between tiles to split them into groups, as on their card, and set the points with − and +.
+2. The game checks only what it can know without the card: 14 tiles, groups already showing stay as they are, no joker in a pair or single.
+3. "Lay it down": the groups tip over in front of everyone. Each player compares with their own card and answers "That's on my card" or "Can we look at that?" and may point at a group.
+4. A question is friendly: talk, sort again, or take the win back. When everyone accepts, the game does the sums and notices a hand without jokers. The winner says whether it is a singles and pairs hand, where that pays nothing extra.
+
+**Help there covers rules only.** The coach says: "I don't know what's on your card, so I can't tell you which hand to play. Ask me about any rule." Quick help works as usual. No closest hands, no pins, no Keep/Maybe/Go. The look back shows what happened, without judging choices.
 
 ## Practice
 
@@ -280,7 +280,7 @@ No shared framework change is needed for this plan so far. Any that appears goes
 2. How used tiles are shown. Recommended: sorted while learning and on phones; a loose pile at official tables on an iPad or laptop; a switch for either. (The page still shows the earlier pick.)
 3. Characters or plain computer players. Recommended: three characters whose habits match how they play.
 4. The name of the game. Recommended: Mah Jongg, with its own logo.
-5. With League cards, what happens if the table can't agree about a win. Recommended: everyone accepts, or the winner takes it back. Not needed if the game judges wins there.
+5. No longer needed: the game judges wins at League tables. (The fallback: everyone accepts, or the winner takes it back.)
 
 ## Next
 
