@@ -164,6 +164,8 @@ export class Prompt {
     this.drawHand();
     this.dock.classList.toggle("live", this.live);
     this.dock.classList.toggle("aiming", this.aim.size > 0);
+    // Looking something up while others play.
+    this.dock.classList.toggle("reading", !this.live && (this.pickIsCard() || this.about >= 0));
     this.dock.classList.toggle("done", !!t.result);
     this.drawShop();
     return new Set(this.aim.keys());
