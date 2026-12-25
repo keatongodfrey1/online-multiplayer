@@ -329,7 +329,7 @@ body:has(.mj) .overlay-box button.primary { border-image-source:url(/games/mahjo
 .mj .hello h1, .mj .ask>h1 { text-shadow:0 0 5px #fffaf0,0 0 16px #fffaf0,0 0 30px #fffaf0 }
 .mj .iam, .mj .under-reel { border:7px solid transparent;border-image:url(/games/mahjongg/plate.webp) 18 fill/7px stretch;padding:0 10px }
 .mj .under-reel { left:50%;right:auto;translate:-50% 0;width:max-content;max-width:calc(100% - 12px) }
-@media(orientation:landscape) and (min-height:561px) { .mj .hello { padding-top:24vh }.mj .iam, .mj .under-reel { bottom:16vh } }
+@media(orientation:landscape) and (min-height:561px) { .mj .hello { padding-top:20vh }.mj .iam, .mj .under-reel { bottom:16vh } }
 .mj .note { z-index:6;padding-top:5px;padding-bottom:6px }
 .mj .tight .note { padding-top:0;padding-bottom:1px }
 .mj .tight .note .ln { gap:0 }
