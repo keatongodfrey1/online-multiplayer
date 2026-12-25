@@ -424,3 +424,4 @@ body:has(.mj) .overlay-box button.primary { border-image-source:url(/games/mahjo
 .mj .cardbar { display:flex;gap:0 26px;flex-wrap:wrap;border-bottom:1px solid #b98f4555 }.mj .cardbar .turn { border:0 }
 .mj .sheet h2 { font-size:25px;margin-bottom:2px }.mj .tabs { margin-bottom:4px }.mj .tiny { margin-top:4px }
 }
+@media(max-width:350px) { .mj .totals li span { display:none } .mj .totals b { flex:1;overflow:hidden;text-overflow:ellipsis } }

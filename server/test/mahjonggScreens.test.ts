@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { MahjonggEngine as M, type MahjonggState } from "@backbone/shared";
 import { adviceFrom, question } from "../../client/src/games/mahjongg/coach.js";
+import { CardPaper, pinsHtml } from "../../client/src/games/mahjongg/cardPaper.js";
 import { fits, FILTERS, folds, printedGroup, readHand, tilesIn } from "../../client/src/games/mahjongg/cardText.js";
 import { controlsFor, lineFor, passFrom, passTo } from "../../client/src/games/mahjongg/controls.js";
 import { pair } from "../../client/src/games/mahjongg/dice.js";
 import { type Plan, plan } from "../../client/src/games/mahjongg/layout.js";
 import { neededFrom, tableLine } from "../../client/src/games/mahjongg/words.js";
 import { after, keepsLive, type Picture, pictureOf, seenTiles, settled } from "../../client/src/games/mahjongg/picture.js";
-import { parsePrefs } from "../../client/src/games/mahjongg/prefs.js";
+import { parsePrefs, setPin } from "../../client/src/games/mahjongg/prefs.js";
 import { whoPays } from "../../client/src/games/mahjongg/scene.js";
 import { seatQuestion } from "../../client/src/games/mahjongg/seatAsk.js";
 import { inOrder } from "../../client/src/games/mahjongg/tiles.js";
@@ -191,6 +192,25 @@ describe("mah jongg, the table on the screen", () => {
         assert.match(say("calling"), h.concealed ? /^C / : /^X /, why);
         assert.match(say("points"), new RegExp(`^${h.points} points`));
       }
+  });
+
+  it("never shows anything of a secret card, even if the browser had it", () => {
+    const secret = M.buildCard({ id: "made-up", name: "Made-up", about: "", sections: [{ id: "p", name: "Part One", about: "", hands: [{ id: "h", name: "Hidden Name", groups: "4:F 4:1a 4:2a 2:3a", points: 35, tip: "A hidden tip" }] }] }, true);
+    M.addSecretCard(secret);
+    try {
+      const s = M.createGame(NAMES, 3, { cardId: "made-up", hands: 1, safetyNet: true });
+      const view = M.viewOf(s, 0);
+      for (const [page, open] of [["near", ""], ["whole", ""], ["whole", "h"]] as const) {
+        const paper = new CardPaper(() => ({ cardId: "made-up", view, helped: true }));
+        paper.press("cardpage", page);
+        if (open) paper.press("line", open);
+        assert.equal(paper.html(), "<h2>The card</h2><p>This table plays with a card you hold in your own hand.</p>");
+      }
+      setPin("made-up", "h");
+      assert.equal(pinsHtml("made-up", view, true, { x: 0, y: 0, w: 100 }), "");
+    } finally {
+      M.removeSecretCards();
+    }
   });
 
   it("folds each card in three and loses nothing; every filter finds something", () => {

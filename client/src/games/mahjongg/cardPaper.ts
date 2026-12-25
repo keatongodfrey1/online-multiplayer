@@ -77,7 +77,8 @@ export class CardPaper {
   html(): string {
     const { cardId, view, helped } = this.at();
     const card = M.findCard(cardId);
-    if (!card) return "<h2>The card</h2><p>This table plays with a card you hold in your own hand.</p>";
+    // A League card: the browser never has it, and if it ever did, it still wouldn't be shown.
+    if (!card || card.secret) return "<h2>The card</h2><p>This table plays with a card you hold in your own hand.</p>";
     const options = helped && view ? rated(view) : [];
     const near = options.length > 0 && this.page === "near";
     const off = (l: CardLayer) => prefs().off.includes(l);
@@ -101,11 +102,11 @@ export class CardPaper {
     if (near) {
       const list = options.filter((o) => fits(o.hand, this.filter, pins));
       const shown = this.filter === "all" ? list.slice(0, 8) : list;
-      return `<h2>${escapeHtml(card.name)}</h2>${tabs}${layers}<div class="opts filters" role="group" aria-label="Show">${FILTERS.filter(([f]) => f !== "pinned" || pins.length).map(([f, label]) => chip("filter", f, label, f === this.filter)).join("")}</div>
-        ${shown.map((o) => line(o.hand)).join("") || "<p>None of those can be made with your tiles now.</p>"}<p class="tiny">Easier hands first. Hidden hands and pairs count as harder, because you can't call for them. Tap a line to read it.</p>`;
+      return `<h2>${escapeHtml(card.name)}</h2>${tabs}${layers}<div class="opts filters" role="group" aria-label="Show">${FILTERS.filter(([f]) => f !== "pinned" || pins.length).map(([f, label]) => chip("filter", f, label, f === this.filter)).join("")}</div><p class="tiny">Tap any line and it's explained in plain words.</p>
+        ${shown.map((o) => line(o.hand)).join("") || "<p>None of those can be made with your tiles now.</p>"}<p class="tiny">Easier hands first. Hidden hands and pairs count as harder, because you can't call for them.</p>`;
     }
     const panel = (sections: M.CardSection[]) => `<div class="fold">${sections.map((s) => `<section><h3>${escapeHtml(s.name)}</h3>${s.hands.map(line).join("")}</section>`).join("")}</div>`;
-    return `<h2>${escapeHtml(card.name)}</h2>${tabs}<div class="cardbar">${layers}<nav class="opts turn" aria-label="The card is folded in three">${["Left page", "Middle page", "Right page"].map((n, i) => `<button type="button" class="opt" data-go="fold" data-v="${i}">${n}</button>`).join("")}</nav></div><p class="tiny">Tap a line to read it.${options.length ? " Pale lines can't be made any more with your tiles." : ""}</p><div class="folds ${off("lines") ? "nolines" : ""}">${folds(card).map(panel).join("")}</div>`;
+    return `<h2>${escapeHtml(card.name)}</h2>${tabs}<div class="cardbar">${layers}<nav class="opts turn" aria-label="The card is folded in three">${["Left page", "Middle page", "Right page"].map((n, i) => `<button type="button" class="opt" data-go="fold" data-v="${i}">${n}</button>`).join("")}</nav></div><p class="tiny">Tap any line and it's explained in plain words.${options.length ? " Pale lines can't be made any more with your tiles." : ""}</p><div class="folds ${off("lines") ? "nolines" : ""}">${folds(card).map(panel).join("")}</div>`;
   }
 
   private tiles(o: M.HandOption): string {
@@ -129,7 +130,7 @@ export function turnTo(root: HTMLElement, page: string): void {
 /** Your pinned hands, small, at the top of the table. */
 export function pinsHtml(cardId: string, view: M.SeatView | null, helped: boolean, box: { x: number; y: number; w: number }): string {
   const card = M.findCard(cardId);
-  const pins = card ? pinsOn(cardId).flatMap((id) => card.hands.find((h) => h.id === id) ?? []) : [];
+  const pins = card && !card.secret ? pinsOn(cardId).flatMap((id) => card.hands.find((h) => h.id === id) ?? []) : [];
   if (!pins.length) return "";
   const best = helped && view ? rated(view) : [];
   const names = !prefs().off.includes("names");
