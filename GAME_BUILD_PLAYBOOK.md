@@ -90,12 +90,12 @@ Every rule below has a copy-from reference — open it, don't reinvent it.
 
 - **Mobile-first AND tablet/laptop-wide.** The base `#app` column is capped near
   480px. Break out of it for your game root with a `:has()` rule keyed on the
-  game's root class — copy `#app:has(.spl)` (`style.css:237`) or
-  `#app:has(.wf)` (`style.css:2265`, which lifts to 1040px / 1180px ≥900px /
-  100% ≤768px). Give the game root a short class (`.spl`, `.pp`, `.wf`). On wide
+  game's root class — copy `#app:has(.spl)` (`style.css:246`).
+  Give the game root a short class (`.spl`, `.pp`). (Full-screen games like Water
+  Fight skip this: their root is `position: fixed; inset: 0`.) On wide
   screens use a **two-column dashboard**; collapse to a single flex column on a
   phone. Don't grid a flat list of children — wrap them into two explicit
-  containers (e.g. `.wf-main` / `.wf-side`).
+  containers (e.g. `.catan-main` / `.catan-side`).
 
 - **Board games: landscape board + side-rail (a variation of the two-column
   dashboard).** A game whose centrepiece is a full-bleed SVG board
@@ -116,7 +116,7 @@ Every rule below has a copy-from reference — open it, don't reinvent it.
 
 - **44px minimum touch targets.** The owner plays on an iPad mini. The default
   `button { padding: 12px }` is ~44px — don't override it smaller. Icon buttons
-  get an explicit `width/height: 44px` (see `.wf-ic`).
+  get an explicit `width/height: 44px` (see `.wf-iconbtn`, 52px).
 
 - **No `title` tooltips — they never appear on touch.** To explain a control,
   use the shared tap-popover: `infoButton(hint, label)` renders an ⓘ button and
@@ -149,16 +149,16 @@ Every rule below has a copy-from reference — open it, don't reinvent it.
   rebuilds its `innerHTML` on every `onStateChange`; an overlay painted inside
   that subtree flickers, restarts its animation, and loses scroll position every
   sync. Paint it into a **sibling host** of the game root and only repaint when
-  identity changes. Copy `WaterFightView` `mount()` (it adds
-  `<div class="wf-splash-host">` + `<div class="wf-modal-host">` as siblings of
-  `.wf`) + `renderSplash()` / `renderModal()` (repaint only when a `dataset.key`
-  changes). Author **dark** modal styles — reuse `.pp-modal-backdrop` STRUCTURE
+  identity changes. Copy Water Fight's `FightView` `mount()` (tags, controls and
+  announcements are sibling layers) + `overlay()`, and `paint()` in its `ui.ts`
+  (repaints only when the HTML changed). Author **dark** modal styles — reuse
+  `.pp-modal-backdrop` STRUCTURE
   but NOT Perfect Palace's light/serif `.pp-modal` skin (it reads as a different
   app on the dark theme). Keep z-index below the turn-toast and reconnect overlay.
 
 - **Stacked fixed overlays: check their EXTENTS overlap, not just their anchors.**
   Two `position: fixed` overlays with different `top` anchors can still collide once
-  you add their rendered height. Water Fight's flourish (`top:35%`) and the personal
+  you add their rendered height. Water Fight's first flourish (`top:35%`) and the personal
   turn-toast (`top:45%`, `translate(-50%,-50%)`) had non-overlapping anchors but
   overlapping *bands* (~35–51% vs ~41–49%), so the opaque toast painted over the
   flourish's effect line. Compute the pixel band (anchor ± half-height) for each and
@@ -170,6 +170,35 @@ Every rule below has a copy-from reference — open it, don't reinvent it.
   — so the two can't silently drift (a CSS animation longer than the JS timer repaints
   over a still-animating node; shorter leaves a gap). Hardcoding `2580ms` in both is a
   latent bug.
+
+#### Added after the Water Fight screens (PR #64)
+
+- **Check every screen at its worst, by script.** Mount the real view on a made-up
+  state and measure it: the fullest hand, the most players, the longest list of
+  choices, the longest names (16 letters) and words, at 375x667, 390x664 (a phone with
+  the browser's bars showing), 667x375 (sideways), 750x340, 768x1024, 1180x820 and
+  1440x900. Look for buttons off the screen or covered, cut words, names over the wrong
+  player and targets under 44px. Put long lists in columns, and cap the panel so the
+  board and Pause always stay on screen (`client/src/style.css:3205`). Then look at the
+  pictures too: a script can't see that a painted title is cut off. Copy from `client/test/waterfightShop.test.ts` (runs in headless
+  Chrome on CI). (Buy was unreachable on iPhones, at sizes nobody had tried. With 5
+  players, three names sat over the wrong fighters, and nobody had measured that. In
+  Space Chase with 6 ships, the choices pushed the board and Pause off the screen, PR #67.)
+
+- **A button never appears where another one just was.** Keep the same buttons in the
+  same places and gray out what can't be used. Ignore taps that decide something for
+  half a second after a new question. Copy from `sideHtml()` and `TOO_SOON_MS` in
+  `client/src/games/waterfight/prompt.ts`. (A quick second tap on "Let it through"
+  landed on "Take the hit" and cost 2 hearts.)
+
+- **Measure flashing, and stay under 3 a second.** Step the big scenes frame by frame
+  and count how often any patch of about 3% of the screen swings by 10% in brightness.
+  The usual causes: big shapes redrawn at random 12 times a second, a black screen
+  between two bright ones, white edges sweeping past, and playing it all faster to
+  catch up. Show one big effect per chain, and offer "Less motion and flashing", which
+  follows the device until the player chooses. Copy from `pagedAfter()` in
+  `shared/src/games/waterfight/show.ts` and `client/src/games/waterfight/motion.ts`.
+  (Chains of hits reached 5.5 a second.)
 
 ---
 
@@ -261,9 +290,9 @@ beat**:
   `handleContinue` → `finishGame`), OR the server timer auto-advances (so a
   walked-away tablet never stalls the table). `finishGame` is **idempotent** (the
   Continue-vs-timer race) and clears the timer on every end path incl. `onGameEnded`.
-- The view renders a guarded `.wf-result-host` overlay off the `result.pending`
+- The view renders the ending (`endHtml()` in Water Fight's `FightView`) off the `result.pending`
   **level** (so a mid-beat refresh reconstructs it; no rising-edge latch). It plays
-  the finishing splash first, then the victory card (`getMeansLabel` names the
+  the finishing splash first, then the victory card (`ending()` in its `table.ts` names the
   deciding card). Reset every result field in `syncFromEngine` when `!over` (the
   unconditional-projection rework-saver — see §4).
 - To NAME the deciding move, the engine records a `finalBlow {attacker, victim,
@@ -306,11 +335,11 @@ These caused silent failures in Water Fight. Each has a copy-from.
 - **Log player NAMES, not seat indices.** The pure engine logs by seat number;
   the room must populate `PlayerState.name`. Pass names into `createGame(...)` so
   even the opening draw logs correctly, and add an `applyEngineNames()` helper
-  called on **start, load, AND reclaim** (`WaterFightRoom.applyEngineNames`,
-  `WaterFightRoom.ts:139`). On the client, **never blind substring-replace a name
+  called on **start, load, AND reclaim** (`applyEngineNames`
+  in `WaterFightRoom.ts`). On the client, **never blind substring-replace a name
   into already-escaped HTML** — that corrupts markup for short/substring
-  nicknames ("b", "amp"). Use a word-boundary, single-pass tokenizer that escapes
-  name and non-name segments separately (`emphasizeNames` in `WaterFightView.ts`).
+  nicknames ("b", "amp"). Escape the name and the words around it separately, then
+  join them.
 
 - **Attribute at the CALLERS, not inside a shared mutator.** When you need to name
   *who/what* caused an event that a shared low-level function produces (e.g. one
@@ -442,6 +471,39 @@ re-derive them.
   on `SATELLITE_REORDERED`, not when the prompt kind differs). (Caught before testing
   in PR #52: the first version dropped the peek the moment it arrived.)
 
+#### Added after the Space Chase (v2) reviews (#67, #75)
+
+- **Keep a copy when a long game pauses** — the free host sleeps after ~15 idle minutes
+  and forgets every room, so holding seats longer is not enough for a dinner break. On
+  pause, the host's page saves the game to one slot of its own (never over a hand-made
+  save), says plainly if the device couldn't keep it, and offers it when the game is gone.
+  Test it for real: pause, close every page, restart the server, reopen. Copy from
+  `client/src/games/spacechase2/saves.ts` + `keepPausedRace`
+  (`client/src/games/spacechase2/SpaceChase2View.ts:1268`) + `hasCopy`/`goneNotice` in
+  `client/src/framework/GameView.ts`. (A paused race was lost for good, PR #75.)
+- **Play every card and choice in a real browser** — one run per card, tapping only what a
+  player can see, and fail if a timeout had to finish the turn. Engine and room tests can't
+  see a prompt that never appears, and a script that just waits is rescued by the turn
+  timer. (Satellite's private cards arrived before the prompt they belong to and the view
+  threw them away, so nobody could ever choose; every test was green, PR #67.)
+- **Let the screen rest** — draw only while something moves: write an attribute only if it
+  changed, stop the `requestAnimationFrame` loop after a few still frames, wake it on state
+  changes, input and resize, and stop while paused. Move looping art in `steps()`, and not
+  off screen. Copy from `frame`/`wake`/`put` (`client/src/games/spacechase2/SpaceChase2View.ts:551`). Measure
+  before and after with CDP `Performance.getMetrics`. (Waiting used 37% of a processor,
+  paused 34%; now about 10% and 0 to 2%, PR #75.)
+
+#### Added after the Water Fight review (PR #64)
+
+- **Dropping out must not spoil the game for anyone.** Work out each deadline from when
+  the question was asked, so other people coming and going never restart the clock. Wait
+  about 15 seconds for someone whose connection dropped, show them as away, then pass
+  for them so their cards stay theirs. When someone leaves for good, a real computer
+  player takes the seat (`endsWhenPlayerLeaves()`), and a win already won is kept. Copy
+  from `actsAt()`, `isComputer()` and `endGame()` in
+  `server/src/games/waterfight/WaterFightRoom.ts`. (Turns were passed in under a second,
+  and a winner could see "Fight over!" because the loser left.)
+
 ---
 
 <a id="6-copy-from-reference-table"></a>
@@ -453,17 +515,17 @@ selector name is the durable anchor.
 | Pattern | Copy from | Notes |
 |---|---|---|
 | Dark theme tokens | `client/src/style.css:2` (`:root`) | `--bg --card --text --muted --accent --accent-press --danger --ok --warn`. Every game uses these. |
-| Width breakout (tablet/laptop) | `#app:has(.spl)` `style.css:237`; `#app:has(.wf)` `style.css:2265` | Game root gets a short class; `:has()` lifts the ~480px `#app` cap. |
-| Two-column dashboard | `WaterFightView` STYLE (`.wf` grid `1fr minmax(280px,340px)` ≥900px) + `render()` building `.wf-main` / `.wf-side` | Stacks to one flex column on phone. Wrap children into two explicit containers, don't grid a flat list. |
+| Width breakout (tablet/laptop) | `#app:has(.spl)` `style.css:246` | Game root gets a short class; `:has()` lifts the ~480px `#app` cap. |
+| Full-screen game layouts | `client/src/games/waterfight/waterfight.css` (`.wf-fight`, `.wf-dock`, `.wf-tag`) | One screen per step. Separate layouts for a phone upright, a phone sideways (`max-height: 500px`) and bigger screens, plus one for a full table (`.many`). |
 | Landscape board + side-rail (board games) | `.catan` landscape grid (`style.css`, `@media (min-width:900) and (min-height:600) and (orientation:landscape)`) + `CatanView` `mount()` (`.catan-main`/`.catan-side` wrap) (PR #47) | Full-bleed SVG board → board left, controls/info rail right. **Cancel** the `calc(50%-50vw)` full-bleed inside the grid; `min-height:600` keeps landscape *phones* stacked; board is height-gated so `max-height:vh` is the size lever, not width. Portrait unchanged. |
-| −/+ lobby steppers | `.wf-stepper` `style.css:2234` (global) + `renderWaterFightLobbySettings()` (`WaterFightView.ts`) off `WF_SETTINGS` (`shared/.../waterfight/index.ts:46`) | Native `<input type=number>` shows no arrows on mobile. Lobby CSS MUST be global. Drive rows off a descriptor table. |
+| −/+ steppers | `openSettings()` in `client/src/games/waterfight/sheets.ts` (`.wf-step`) | Native `<input type=number>` shows no arrows on mobile. On the older shared lobby page, CSS MUST be global. |
 | Tap-popover (replaces `title`) | `infoButton(hint,label)` + `wireInfoButtons(container)` (`client/src/framework/infoPopover.ts`) | `title=` never shows on touch. Popover lives on `document.body` so a re-render can't kill it mid-open. |
-| 44px touch targets | `.wf-ic { width/height:44px }`; default `button{padding:12px}` | Owner tests on iPad mini. Don't override smaller. |
+| 44px touch targets | `.wf-iconbtn` in `waterfight.css`; default `button{padding:12px}` | Owner tests on iPad mini. Don't override smaller. |
 | Card/piece-info single source | `CARD_INFO: Record<Kind,…>` (`shared/.../waterfight/constants.ts:28`) | Drives hand tiles + tap-review modal + Help legend. `Record<Kind>` = compile-time completeness; cross-check test against deck/stack data. |
-| Guarded sibling-host overlay | `WaterFightView` `mount()` (`.wf-splash-host` / `.wf-modal-host` siblings) + `renderSplash` / `renderModal` (repaint only when `dataset.key` changes) | The view rebuilds its innerHTML each sync; overlays inside it flicker / restart / lose scroll. |
-| Dark modal | WF `.wf-modal` / `.wf-modal-backdrop` | Reuse `.pp-modal-backdrop` STRUCTURE, NOT Perfect Palace's light/Cinzel `.pp-modal` skin. Keep z-index below turn-toast + reconnect overlay. |
+| Guarded sibling-host overlay | Water Fight `FightView` `mount()` + `overlay()`; `paint()` in its `ui.ts` | Overlays inside a subtree that is rebuilt each sync flicker / restart / lose scroll. |
+| Full-screen sheet | `openSheet()` in `client/src/games/waterfight/sheets.ts` | Escape, focus, swiping and stacking are handled. NOT Perfect Palace's light/Cinzel `.pp-modal` skin. |
 | Show-don't-hide reveal | `SpaceChaseView` `revealCard` / `dismissReveal` + `sc-reveal` CSS (PR #17) | Actor taps OK; watchers auto-close ~2.6s + ~12s safety; rolls linger ~1.75s; prime `lastSeq = maxSeq()` on mount (don't replay/skip cold). |
-| End-of-game reveal beat | `WaterFightRoom` `beginResultReveal` / `handleContinue` (public `revealHoldMs` timer) + `WaterFightResult` sub-schema + `.wf-result-host` overlay + `getMeansLabel` (PR #40) | The view is unmounted on the PLAYING→ENDED flip, so the server holds `phase=PLAYING` for a beat to show winner/why/finishing-move first. Any-tap or timer advances; `finishGame` idempotent; reset result fields on `!over`. |
+| End-of-game reveal beat | `WaterFightRoom` `beginResultReveal` / `handleContinue` (public `revealHoldMs` timer) + `WaterFightResult` sub-schema + `ending()` in the client's `table.ts` (PR #40) | The view is unmounted on the PLAYING→ENDED flip, so the server holds `phase=PLAYING` for a beat to show winner/why/finishing-move first. Any-tap or timer advances; `finishGame` idempotent; reset result fields on `!over`. |
 | Schema field-cap → nest | `WaterFightResult` sub-schema (`shared/.../waterfight/index.ts`) — 8 fields behind one `@type(WaterFightResult) result` | schema-v4 caps a structure at ~63 `@type` fields; nest when nearing it. |
 | Attribute at the callers | `recordSoak` / `damageAndRecord` at the `damageSeat` callers (`engine.ts`) | Capture who/what at the caller (context lives there), on the `out` false→true transition; keep the shared mutator pure. |
 | Toast helper | `client/src/framework/turnAlert.ts` `flashToast` / `turnChime` | Who-did-what toasts + the turn chime. Audio gesture-gated (see §5). |
@@ -472,7 +534,7 @@ selector name is the durable anchor.
 | Bots bypass sanitize | `WaterFightRoom` autoPlay → policy → `WF.applyMove/applyResolution` directly | AI tests pass while human play fails. Always add a wire-level room test for a new action. |
 | Save/resume completeness | `server/.../waterfight/save.ts` `AWAIT_KINDS` (`:52`) + `rebuild*` validators (`:298`, `:317`) + awaiting/turn cross-checks; `supportsSaves=true` | New await kind → add to `AWAIT_KINDS`. New field → `rebuild*` + return it. Old saves: absent → null. |
 | Engine→schema projection | `WaterFightRoom.syncFromEngine()` (`:433`) | Mirror EVERY derived field every sync (reset to default when null) — a conditional write keeps the prior game's value on rematch (State is reused). |
-| Names in the log | `who(s,i)` (`engine/engine.ts`); `createGame(playerCount,seed,opts?,names?)` (`engine/setup.ts`); `applyEngineNames()` (`WaterFightRoom.ts:139`, start+load+reclaim); `emphasizeNames()` (`WaterFightView.ts`) | Engine logs by seat; room populates `PlayerState.name`. Never blind substring-replace a name into escaped HTML. |
+| Names in the log | `who(s,i)` (`engine/engine.ts`); `createGame(playerCount,seed,opts?,names?)` (`engine/setup.ts`); `applyEngineNames()` (`WaterFightRoom.ts`, start+load+reclaim) | Engine logs by seat; room populates `PlayerState.name`. Never blind substring-replace a name into escaped HTML. |
 | Framework flags | `server/src/framework/BaseGameRoom.ts:56-87`; `WaterFightRoom.ts:44-47` | `supportsBots / allowLateJoin / supportsReclaim / supportsSaves / reconnectionGraceSeconds`. |
 | Per-game client surface | `client/src/framework/GameView.ts:26` (`GameDefinition`: `openTitleScreen?`, `ownScreens?`, `createView`) + `client/src/games/registry.ts` | One registry entry per game. New and refreshed games draw every screen themselves, full screen (see [ADDING_A_GAME.md](ADDING_A_GAME.md)). `renderLobbySettings?` / `renderGameSummary?` are for older games on the shared lobby page. |
 | Pure engine + saves UI | `shared/src/games/splendor/` & `catan/` (engine reference); client `framework/saveSlots.ts`, `turnAlert.ts`, `wakeUp.ts` | Port rules as a pure engine first; room is a thin adapter. |
@@ -492,6 +554,15 @@ selector name is the durable anchor.
       type authority — tsx tests don't type-check).
 - [ ] **Two-window browser smoke at tablet (~1024) AND phone (~390)** widths,
       including a **mid-game refresh** (and, for drop-in games, a fresh-browser rejoin).
+- [ ] **Every screen measured at its worst** (fullest hand, most players, most choices,
+      longest names) at small phone sizes both ways up, not only the main sizes: nothing
+      cut off or covered, and the board and Pause still on screen (§2).
+- [ ] **Every card and choice played in a browser**, with no turn finished by the timer (§5).
+- [ ] Idle and paused screens **use almost no processor** (§5).
+- [ ] Long games: **pause, close every page, restart the server, carry on** (§5).
+- [ ] Buttons keep their places; a quick double tap can't decide anything (§2).
+- [ ] Big moments stay under 3 flashes a second, and there is a "less motion" setting (§2).
+- [ ] Someone dropping out, leaving, and coming back was tried with two windows (§5).
 - [ ] Dark-theme legibility: no light-on-dark text anywhere; every color is a `:root` token.
 - [ ] 44px touch targets; lobby uses `−`/`+` steppers with ⓘ hints, not number inputs.
 - [ ] The game **log shows player names**, not "seat N".
