@@ -56,6 +56,6 @@ brush font, which looks plainer than the painted words around them.
 
 | File | Size | Transparent | Where |
 |---|---|---|---|
-| `card_back` | 1024 x 1434 | no | The back of the splash card before it flips. |
+| `card_back` | 1024 x 1434 | no | The back of the splash card before it flips. Needs a small code change to use (`cardBackFace()` always draws the stand-in). |
 | `splash_hit`, `splash_miss` | 1024 x 1024 | yes | The two faces of the splash card, seen on almost every throw. |
 | `shop_background` | 2048 x 1366 | no | Behind the shop, now flat color. Needs a small code change to use. |
