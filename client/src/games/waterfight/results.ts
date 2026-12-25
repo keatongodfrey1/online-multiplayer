@@ -81,7 +81,9 @@ export class ResultsScreen implements GameView {
     const t = tapped(ev);
     if (t?.go === "rematch") {
       play("go");
-      this.room.send(LobbyMsg.REMATCH, {});
+      const st = this.room.state;
+      const skip = st.rematchSkippable && !!st.players.get(this.ctx.mySessionId)?.wantsRematch;
+      this.room.send(skip ? LobbyMsg.REMATCH_SKIP : LobbyMsg.REMATCH, {});
     } else if (t?.go === "leave") {
       play("tick");
       this.ctx.leave();
@@ -98,9 +100,12 @@ export class ResultsScreen implements GameView {
     const enough = st.players.size >= st.minPlayers;
     const won = this.order.find((s) => s.seat === this.winner);
     const title = left ? "Fight over!" : !won ? "It's a draw!" : won.seat === me ? "You win!" : `${short(won.name, 14)} wins!`;
-    const line = !enough || left ? "Not enough players left." : mine ? `Waiting for the others (${voted} of ${people.length} in).` : voted ? `${voted} of ${people.length} want a rematch.` : "";
+    // Somebody wandered off: whoever is ready can go ahead without them.
+    const idle = people.filter((p) => !p.wantsRematch).map((p) => short(p.nickname, 14)).join(", ");
+    const skip = mine && st.rematchSkippable && !!idle;
+    const line = skip ? `Still waiting for ${idle}. Tap Rematch to fight without them.` : !enough || left ? "Not enough players left." : mine ? `Waiting for the others (${voted} of ${people.length} in).` : voted ? `${voted} of ${people.length} want a rematch.` : "";
     const rows = this.order.map((s, i) => `<li class="wf-strip ${s.seat === me ? "me" : ""}"><b class="wf-ink">${i + 1}</b><span>${escapeHtml(s.seat === me ? "You" : s.name)}</span>${s.out ? `<em>${s.cloud ? `${icon("skull")}Storm Cloud` : "Soaked"}</em>` : hearts(s.lives, s.lives)}</li>`).join("");
     paint(this.ui, `<div class="wf-final"><h1 class="wf-ink">${escapeHtml(title)}</h1><ol>${rows}</ol>${line ? `<p class="wf-strip wf-waiting" aria-live="polite">${escapeHtml(line)}</p>` : ""}
-      <div class="row">${enough && !left ? btn("Rematch", "rematch", { cls: "big", off: mine }) : ""}${btn("Main menu", "leave", { cls: enough && !left ? "cyan" : "big" })}</div></div>`);
+      <div class="row">${enough && !left ? btn("Rematch", "rematch", { cls: "big", off: mine && !skip }) : ""}${btn("Main menu", "leave", { cls: enough && !left ? "cyan" : "big" })}</div></div>`);
   };
 }

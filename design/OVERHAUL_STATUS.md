@@ -30,7 +30,7 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 | Game | State |
 |---|---|
 | Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs. The owner approved fixing all 22 plus four improvements (new history, board signs, looking around the board, bigger dice); they are on the pull request from branch `claude/spacechase2-review`. |
-| Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64, with the 12 review fixes the owner approved. It merges after 71. Five art runs are left. |
+| Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64, with the 12 review fixes the owner approved. Five art runs are left. |
 | The Perfect Palace (`perfectpalace`) | Gameplay review in progress. Likely the next overhaul. |
 | Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. The owner chose a new version, **Fade**. Shared bugs first, then its rules. Look not chosen yet. |
 | Catan, Splendor, Paper.io | Not started. They open Game Night's old lobby after START. |
