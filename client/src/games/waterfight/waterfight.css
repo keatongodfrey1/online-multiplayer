@@ -203,6 +203,7 @@ button.who::after { content: ""; position: absolute; inset: -8px 0; }
 .wf-tag.aim .aimer { display: block; }
 .wf-tag.aim .tagbtn::before { background: var(--pink); } .wf-tag.aim .tagbtn { color: #fff; }
 @keyframes wf-aim { 50% { scale: 1.18; rotate: 14deg; } }
+.wf-tag.skip .tagbtn::before { background: rgb(21 6 40 / 0.9); } .wf-tag.skip .aimer { animation: none; }
 .wf-tag.gone { opacity: 0.75; } .wf-tag .few { display: none; } .wf-say .long { font-style: inherit; } .wf-tag .away { padding: 0 0.35em 0.1em; background: var(--yellow); color: var(--ink); font-size: 0.85em; }
 .wf-tag.ouch .wf-hearts { animation: wf-ouch 0.5s steps(6); } .wf-tag.yay .wf-hearts { animation: wf-yay 0.5s steps(6); }
 @keyframes wf-ouch { 20% { translate: -7px 3px; scale: 1.35; } 45% { translate: 7px -3px; } 70% { translate: -4px 0; } }
@@ -368,13 +369,13 @@ img.wf-ico.scene { width: 1.5em; object-fit: cover; box-sizing: border-box; bord
   .wf-ask { display: contents; }
   .wf-say { position: absolute; left: var(--edge-l); right: calc(var(--edge-r) + 62px); top: max(6px, env(safe-area-inset-top)); display: flex; justify-content: center; }
   .wf-say .wf-strip { max-width: 100%; min-width: 0; padding: 0.3em 1em 0.4em; font-size: 16px; gap: 0.7em; }
-  .wf-say .wf-strip > div { display: flex; align-items: baseline; gap: 0.6em; min-width: 0; white-space: nowrap; }
-  .wf-say b, .wf-say .alert b, .wf-say .quiet b { font-size: 20px; flex: none; } .wf-say span:not(.wf-clock) { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .wf-say .wf-strip > div { display: flex; align-items: center; gap: 0.6em; min-width: 0; white-space: nowrap; }
+  .wf-say b, .wf-say .alert b, .wf-say .quiet b { font-size: 20px; flex: none; } .wf-say span:not(.wf-clock) { min-width: 0; white-space: normal; line-height: 1.05; text-wrap: balance; }
   .wf-say em { flex: none; }
   .wf-acts { position: absolute; left: 25vw; right: 21vw; bottom: calc(var(--edge-b) + var(--cw) * 1.4 + 16px); gap: 8px 12px; }
   .wf-dock:has(.wf-hand .wf-card.sel) .wf-acts { bottom: calc(var(--edge-b) + var(--cw) * 1.5 + 46px); }
-  .wf-dock.aiming .wf-acts { left: var(--edge-l); right: auto; width: 37vw; bottom: calc(var(--edge-b) + 76px); justify-content: flex-start; gap: 7px; }
-  .wf-dock.aiming .wf-acts .wf-btn { min-height: 44px; font-size: 14px; padding-inline: 0.5em; }
+  .wf-dock.aiming .wf-acts { left: var(--edge-l); right: auto; width: 39vw; bottom: calc(var(--edge-b) + 76px); justify-content: flex-start; gap: 6px; }
+  .wf-dock.aiming .wf-acts .wf-btn { min-height: 44px; font-size: 13.5px; padding-inline: 0.4em; }
   .wf-say .long { display: none; } .wf-say .wf-strip:has(.long) b { font-size: 17px; } .wf-say span:has(.long) { flex: none; }
   .wf-side .wf-key { min-height: 44px; }
   /* Four people across a small screen: a number instead of a row of hearts keeps each name over its own fighter. */
@@ -396,7 +397,8 @@ img.wf-ico.scene { width: 1.5em; object-fit: cover; box-sizing: border-box; bord
 @media (orientation: landscape) and (min-height: 501px) {
   .wf-fight.many .wf-tag:not(.me) { font-size: clamp(14px, 1.5vw, 23px); } .wf-fight.many .wf-tag:not(.me) .tagbtn { max-width: 15.2vw; padding-inline: 0.5em; gap: 0 0.35em; }
   .wf-fight.many .wf-acts { position: absolute; left: 25vw; right: 21vw; bottom: calc(var(--edge-b) + var(--cw) * 1.5 + 46px); }
-  .wf-fight.many .wf-dock.aiming .wf-acts { left: var(--edge-l); right: auto; width: 31vw; bottom: calc(var(--edge-b) + 104px); justify-content: flex-start; }
+  .wf-fight.many .wf-dock.aiming .wf-acts { left: var(--edge-l); right: auto; width: 37vw; bottom: calc(var(--edge-b) + var(--cw) * 1.6 + 40px); justify-content: flex-start; }
+  .wf-fight.many .wf-dock.aiming .wf-acts .wf-btn { font-size: clamp(15px, 1.6vw, 24px); padding-inline: 0.6em; }
 }
 @media (orientation: portrait) {
   .wf-fight.many .wf-acts { position: absolute; left: 10px; right: 10px; bottom: calc(var(--edge-b) + var(--cw) * 1.4 + 128px); gap: 8px 12px; }
@@ -424,3 +426,23 @@ img.wf-ico.scene { width: 1.5em; object-fit: cover; box-sizing: border-box; bord
 .wf-fight:has(.wf-dock.reading) .wf-banner.move { top: var(--edge-t); bottom: auto; }
 /* The outer cards hang lower than the middle ones: keep their corners on the screen. */
 .wf-hand { margin-bottom: 5px; }
+
+/* ---- "let them in?" ---- */
+.wf-seatask { inset: auto; top: var(--edge-t); left: var(--edge-l); z-index: 125; width: min(380px, 100vw - 96px); overflow: visible; background: none; filter: drop-shadow(4px 5px 0 rgb(21 6 40 / 0.7)); }
+.wf-seatask[hidden] { display: none; }
+.wf-seatask .wf-strip { padding: 0.45em 1em 0.7em; --sc: #5a17a8; } .wf-seatask p { overflow-wrap: anywhere; line-height: 1.1; }
+.wf-seatask .row { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; } .wf-seatask .wf-btn { min-height: 44px; font-size: 18px; }
+/* A phone on its side has room for one line: it takes the place of the words at the top until it is answered. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .wf-seatask { width: auto; right: calc(var(--edge-r) + 62px); top: 4px; font-size: 14px; }
+  .wf-seatask .wf-strip { display: flex; align-items: center; gap: 10px; padding: 0.15em 0.8em 0.3em; } .wf-seatask p { flex: 1; } .wf-seatask .row { flex: none; flex-wrap: nowrap; margin: 0; gap: 8px; } .wf-seatask .wf-btn { font-size: 15px; padding-inline: 0.6em; }
+  :root:has(.wf-sheet) .wf-seatask { right: 210px; }
+  :root:has(.wf-seatask:not([hidden])) .wf-dock:not(.reading) .wf-say { visibility: hidden; }
+}
+@media (orientation: landscape) and (min-height: 501px) { :root:has(.wf-seatask:not([hidden])) .wf-fight.many .wf-dock:not(.reading) .wf-say { left: calc(var(--edge-l) + 392px); } }
+@media (orientation: portrait) and (min-width: 501px) { :root:has(.wf-seatask:not([hidden])) .wf-fight.many .wf-dock:not(.reading) .wf-say { top: calc(var(--edge-t) + 116px); } }
+@media (orientation: portrait) and (max-width: 500px) {
+  .wf-seatask .wf-strip { padding: 0.35em 0.9em 0.55em; } .wf-seatask .row { margin-top: 5px; }
+  :root:has(.wf-seatask:not([hidden])) .wf-fight.many .wf-dock:not(.reading) .wf-say { visibility: hidden; }
+}
+@media (orientation: landscape) and (max-height: 360px) { .wf-dock.aiming:has(.wf-hand .wf-card.sel) .wf-acts { bottom: calc(var(--edge-b) + 76px); } }

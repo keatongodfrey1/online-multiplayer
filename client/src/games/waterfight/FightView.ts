@@ -347,10 +347,11 @@ export class FightView implements GameView, Captions {
     const t = this.shown;
     this.el.classList.toggle("sudden", t.sudden);
     const aim = this.prompt.draw(t, !!this.running);
+    const skip = this.prompt.skipped();
     for (const s of t.seats) {
       const a = this.s.actor(actorId(s.seat));
       if (!a) continue;
-      const glow = aim.has(s.seat) ? "#ffe14a" : "";
+      const glow = aim.has(s.seat) && s.seat !== skip ? "#ffe14a" : "";
       if (a.glow !== glow) a.glow = glow;
     }
     // One tag each, kept in place so nothing blinks while the rest changes.
@@ -365,11 +366,11 @@ export class FightView implements GameView, Captions {
       have.delete(String(s.seat));
       const mine = s.seat === t.me;
       const turn = s.seat === t.turnSeat && this.begun && !t.result;
-      tag.className = `wf-tag ${mine ? "me" : ""} ${turn ? "turn" : ""} ${aim.has(s.seat) ? "aim" : ""} ${s.out && !s.cloud ? "gone" : ""} ${this.changed.has(s.seat) ? (this.changed.get(s.seat)! < 0 ? "ouch" : "yay") : ""}`;
-      paint(tag, this.tagHtml(s, t, mine));
+      tag.className = `wf-tag ${mine ? "me" : ""} ${turn ? "turn" : ""} ${aim.has(s.seat) ? "aim" : ""} ${s.seat === skip ? "skip" : ""} ${s.out && !s.cloud ? "gone" : ""} ${this.changed.has(s.seat) ? (this.changed.get(s.seat)! < 0 ? "ouch" : "yay") : ""}`;
+      paint(tag, this.tagHtml(s, t, mine, s.seat === skip));
     }
     for (const gone of have.values()) gone.remove();
-    this.el.classList.toggle("many", t.seats.length > 3);
+    this.el.classList.toggle("many", t.seats.length > 3 || this.slim);
     paint(this.ending(), t.result && !this.running ? this.endHtml(t) : "");
     this.follow();
   }
@@ -382,7 +383,7 @@ export class FightView implements GameView, Captions {
     return this.endEl;
   }
 
-  private tagHtml(s: Seat, t: Table, mine: boolean): string {
+  private tagHtml(s: Seat, t: Table, mine: boolean, skip = false): string {
     const life = s.out
       ? s.cloud ? `<span class="storm">${icon("skull")}${s.comebackUsed ? "Storm Cloud" : `${s.stormHits}/2 hits`}</span>` : `<span class="storm">Soaked</span>`
       : `${hearts(s.lives, Math.max(t.maxLives, s.lives))}<span class="few">${icon("heart")}${s.lives}</span>`;
@@ -393,7 +394,7 @@ export class FightView implements GameView, Captions {
     const dice = roll ? `<span class="wf-dice" aria-label="Rolled ${roll}">${pair(roll).map(die).join("")}<b class="wf-ink">${roll}</b></span>` : "";
     const wait = t.waiting === "ROLL" && t.waitingOn.includes(s.seat) && !roll ? `<span class="wf-dice wait">${die(1)}${die(6)}</span>` : "";
     const body = `<span class="nm">${s.bot && !mine ? icon("bot") : ""}${escapeHtml(mine ? "You" : short(s.name, 11))}</span>${life}${mine ? "" : s.away ? `<em class="away">away</em>` : `<span class="count" aria-label="${s.cards} cards">${icon("cards")}${s.cards}</span>`}${marks ? `<span class="marks">${marks}</span>` : ""}`;
-    return `${dice || wait}<button type="button" class="tagbtn wf-strip" data-go="seat" data-v="${s.seat}" aria-label="${escapeHtml(mine ? "You" : s.name)}, ${s.lives} hearts, ${s.cards} cards">${body}</button>${mine ? "" : `<button type="button" class="bodybtn" tabindex="-1" aria-hidden="true" data-go="seat" data-v="${s.seat}"></button>`}<i class="aimer" aria-hidden="true">${icon("target")}</i>`;
+    return `${dice || wait}<button type="button" class="tagbtn wf-strip" data-go="seat" data-v="${s.seat}" aria-label="${escapeHtml(mine ? "You" : s.name)}, ${s.lives} hearts, ${s.cards} cards">${body}</button>${mine ? "" : `<button type="button" class="bodybtn" tabindex="-1" aria-hidden="true" data-go="seat" data-v="${s.seat}"></button>`}<i class="aimer" aria-hidden="true">${icon(skip ? "cross" : "target")}</i>`;
   }
 
   private endHtml(t: Table): string {
@@ -403,6 +404,10 @@ export class FightView implements GameView, Captions {
     return `<div class="wf-end"><h2 class="wf-ink">${escapeHtml(title)}</h2><p class="wf-strip">${escapeHtml(e.why)}${blow ? `<br>${escapeHtml(blow)}` : ""}</p>${btn("Continue", "continue", { cls: "big" })}</div>`;
   }
 
+  /** A phone held upright: whatever the number of players, the question goes to the top. */
+  private get slim(): boolean {
+    return this.el.clientWidth <= 500 && this.el.clientHeight >= 500;
+  }
   /** Names stay over heads while everything moves. */
   private steps = new WeakMap<HTMLElement, number>();
   private follow(): void {
@@ -410,11 +415,15 @@ export class FightView implements GameView, Captions {
     // On a phone held sideways the pause button is level with the names.
     const flat = this.el.clientHeight < 500;
     const wide = this.el.clientWidth;
-    const crowd = !flat && wide <= 500 && this.shown.seats.length > 3;
+    const crowd = this.slim;
     // While a played card is on show, the names under it step down.
     const card = this.over.querySelector<HTMLElement>(".wf-banner:not(.move, .left)");
     const mid = card && getComputedStyle(card).translate.startsWith("-50%");
     const from = card ? card.offsetLeft - (mid ? card.offsetWidth / 2 : 0) : 0;
+    // Names also stay out from under a question at the top, and "let them in?".
+    const above = [this.dock.querySelector(".wf-say .wf-strip"), document.querySelector(".wf-seatask:not([hidden])")]
+      .flatMap((e) => (e ? [e.getBoundingClientRect()] : [])).filter((r) => r.width > 0 && r.top < this.el.clientHeight * 0.2);
+    if (card) above.push({ left: from, right: from + card.offsetWidth, bottom: card.offsetTop + card.offsetHeight } as DOMRect);
     const put: { tag: HTMLElement; hx: number; x: number; y: number; half: number; tall: number; fy: number }[] = [];
     for (const tag of this.tags.children as unknown as Iterable<HTMLElement>) {
       const a = s.actor(actorId(Number(tag.dataset.seat)));
@@ -428,8 +437,7 @@ export class FightView implements GameView, Captions {
       // On a phone held sideways, or with a crowd on a phone held upright, the top line belongs to the question and the pause button.
       const top = flat ? (x + half > wide - 72 ? 66 : 54) : crowd ? 76 : 8;
       const free = Math.max(tall + top, hy - 4);
-      const under = card && x + half > from && x - half < from + card.offsetWidth;
-      const want = under ? Math.max(0, card.offsetTop + card.offsetHeight + tall + 6 - free) : 0;
+      const want = Math.max(0, ...above.filter((r) => x + half > r.left && x - half < r.right).map((r) => r.bottom + tall + 5 - free));
       const step = this.steps.get(tag) ?? 0;
       this.steps.set(tag, Math.abs(want - step) < 1 ? want : step + (want - step) * 0.3);
       put.push({ tag, hx, fy, half, tall, x, y: free + this.steps.get(tag)! });

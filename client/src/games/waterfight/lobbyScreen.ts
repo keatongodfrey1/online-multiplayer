@@ -244,7 +244,7 @@ export class LobbyScreen implements GameView {
         ${state.loadedSave ? `<p class="wf-strip">${missing ? `Saved fight. Waiting for ${escapeHtml(missing)} to join.` : extra ? `Saved fight. ${escapeHtml(extra)} wasn't in it and has to leave first.` : "Saved fight loaded. Everyone's here!"}</p>${host ? btn("Forget it", "unload", { cls: "small dark" }) : ""}` : ""}
         ${host && !state.loadedSave
           ? `${btn(`${WF_MODES[state.mode as WFMode].label} mode`, "tomode", { cls: "small purple" })}${btn(`Fighter moves ${state.fighters ? "on" : "off"}`, "powers", { cls: `small ${state.fighters ? "blue" : "dark"}`, pressed: state.fighters })}${saves ? btn("Saved fights", "tosaves", { cls: "small blue" }) : ""}
-             ${list.length < state.maxPlayers ? `${btn("+ Computer player", "addbot", { cls: "small cyan" })}${btn("+ Easy computer", "addbot", { value: "easy", cls: "small yellow" })}` : ""}` : ""}
+             ${list.length < state.maxPlayers ? `${btn("+ Normal computer", "addbot", { cls: "small cyan" })}${btn("+ Easy computer", "addbot", { value: "easy", cls: "small yellow" })}` : ""}` : ""}
         ${host ? btn(short > 0 ? "Need 2 to fight" : "Fight!", "start", { cls: "big", off: short > 0 || !!missing || !!extra }) : `<p class="wf-strip wf-waiting">${WF_MODES[state.mode as WFMode].label} mode. Waiting for ${escapeHtml(list.find((p) => p.sessionId === state.hostSessionId)?.nickname ?? "the host")} to start.</p>`}
       </div>`;
   }

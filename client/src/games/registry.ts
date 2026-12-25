@@ -7,6 +7,7 @@ import type { GameDefinition } from "../framework/GameView.js";
 import { FightView } from "./waterfight/FightView.js";
 import { LobbyScreen } from "./waterfight/lobbyScreen.js";
 import { ResultsScreen as WaterFightResults } from "./waterfight/results.js";
+import { drawSeatRequest as drawWaterFightSeatRequest } from "./waterfight/seatAsk.js";
 import { openTitleScreen as openWaterFightTitle } from "./waterfight/titleScreen.js";
 import { ArenaView } from "./arena/ArenaView.js";
 import { PaperIoView, paperIoSeatColor, renderPaperIoGameSummary, renderPaperIoLobbySettings } from "./paperio/PaperIoView.js";
@@ -109,6 +110,7 @@ export const games: GameDefinition[] = [
     displayName: "Water Fight",
     description: "2–5 players — throw balloons, block, and soak the table.",
     openTitleScreen: openWaterFightTitle,
+    drawSeatRequest: drawWaterFightSeatRequest,
     ownScreens: { lobby: () => new LobbyScreen(), results: () => new WaterFightResults() },
     createView: () => new FightView(),
   },

@@ -342,6 +342,33 @@ describe("coming back on another device", () => {
     assert.strictEqual(JSON.stringify(oldHand.toJSON()), before, "nothing more reached it");
   });
 
+  it("water fight: a fighter comes back on another device to their own hand only, and the old device gets nothing more", async () => {
+    const { room, clients } = await table("waterfight", ["Ann", "Ben", "Cal"], (r) => {
+      r.state.turnSeconds = r.state.reactionSeconds = 0;
+      r.awayWaitMs = 60_000;
+    });
+    const [ann, ben] = clients;
+    const i = room.seatOrder.indexOf(ben.sessionId);
+    const old = ben.state;
+    const reveals: unknown[] = [];
+    ben.onMessage("waterfight/reveal", (p: unknown) => reveals.push(p));
+    await drop(room, ben);
+    const before = [JSON.stringify(old.toJSON()), reveals.length];
+    const back = await returnTo(room, "Ben", ann);
+    const kinds = (x: any) => [...x].map((c: any) => c.kind);
+    await until(() => back.state.seats?.[i]?.hand?.length > 0);
+    assert.deepStrictEqual(kinds(back.state.seats[i].hand), room.engine.players[i].hand.map((c: any) => c.kind), "the same cards");
+    for (const j of [0, 1, 2]) if (j !== i) assert.ok(!back.state.seats[j].hand?.length, "nobody else's");
+    // A card dealt from here on reaches the new device and not the old one.
+    room.engine.players[i].hand.push({ id: 9001, kind: "umbrella" });
+    room.syncFromEngine();
+    await until(() => kinds(back.state.seats[i].hand).includes("umbrella"));
+    await assert.rejects(colyseus.sdk.reconnect(ben.reconnectionToken));
+    assert.deepStrictEqual([JSON.stringify(old.toJSON()), reveals.length], before, "nothing more reached the old device");
+    assert.strictEqual(room.state.seats[i].gone, false);
+    assert.strictEqual(room.lostAt.size, 0, "and nobody counts as away");
+  });
+
   it("a yes for Ben can't be used to take Cal's seat", async () => {
     const { room, clients } = await table("catan", ["Ann", "Ben", "Cal", "Dee"]);
     const [ann, ben, cal] = clients;

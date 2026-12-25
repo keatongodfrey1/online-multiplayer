@@ -12,7 +12,7 @@ import {
   type AttackBase, attackBases, attackChoices, type AttackExtra, attackExtras, coinsOf, coinValue, stalls, suggestSale, supportsIn, TARGETED_SUPPORTS,
 } from "./turn.js";
 import { btn, escapeHtml, iconBtn, paint } from "./ui.js";
-import { cardDesc, cardName, explain, fighterInfo } from "./words.js";
+import { cardDesc, cardName, explain, fighterInfo, short } from "./words.js";
 
 const EXTRAS: ReadonlySet<string> = new Set(["soaker", "launcher", "triplesplash", "splashzone"]);
 const MOVE = "move:";
@@ -31,6 +31,8 @@ export class Prompt {
   private mode = "";
   /** Somebody whose name was tapped, to read about them. */
   private about = -1;
+  /** Triple Splash with four opponents: who it leaves out (-1 = not chosen, so the weakest). */
+  private spare = -1;
   private drop = new Set<number>();
   private shopOpen = false;
   private vip = false;
@@ -123,6 +125,7 @@ export class Prompt {
       this.moment = key;
       this.mode = "";
       this.extras.clear();
+      this.spare = -1;
       this.drop.clear();
       this.sent = 0;
       if (myMoment(t)) {
@@ -143,6 +146,14 @@ export class Prompt {
       const ok = this.extrasFor(this.base);
       for (const x of this.extras) if (!ok.includes(x)) this.extras.delete(x);
     } else this.extras.clear();
+  }
+  /** Who a Triple Splash would leave out right now, or -1. */
+  skipped(): number {
+    if (!this.myTurn || !this.extras.has("triplesplash") || !this.base) return -1;
+    const them = rivals(this.t!);
+    if (them.length < 4) return -1;
+    if (them.some((o) => o.seat === this.spare)) return this.spare;
+    return them.reduce((a, b) => (b.lives < a.lives ? b : a)).seat;
   }
   private pickIsCard(): boolean {
     return !!this.pick && !this.pick.startsWith(MOVE);
@@ -188,7 +199,13 @@ export class Prompt {
         const choices = attackChoices(this.base, this.extras, them.map((o) => ({ seat: o.seat, name: o.name })));
         // One choice for everybody: tapping anybody does it.
         if (choices.length === 1) for (const o of them) out.set(o.seat, () => this.move(choices[0]!.move));
-        else them.forEach((o, i) => out.set(o.seat, () => this.move(choices[i]!.move)));
+        else if (this.skipped() >= 0) {
+          for (const o of them) out.set(o.seat, () => {
+            play("tick");
+            this.spare = o.seat;
+            this.redraw();
+          });
+        } else them.forEach((o, i) => out.set(o.seat, () => this.move(choices[i]!.move)));
       }
     }
     return out;
@@ -307,11 +324,12 @@ export class Prompt {
     if (this.base) {
       const extras = this.extrasFor(this.base);
       const toggles = extras.map((x) => btn(`${icon(x)}${e(cardName(x))}`, "extra", { value: x, cls: `small add ${this.extras.has(x) ? "yellow" : "purple"}`, pressed: this.extras.has(x) })).join("");
-      const choices = attackChoices(this.base, this.extras, rivals(t).map((o) => ({ seat: o.seat, name: o.name })));
+      const choices = attackChoices(this.base, this.extras, rivals(t).map((o) => ({ seat: o.seat, name: short(o.name, 9) })));
       const skip = this.extras.has("triplesplash") && choices.length > 1;
       const spread = !skip && (this.base === "flashflood" || this.extras.has("splashzone") || this.extras.has("triplesplash"));
       const hint = spread ? "" : skip ? "Tap who to skip." : "Tap who.";
-      const go = spread ? choices.map((c) => btn(e(c.label), "use", { value: JSON.stringify(c.move), cls: "" })).join("") : "";
+      const without = rivals(t).findIndex((o) => o.seat === this.skipped());
+      const go = skip && without >= 0 ? btn(e(choices[without]!.label), "use", { value: JSON.stringify(choices[without]!.move), cls: "" }) : spread ? choices.map((c) => btn(e(c.label), "use", { value: JSON.stringify(c.move), cls: "" })).join("") : "";
       const added = [...this.extras].map((x) => e(cardDesc(x))).join(" ");
       return { say: this.extras.size ? this.strip(`${e(cardName(kind))} + ${[...this.extras].map((x) => e(cardName(x))).join(" + ")}`, `${this.extras.size > 1 ? `<i class="long">${added}</i>` : added} <em>${hint}</em>`) : about(hint), acts: toggles + go };
     }
