@@ -35,7 +35,7 @@ if (!canSave()) console.warn("mah jongg: games can't be saved until MAHJONGG_SAV
 if (secretCards.problems.length) console.error(`mah jongg card file: ${secretCards.problems.join("; ")}`);
 
 /** Seconds per kind of decision, as a share of the table's clock. */
-const SHARE: Record<M.Phase, number> = { CHARLESTON: 1.5, VOTE: 0.75, COURTESY: 1, DRAW: 0.4, TURN: 1, CALL: 0.4, HAND_OVER: 1.5, MATCH_OVER: 1 };
+const SHARE: Record<M.Phase, number> = { CHARLESTON: 1.5, VOTE: 0.75, COURTESY: 1, DRAW: 0.4, TURN: 1, CALL: 0, HAND_OVER: 1.5, MATCH_OVER: 1 };
 
 /** Make a synced list equal to `now`, sending nothing when it already is. */
 function refill<T>(list: { clear(): void; push(...x: T[]): number; [Symbol.iterator](): Iterator<T> }, now: readonly T[]): void {
@@ -43,6 +43,9 @@ function refill<T>(list: { clear(): void; push(...x: T[]): number; [Symbol.itera
   list.clear();
   if (now.length) list.push(...now);
 }
+
+/** To decide about a discard. Shorter: at an Official table it's every time, for everybody. */
+const CALL_SECONDS: Record<MahjonggClock, number> = { none: 0, relaxed: 15, quick: 8 };
 
 export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
   state = new MahjonggState();
@@ -378,7 +381,8 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
   }
 
   private secondsFor(phase: M.Phase): number {
-    return MAHJONGG_CLOCKS[this.state.config.clock] * SHARE[phase];
+    const { clock } = this.state.config;
+    return phase === "CALL" ? CALL_SECONDS[clock] : MAHJONGG_CLOCKS[clock] * SHARE[phase];
   }
 
   /** When this person's clock runs out, in table time (Infinity: no clock). */
