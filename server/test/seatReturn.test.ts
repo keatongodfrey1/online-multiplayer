@@ -341,6 +341,61 @@ describe("coming back on another device", () => {
     assert.strictEqual(JSON.stringify(oldHand.toJSON()), before, "nothing more reached it");
   });
 
+  it("a yes for Ben can't be used to take Cal's seat", async () => {
+    const { room, clients } = await table("catan", ["Ann", "Ben", "Cal", "Dee"]);
+    const [ann, ben, cal] = clients;
+    await drop(room, ben);
+    await drop(room, cal);
+    await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING);
+    await say(ann, true);
+    await refused(join(room, "Cal", ID), JoinError.SEAT_DENIED);
+    await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING); // and the yes is spent
+    assert.ok(room.seatOrder.includes(cal.sessionId) && room.seatOrder.includes(ben.sessionId));
+  });
+
+  it("the name can't be switched while the question is open", async () => {
+    const { room, clients } = await table("catan", ["Ann", "Ben", "Cal", "Dee"]);
+    const [ann, ben, cal] = clients;
+    await drop(room, ben);
+    await drop(room, cal);
+    await refused(join(room, "Ben", ID), JoinError.SEAT_WAITING);
+    await until(() => ann.asked.length === 1);
+    const { id } = ann.asked[0];
+    await refused(join(room, "Cal", ID), JoinError.SEAT_DENIED);
+    await until(() => ann.over.includes(id));
+    ann.send(LobbyMsg.SEAT_ANSWER, { id, allow: true });
+    await sleep(60);
+    await refused(join(room, "Cal", ID), JoinError.SEAT_WAITING); // a new question, under Cal's own name
+    await until(() => ann.asked.length === 2);
+    assert.notStrictEqual(ann.asked[1].id, id);
+    assert.deepStrictEqual(ann.asked.map((a: SeatRequestPayload) => a.nickname), ["Ben", "Cal"]);
+  });
+
+  for (const game of Object.keys(GAMES)) {
+    it(`${game}: if the hold runs out while someone waits, they get their own seat and no other`, async () => {
+      const { room, clients } = await table(game, ["Ann", "Ben", "Cal", "Dee"]);
+      const [ann, ...others] = clients;
+      // Seats are dealt at random in some games: leave the EARLIER one empty, as "the first" is the wrong answer.
+      const at = (c: any) => room.seatOrder.indexOf(c.sessionId);
+      const [gone, back1] = others.slice(0, 2).sort((x, y) => at(x) - at(y));
+      const [cals, seat] = [at(gone), at(back1)];
+      const name = room.state.players.get(back1.sessionId).nickname;
+      await gone.leave();
+      await drop(room, back1);
+      await refused(join(room, name, ID), JoinError.SEAT_WAITING);
+      await until(() => ann.asked.length === 1);
+      room.pendingReconnections.get(back1.sessionId).reject(new Error("grace over"));
+      await until(() => room.state.players.size === 2);
+      if (game === "spacechase2") {
+        await refused(join(room, name, ID), JoinError.SEAT_WAITING);
+        await say(ann, true, cals); // a page can't be tricked into giving another one
+      }
+      const back = await join(room, name, ID);
+      assert.strictEqual(room.seatOrder[seat], back.sessionId);
+      assert.notStrictEqual(room.seatOrder[cals], back.sessionId);
+    });
+  }
+
   it("alone against computers, a player gets back in from any device", async () => {
     const room = (await colyseus.createRoom("splendor", {})) as any;
     const ann = (await colyseus.connectTo(room, { nickname: "Ann", deviceId: device("Ann") })) as any;
@@ -392,6 +447,34 @@ describe("coming back on another device", () => {
       await say(clients[0], true, cal);
       const zoe = await join(room, "Zoe", ID);
       assert.strictEqual(room.seatOrder[cal], zoe.sessionId);
+    });
+
+    it("a yes for an empty ship can't be used for a dropped pilot's", async () => {
+      const { room, clients } = await race(1);
+      const [ann, , cal] = clients;
+      await drop(room, cal);
+      await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
+      await until(() => ann.asked.length === 1);
+      await say(ann, true, ann.asked[0].seats[0].index);
+      await refused(join(room, "Cal", ID), JoinError.SEAT_DENIED);
+      assert.ok(room.seatOrder.includes(cal.sessionId));
+      await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
+    });
+
+    it("the host's pick only counts for the ship they were shown", async () => {
+      const { room, clients } = await race(1);
+      const [ann, , cal] = clients;
+      const cals = room.seatOrder.indexOf(cal.sessionId);
+      await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
+      await until(() => ann.asked.length === 1);
+      await cal.leave(); // empty now, but Ann's question doesn't offer it yet
+      await until(() => room.seatOrder[cals] === "");
+      await say(ann, true, cals);
+      await refused(join(room, "Zoe", ID), JoinError.SEAT_WAITING);
+      await until(() => ann.asked.length === 2);
+      await say(ann, true, cals);
+      const zoe = await join(room, "Zoe", ID);
+      assert.strictEqual(room.seatOrder[cals], zoe.sessionId);
     });
 
     it("the pilot who left comes straight back on the same browser, to their own ship", async () => {

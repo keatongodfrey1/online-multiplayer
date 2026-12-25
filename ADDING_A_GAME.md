@@ -221,8 +221,14 @@ join policy and the clean "no open seat" rejection. In your room:
 override allowLateJoin = true;
 override supportsReclaim = true;
 
-protected override findReclaimableSeat(): number {
-  return [...this.state.seats].findIndex((s) => s.gone); // engine-seat index, or -1
+protected override findReclaimableSeat(newcomer?: BasePlayer): number {
+  const open = [...this.state.seats].flatMap((s, index) => (s.gone ? [{ index, nickname: s.nickname }] : []));
+  return this.ownOrFirst(open, newcomer); // engine-seat index, or -1
+}
+protected override seatForHandover(oldSessionId: string, newSessionId: string): number {
+  // a dropped player was let back in on another device: move anything you keep
+  // by sessionId, then return their seat; reclaimSeat runs next
+  return this.seatOrder.indexOf(oldSessionId);
 }
 protected override reclaimSeat(i: number, player: BasePlayer): void {
   // rebind your seat maps to the newcomer, re-grant any private view,

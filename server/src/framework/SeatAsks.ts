@@ -12,6 +12,8 @@
 import { ServerError } from "colyseus";
 import { type BasePlayer, JoinError, type SeatOption, type SeatRequestPayload } from "@backbone/shared";
 
+import { nicknameKey } from "./nickname.js";
+
 /** The asking device has given up when it stays silent this long. */
 const SILENCE_MS = 8000;
 /** After a no, how long before the same seat can be asked for again. */
@@ -19,19 +21,24 @@ const COOLDOWN_MS = 30_000;
 /** At most this many new requests per room per minute, so nobody can pester the host. */
 const MAX_PER_MINUTE = 6;
 
+/** SeatAsks target: any seat nobody holds, rather than one dropped player's. */
+export const OPEN = "open";
+
 interface Ask {
   id: number;
   askId: string;
   nickname: string;
-  /** What is asked for: one dropped player's seat (their sessionId), or any "open" seat. */
+  /** What is asked for: one dropped player's seat (their sessionId), or OPEN. */
   target: string;
   seats: SeatOption[];
-  /** Everyone who has been shown the question: they may answer. */
-  asked: Set<string>;
+  /** Their own dropped seat, once its hold ran out: the only empty seat this may still get. */
+  ownSeat?: SeatOption;
+  /** Who has been shown the question, so may answer, and the seats it offered them. */
+  asked: Map<string, SeatOption[]>;
   startedAt: number;
   lastSeen: number;
   /** Set once settled; the asking device picks it up on its next try. */
-  yes?: { seat?: number };
+  yes?: { seat?: SeatOption };
   no?: string;
 }
 
@@ -59,14 +66,21 @@ export class SeatAsks {
   /**
    * One try by the asking device. Returns once somebody has said yes (with the
    * seat they picked, if there was a choice); throws the answer so far otherwise.
+   *
+   * A yes is for the name and the seat the approver saw, nothing else: a page
+   * that changes either under the same askId loses the request and the yes.
    */
-  check(askId: string, nickname: string, target: string, seats: SeatOption[]): { seat?: number } {
+  check(askId: string, nickname: string, target: string, seats: SeatOption[]): { seat?: SeatOption } {
     const now = Date.now();
     this.forgetSilent(now);
     let ask = this.asks.get(askId);
+    if (ask && (nicknameKey(ask.nickname) !== nicknameKey(nickname) || (ask.target !== target && !(ask.ownSeat && target === OPEN)))) {
+      this.hideFrom(ask);
+      this.refuse(ask, "Something changed while you were waiting. Try again.");
+    }
     if (ask?.yes) {
       this.asks.delete(askId);
-      return ask.yes;
+      return ask.ownSeat ? { seat: ask.ownSeat } : ask.yes;
     }
     if (ask?.no) this.refuse(ask, ask.no);
 
@@ -84,11 +98,11 @@ export class SeatAsks {
         throw new ServerError(JoinError.SEAT_DENIED, "That game has been asked too many times. Wait a minute, then try again.");
       }
       this.started.push(now);
-      ask = { id: this.nextId++, askId, nickname, target, seats, asked: new Set(), startedAt: now, lastSeen: now };
+      ask = { id: this.nextId++, askId, nickname, target, seats, asked: new Map(), startedAt: now, lastSeen: now };
       this.asks.set(askId, ask);
     }
     ask.lastSeen = now;
-    ask.seats = seats;
+    ask.seats = ask.ownSeat ? [] : seats; // for their own seat there is nothing to pick
 
     const here = this.host.approvers();
     const waited = (now - ask.startedAt) / 1000;
@@ -101,8 +115,8 @@ export class SeatAsks {
 
     const everyone = waited >= this.everyoneAfterSeconds;
     for (const p of everyone ? here : here.slice(0, 1)) {
-      ask.asked.add(p.sessionId);
-      this.host.show(p.sessionId, { id: ask.id, nickname, seats: seats.length ? seats : undefined });
+      ask.asked.set(p.sessionId, ask.seats);
+      this.host.show(p.sessionId, { id: ask.id, nickname, seats: ask.seats.length ? ask.seats : undefined });
     }
     throw new ServerError(
       JoinError.SEAT_WAITING,
@@ -115,10 +129,12 @@ export class SeatAsks {
     const { id, allow, seat } = (payload ?? {}) as { id?: unknown; allow?: unknown; seat?: unknown };
     if (typeof allow !== "boolean") return;
     for (const ask of this.asks.values()) {
-      if (ask.id !== id || ask.yes || ask.no || !ask.asked.has(sessionId)) continue;
+      const shown = ask.asked.get(sessionId);
+      if (ask.id !== id || ask.yes || ask.no || !shown) continue;
       if (allow) {
-        if (ask.seats.length && !ask.seats.some((s) => s.index === seat)) return;
-        ask.yes = { seat: ask.seats.length ? (seat as number) : undefined };
+        const picked = shown.find((s) => s.index === seat);
+        if (shown.length && !picked) return;
+        ask.yes = { seat: picked };
         this.hideFrom(ask);
       } else {
         this.cooldown.set(ask.target, Date.now() + COOLDOWN_MS);
@@ -135,6 +151,11 @@ export class SeatAsks {
         this.settle(ask, message);
       }
     }
+  }
+
+  /** A dropped player's hold ran out while someone was asking for that very seat. */
+  becameEmpty(target: string, seat: SeatOption): void {
+    for (const ask of this.asks.values()) if (ask.target === target) ask.ownSeat = seat;
   }
 
   /** The outcome waiting for this device, if its request was closed. */
@@ -156,7 +177,7 @@ export class SeatAsks {
   }
 
   private hideFrom(ask: Ask): void {
-    for (const sessionId of ask.asked) this.host.hide(sessionId, ask.id);
+    for (const sessionId of ask.asked.keys()) this.host.hide(sessionId, ask.id);
   }
 
   private refuse(ask: Ask, message: string): never {

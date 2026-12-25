@@ -821,11 +821,7 @@ export class SpaceChase2Room extends BaseGameRoom<SC2State> {
   }
 
   protected override findReclaimableSeat(newcomer?: SC2Player): number {
-    if (!this.engine || this.engine.phase === "over") return -1;
-    const open = this.seatOrder.flatMap((sid, i) => (sid === "" && !this.engine.players[i]?.isBot ? [i] : []));
-    const name = newcomer?.nickname.toLowerCase();
-    // Their own ship if it's one of the empty ones, else the first.
-    return open.find((i) => this.state.ships[i]?.nickname.toLowerCase() === name) ?? open[0] ?? -1;
+    return this.ownOrFirst(this.claimableSeats(), newcomer);
   }
 
   protected override seatForHandover(oldSessionId: string, newSessionId: string): number {

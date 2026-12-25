@@ -673,8 +673,11 @@ export class WaterFightRoom extends BaseGameRoom<WaterFightState> {
     this.afterApply();
   }
 
-  protected override findReclaimableSeat(): number {
-    return this.seatOrder.findIndex((sid) => sid === "");
+  protected override findReclaimableSeat(newcomer?: WaterFightPlayer): number {
+    const open = this.seatOrder.flatMap((sid, index) =>
+      sid === "" ? [{ index, nickname: this.state.seats[index]?.nickname ?? "" }] : []
+    );
+    return this.ownOrFirst(open, newcomer);
   }
 
   protected override seatForHandover(oldSessionId: string, newSessionId: string): number {

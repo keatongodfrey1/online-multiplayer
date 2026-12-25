@@ -34,7 +34,7 @@ import {
   type SeatOption,
   ServerMsg,
 } from "@backbone/shared";
-import { SeatAsks } from "./SeatAsks.js";
+import { OPEN, SeatAsks } from "./SeatAsks.js";
 import { cleanNickname, nicknameKey } from "./nickname.js";
 import { generateUniqueRoomCode, releaseRoomCode } from "./roomCodes.js";
 import "./encoderConfig.js"; // side effect: raise the schema encode buffer (see file)
@@ -649,6 +649,17 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
     }
   }
 
+  /** claimableSeats, in a running game where the host decides; else none. */
+  private openSeats(): SeatOption[] {
+    return (this.state.phase === Phase.PLAYING && this.supportsReclaim && this.claimableSeats()) || [];
+  }
+
+  /** For findReclaimableSeat: the newcomer's own seat if it's among the empty ones, else the first. */
+  protected ownOrFirst(open: SeatOption[], newcomer?: BasePlayer): number {
+    const key = newcomer && nicknameKey(newcomer.nickname);
+    return (open.find((s) => nicknameKey(s.nickname) === key) ?? open[0])?.index ?? -1;
+  }
+
   /** Who has a seat as this game starts, including people a loaded save was waiting for. */
   private rememberHumans(): void {
     const saved = this.pendingLoad?.seats.filter((s) => !s.isBot).map((s) => s.nickname) ?? [];
@@ -692,12 +703,12 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       throw new ServerError(JoinError.SEAT_OPEN, "This game has started, but it has an empty seat. Ask to take it?");
     }
     const options = own ? [own, ...open.filter((s) => s !== own)] : open;
-    // No seat picked: the yes was for their own dropped seat, which has emptied since.
-    const seat = this.seatAsks.check(askId, nickname, "open", options).seat ?? own?.index;
-    if (seat === undefined || !open.some((s) => s.index === seat)) {
+    const { seat } = this.seatAsks.check(askId, nickname, OPEN, options);
+    // Still empty, and still the same leaver's: it may have changed hands since the yes.
+    if (!seat || !open.some((s) => s.index === seat.index && s.nickname === seat.nickname)) {
       throw new ServerError(JoinError.SEAT_DENIED, "That seat was just taken. Try again.");
     }
-    return seat;
+    return seat.index;
   }
 
   /** Give a dropped player's seat, role and place in the game to their new connection. */
@@ -830,7 +841,10 @@ export abstract class BaseGameRoom<TState extends BaseState = BaseState> extends
       this.migrateHost();
     }
 
+    const emptyBefore = new Set(this.openSeats().map((s) => s.index));
     this.onPlayerLeftForGood(player);
+    const theirs = this.openSeats().find((s) => !emptyBefore.has(s.index));
+    if (theirs) this.seatAsks.becameEmpty(sessionId, theirs);
 
     if (this.state.phase === Phase.PLAYING && this.endsWhenPlayerLeaves()) {
       this.endGame(EndReason.ABANDONED);
