@@ -580,13 +580,16 @@ describe("mah jongg room", function () {
       ann.send(LobbyMsg.START);
       await until(() => st(ann).phase === Phase.PLAYING && !!see(ann));
       const end = Date.now() + 12_000;
-      while (room.engine!.phase !== "HAND_OVER") {
+      const over = () => room.engine!.phase === "HAND_OVER" || room.engine!.phase === "MATCH_OVER";
+      while (!over()) {
         assert.ok(Date.now() < end);
         if (see(ann).asked) {
           help = null;
           ann.send(MahjonggMsg.HELP);
           await until(() => help !== null);
-          act(ann, help!.suggestion!.action);
+          // The table may have gone on while the help was on its way: then there's nothing to do, or only "ready".
+          const action = help!.suggestion?.action;
+          if (action && !over()) act(ann, action);
         }
         await sleep(12);
       }
