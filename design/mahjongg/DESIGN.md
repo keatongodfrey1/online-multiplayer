@@ -142,6 +142,51 @@ The owner wants both in the first complete version: our own cards, and a table w
 
 Assumption to confirm with the rules chat: people only, because computer players can't play a card they can't know.
 
+### Likely plan, waiting for confirmation
+
+**Nothing here is decided or built.** The owner reports permission from the League to use its cards' hands in this private, password-protected family game only. That is being confirmed first. Until then the plan above stands, and no League hand goes into any file, commit, picture, test or message.
+
+If it is confirmed, the League table changes like this:
+
+| | People judge (plan above) | The game judges (likely) |
+|---|---|---|
+| Who checks a win | Each player, with their own card | The server |
+| Computer players | No | Yes |
+| Coach | Rules only | Rules, and directions to a line on your card |
+| The card on screen | Never | **Never** |
+| Our own small card | First lessons, lines shown in full | The same |
+
+**Before the table opens,** one step per screen: the game's password (once per device), "I have a current League card" with a picture of a plain card in a hand, then a credit to the League, "not affiliated with or endorsed by the National Mah Jongg League", and a link to its store. The year of the card is named, so everyone holds the same one.
+
+**Finding a line on a paper card.** The screen gives directions; the player reads the line. That trains the skill they need at a real table. Each step is one tap further, and any of them can be the last:
+
+1. **Your tiles:** "You have a lot of even numbers." No section named yet.
+2. **Which section:** "Look for a section about even numbers. Can you find it?"
+3. **Which line:** "Third line down in that section." A plain drawing shows a blank card with one panel and one bar lit up. It holds no digits, colors or notes from the card.
+4. **Check yourself:** "Read the line. Which of your tiles fit it?" The player taps the tiles they would keep. The coach says how many they found, and which of their own tiles they missed.
+
+Then "Pin this line" keeps only its place ("Consecutive Run, line 3") and how close you are.
+
+**What the coach may say**
+
+- Which of *your own* tiles to keep, how close you are, and where to look on your card.
+- "Your card says whether this hand may call. Look for the X or C at the end of the line."
+- Why a call or a win is refused, by the rule and the place: "That group isn't in line 3. Count it again on your card."
+
+**What it never does:** write out a line, its note or its points in advance; draw the full hand; or list the tiles you still need. Those lists would rebuild the card on the screen. "Two more to go" is enough, and the player finds which two on the card. After a win, the winner's own 14 tiles, the section and line, and the points are shown, as they would be at a real table.
+
+**Less help over time:** place and count, then section only, then "Is there a better line?", then nothing. As everywhere, the player decides.
+
+**Winning** keeps the ritual: lay it down, name it, call "jokerless". Others can still tap "Show me on my card", which gives the section and line. A refused win must say exactly why, because a wrongly refused win destroys trust.
+
+**For the engineers to settle first**
+
+- This repository is public. League hands can't be in it, in its history, in tests or in logs. They would live only on the server, supplied privately.
+- The browser never receives the card data. The coach for this table therefore runs on the server and sends one player only the short answers above. (With our own card it can keep running in the browser.)
+- Repeated questions must not add up to the whole card: hints only about tiles you really hold in a real game, and none for made-up hands.
+- The password is checked by the server, not just hidden by the page. If it needs shared framework code, it goes to the main chat first.
+- If permission is refused or ends, this table goes back to people judging, so the splitting-and-accepting screen stays designed.
+
 ## Practice
 
 Kept: Keep, Maybe, Go; May I call this?; Joker or no joker?; What's missing? Each takes one to three minutes. "Name the tile" lives inside the Meet the tiles lesson.
@@ -171,7 +216,7 @@ Reasons to play again: a match of four hands so everyone is East once, a page of
 
 ## Who paints what
 
-The image generator paints pictures: the bird, flowers, joker, bamboo, rings, cracks, tile backs, racks, places and people. **The game prints every number, letter, word and Chinese character.** Generators often draw those wrong, which would be both incorrect and careless. The painted part must leave the top quarter of each tile face plain.
+The image generator paints pictures: the bird, flowers, joker, bamboo, rings, cracks, tile backs, racks, places and people. **The game prints every number, letter, word and Chinese character.** Generators often draw those wrong, which would be both incorrect and careless. Craks, winds, and the red and green dragons therefore get a plain painted face with their traditional characters printed on it; the cracked diamond is only our extra corner mark for telling suits apart. The painted part must leave the top quarter of each tile face plain.
 
 No dragons, lanterns, pagodas, brush lettering, "oriental" patterns or costumes. The game came from China, and the American version grew here from the 1920s: the looks draw on that American story, and the About page should tell both parts honestly.
 
@@ -232,10 +277,10 @@ No shared framework change is needed for this plan so far. Any that appears goes
 ## Choices waiting for the owner
 
 1. Which looks to test. Recommended: Lakeside Porch and Candy Shop Plastics.
-2. How used tiles are shown. Recommended: sorted, with counts.
+2. How used tiles are shown. Recommended: sorted while learning and on phones; a loose pile at official tables on an iPad or laptop; a switch for either. (The page still shows the earlier pick.)
 3. Characters or plain computer players. Recommended: three characters whose habits match how they play.
 4. The name of the game. Recommended: Mah Jongg, with its own logo.
-5. With League cards, what happens if the table can't agree about a win. Recommended: everyone accepts, or the winner takes it back.
+5. With League cards, what happens if the table can't agree about a win. Recommended: everyone accepts, or the winner takes it back. Not needed if the game judges wins there.
 
 ## Next
 
