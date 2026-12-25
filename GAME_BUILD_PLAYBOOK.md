@@ -442,6 +442,33 @@ re-derive them.
   on `SATELLITE_REORDERED`, not when the prompt kind differs). (Caught before testing
   in PR #52: the first version dropped the peek the moment it arrived.)
 
+#### Added after the Space Chase (v2) reviews (#67, #75)
+
+- **Keep a copy when a long game pauses** — the free host sleeps after ~15 idle minutes
+  and forgets every room, so holding seats longer is not enough for a dinner break. On
+  pause, the host's page saves the game to one slot of its own (never over a hand-made
+  save), says plainly if the device couldn't keep it, and offers it when the game is gone.
+  Test it for real: pause, close every page, restart the server, reopen. Copy from
+  `client/src/games/spacechase2/saves.ts` + `keepPausedRace`
+  (`client/src/games/spacechase2/SpaceChase2View.ts:1268`) + `hasCopy`/`goneNotice` in
+  `client/src/framework/GameView.ts`. (A paused race was lost for good, PR #75.)
+- **Play every card and choice in a real browser** — one run per card, tapping only what a
+  player can see, and fail if a timeout had to finish the turn. Engine and room tests can't
+  see a prompt that never appears, and a script that just waits is rescued by the turn
+  timer. (Satellite's private cards arrived before the prompt they belong to and the view
+  threw them away, so nobody could ever choose; every test was green, PR #67.)
+- **Let the screen rest** — draw only while something moves: write an attribute only if it
+  changed, stop the `requestAnimationFrame` loop after a few still frames, wake it on state
+  changes, input and resize, and stop while paused. Move looping art in `steps()`, and not
+  off screen. Copy from `frame`/`wake`/`put` (`client/src/games/spacechase2/SpaceChase2View.ts:551`). Measure
+  before and after with CDP `Performance.getMetrics`. (Waiting used 37% of a processor,
+  paused 34%; now about 10% and 0 to 2%, PR #75.)
+- **Test the worst case on small phones** — most players, longest list of choices and
+  16-letter names, at 390x664 (a phone with the browser's bars showing) and 667x375
+  (sideways), not only 390x844. Put long lists in columns and cap the panel so the board
+  and Pause always stay on screen. Copy from `client/src/style.css:3205`.
+  (With 6 ships the choices pushed the board and the Pause button off the screen, PR #67.)
+
 ---
 
 <a id="6-copy-from-reference-table"></a>
@@ -492,6 +519,11 @@ selector name is the durable anchor.
       type authority — tsx tests don't type-check).
 - [ ] **Two-window browser smoke at tablet (~1024) AND phone (~390)** widths,
       including a **mid-game refresh** (and, for drop-in games, a fresh-browser rejoin).
+- [ ] The **worst case** (most players, most choices, longest names) at **390x664 and 667x375**:
+      nothing cut off, and the board and Pause still on screen (§5).
+- [ ] **Every card and choice played in a browser**, with no turn finished by the timer (§5).
+- [ ] Idle and paused screens **use almost no processor** (§5).
+- [ ] Long games: **pause, close every page, restart the server, carry on** (§5).
 - [ ] Dark-theme legibility: no light-on-dark text anywhere; every color is a `:root` token.
 - [ ] 44px touch targets; lobby uses `−`/`+` steppers with ⓘ hints, not number inputs.
 - [ ] The game **log shows player names**, not "seat N".

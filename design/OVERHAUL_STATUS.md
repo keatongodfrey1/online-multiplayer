@@ -29,7 +29,7 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 
 | Game | State |
 |---|---|
-| Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs. The owner approved fixing all 22 plus four improvements (new history, board signs, looking around the board, bigger dice); merged as #67. Seven follow-up fixes were approved on Dec 24; see below. |
+| Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs. The owner approved fixing all 22 plus four improvements (new history, board signs, looking around the board, bigger dice); merged as #67. Seven follow-up fixes merged as #75; see below. |
 | Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens are on pull request 64, with the 12 review fixes the owner approved. Five art runs are left. |
 | The Perfect Palace (`perfectpalace`) | Gameplay review in progress. Likely the next overhaul. |
 | Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. Now plays **Fade**, with computer players. Look: Temple of Embers. The board is a stand-in; the style test, art and full-screen screens are next. |
