@@ -23,6 +23,8 @@ export function spoken(tile: M.Tile): string {
   if (t.type === "number") return `${M.NUMBER_WORDS[t.n]} ${t.suit}`;
   return M.tileName(tile).replace(/ (wind|dragon)$/, "");
 }
+/** Text for a page, also inside an attribute. Works without a page, so tests can read the result. */
+export const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function tileHtml(tile: M.Tile, look: TileLook = {}): string {

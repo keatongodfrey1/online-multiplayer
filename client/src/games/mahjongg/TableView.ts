@@ -23,8 +23,9 @@ import { type CoachLevel, isCalm, pinsOn, prefs, setAim, setPrefs, tellOnce } fr
 import { face, fetchAhead } from "./people.js";
 import { ART, at, backdrop, btn, corners, floorHtml, mineHtml, moodOf, overHtml, rackHtml, round, seatHtml } from "./scene.js";
 import { aimSheet, CardPaper, pinsHtml, turnTo, watchFolds } from "./cardPaper.js";
+import { leaguePins, LeaguePaper } from "./league.js";
 import { blindSheet, changeOptions, groupsSheet, helpPage, helpSheet, leaveSheet, menuSheet, seatSheet, sureSheet, swapsSheet } from "./sheets.js";
-import { BACK, capital, inOrder, spoken, tileHtml } from "./tiles.js";
+import { BACK, capital, esc, inOrder, spoken, tileHtml } from "./tiles.js";
 import { keepTable } from "./saves.js";
 import { stacks, wallsHtml } from "./walls.js";
 
@@ -85,12 +86,17 @@ export class TableView implements GameView {
   private advice: Advice | null = null;
   private helpFor = "";
   private help: M.Help | null = null;
+  private places: M.Help | null = null;
   private message = "";
   private messageTimer?: ReturnType<typeof setTimeout>;
 
   private sheet: SheetKind = "";
   private sheetArg = "";
   private jokerless = false;
+  private league = new LeaguePaper(() => {
+    const view = this.view();
+    return { view, help: view && this.helped() ? this.placesNow(view) : null, helped: this.helped(), name: this.cardName(), cardId: this.state.config.cardId };
+  });
   private warned = new Set<M.Tile>();
   /** In which hand I was asked what to aim for, and which better hands I turned down. */
   private aimAsked = 0;
@@ -143,6 +149,7 @@ export class TableView implements GameView {
       room.onMessage(MahjonggMsg.HELP, (h: M.Help | null) => {
         this.help = h;
         this.think();
+        if (this.state.secretCard && !this.playing) this.paint();
       }),
       room.onMessage(MahjonggMsg.MINE, (m: MahjonggMine) => {
         this.newest = m;
@@ -735,6 +742,8 @@ export class TableView implements GameView {
     this.set("over", `<div class="laid" style="--w:${w}px;top:${P.floor[1]}px">${inOrder(e.tiles).map((t) => tileHtml(t, { face: "p", lie: true })).join("")}</div>`);
     await this.motion.wait(4200);
     this.set("over", "");
+    this.words = null;
+    this.paintWords();
   }
 
   private async handOver(e: Extract<M.GameEvent, { type: "HAND_OVER" }>): Promise<void> {
@@ -822,7 +831,7 @@ export class TableView implements GameView {
 
     this.set("back", backdrop(P, over && pic.result?.win ? (this.overIsNew ? "coming" : "here") : ""));
     this.set("corners", corners(P));
-    this.set("pins", over || this.rolling ? "" : pinsHtml(this.state.config.cardId, this.view(), this.helped(), P.pins));
+    this.set("pins", over || this.rolling ? "" : this.state.secretCard ? this.leaguePins() : pinsHtml(this.state.config.cardId, this.view(), this.helped(), P.pins));
     this.set("walls", over || !this.wallsIn ? "" : this.walls().html);
     const counted = this.dealt < 0 ? pic : { ...pic, seats: pic.seats.map((s) => ({ ...s, count: Math.min(s.count, this.dealt) })) };
     this.set("seats", this.rolling || (over && P.shape === "low") ? "" : [2, 3, 1].map((k) => seatHtml(P, counted, (pic.me + k) % 4, over)).join(""));
@@ -992,11 +1001,11 @@ export class TableView implements GameView {
     const inner = (): string => {
       switch (this.sheet) {
         case "menu":
-          return menuSheet(this.state, this.me(), !!this.P.walls);
+          return menuSheet(this.state, this.me(), !!this.P.walls, this.state.secretCard ? this.cardName() : "");
         case "leave":
           return leaveSheet([...this.state.players.values()].filter((p) => !p.isBot).length < 2, !!this.me()?.isHost && this.state.canSave);
         case "card":
-          return this.card.html();
+          return this.state.secretCard ? this.league.html() : this.card.html();
         case "help":
           return helpSheet(this.sheetArg);
         case "seat":
@@ -1053,6 +1062,21 @@ export class TableView implements GameView {
       if (!this.closed && this.shown && !this.isOver()) this.paintNote();
     }, ms);
     if (this.shown && !this.isOver()) this.paintNote();
+  }
+
+  private cardName(): string {
+    const card = (JSON.parse(this.state.secretCards) as M.SecretCardInfo[]).find((c) => c.id === this.state.config.cardId);
+    return card ? `${card.name}${card.year && !card.name.includes(String(card.year)) ? ` ${card.year}` : ""}` : "your own card";
+  }
+  /** Places on a League card: the last ones the server told, until its new answer is here. */
+  private placesNow(view: M.SeatView): M.Help | null {
+    return (this.places = this.helpNow(view) ?? this.places);
+  }
+  private leaguePins(): string {
+    const { cardId } = this.state.config;
+    const view = this.view();
+    const help = view && this.helped() && pinsOn(cardId).length ? this.placesNow(view) : null;
+    return leaguePins(cardId, help, this.helped(), this.P.pins);
   }
 
   // ---- help ---------------------------------------------------------------------------------------------
@@ -1131,7 +1155,7 @@ export class TableView implements GameView {
     }
     const b = target.closest<HTMLElement>("[data-go],[data-i],[data-seat]");
     if (this.sheet && !target.closest(".sheet > div")) return this.closeSheet();
-    const always = b?.dataset.go && ["menu", "help", "card", "pinned", "cardpage", "line", "filter", "filters", "layers", "layer", "pin", "fold", "used", "helppage", "close", "pause", "goon", "leave", "leavenow", "keepandleave", "save", "words", "coach", "ask", "floor", "sound", "calm"].includes(b.dataset.go);
+    const always = b?.dataset.go && ["menu", "help", "card", "pinned", "cardpage", "line", "filter", "filters", "layers", "layer", "pin", "fold", "used", "idea", "further", "fewer", "keepit", "checkit", "pinplace", "helppage", "close", "pause", "goon", "leave", "leavenow", "keepandleave", "save", "words", "coach", "ask", "floor", "sound", "calm"].includes(b.dataset.go);
     if (this.playing && b?.dataset.go === "takeback") return this.room.send(MahjonggMsg.ACT, { type: "TAKE_BACK" });
     if (this.playing && !always) {
       this.motion.rush = true;
@@ -1153,7 +1177,7 @@ export class TableView implements GameView {
       this.paint();
       if (this.sheet) this.paintSheet();
     };
-    if (go && this.card.press(go, v)) return again();
+    if (go && (this.state.secretCard ? this.league : this.card).press(go, v)) return again();
     switch (go) {
       // The table
       case "needthree":
@@ -1336,4 +1360,3 @@ function keyOf(el: HTMLElement): string | null {
   if (seat !== undefined) return `[data-seat="${seat}"]`;
   return go ? `[data-go="${go}"]${v === undefined || v.includes('"') ? "" : `[data-v="${v}"]`}` : null;
 }
-const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");

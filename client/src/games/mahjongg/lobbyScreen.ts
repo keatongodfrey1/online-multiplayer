@@ -8,8 +8,9 @@ import { escapeHtml } from "../../framework/dom.js";
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { type Choice, chooserHtml, wireReel } from "./chooser.js";
 import { listed } from "./controls.js";
-import { placeCard, row, terrace, topBar } from "./front.js";
+import { paper, placeCard, row, terrace, topBar } from "./front.js";
 import { face } from "./people.js";
+import { LEAGUE_CREDIT, leagueLink } from "./league.js";
 import { prefs, setPrefs } from "./prefs.js";
 import { forgetTable, keepTable, keptTable, takePlan } from "./saves.js";
 import { btn, round } from "./scene.js";
@@ -18,7 +19,8 @@ import { printed } from "./cardPaper.js";
 import { helpSheet } from "./sheets.js";
 import { tileHtml } from "./tiles.js";
 
-type Page = "card" | "rules" | "length" | "table";
+/** "league": what everybody confirms before a table with a League card opens. */
+type Page = "league" | "card" | "rules" | "length" | "table";
 const ORDER: readonly Page[] = ["card", "rules", "length", "table"];
 const COMPUTERS = Object.keys(MAHJONGG_COMPUTERS);
 /** How the free chairs play, as the host picks it. */
@@ -80,6 +82,17 @@ export class LobbyScreen implements GameView {
     const taken = new Set(this.people().map((p) => p.nickname.toLowerCase()));
     return COMPUTERS.filter((n) => !taken.has(n.toLowerCase())).slice(0, 4 - this.people().length);
   }
+  private secret(id = this.state.config.cardId): (M.SecretCardInfo & { title: string }) | null {
+    const c = (JSON.parse(this.state.secretCards || "[]") as M.SecretCardInfo[]).find((x) => x.id === id);
+    return c ? { ...c, title: `${c.name}${c.year && !c.name.includes(String(c.year)) ? ` ${c.year}` : ""}` } : null;
+  }
+  private me(): MahjonggPlayer | undefined {
+    return this.state.players.get(this.ctx.mySessionId) as MahjonggPlayer | undefined;
+  }
+  /** People who still have to say that they hold the card. */
+  private without(): string[] {
+    return this.state.secretCard ? this.people().filter((p) => !p.isBot && !p.hasCard).map((p) => p.nickname) : [];
+  }
   private missing(): string[] {
     const here = new Set(this.people().map((p) => p.nickname.toLowerCase()));
     return neededFrom(this.state.loadedSave).filter((n) => !here.has(n.toLowerCase()));
@@ -92,7 +105,11 @@ export class LobbyScreen implements GameView {
         const card = M.getCard(id);
         return { id, name: card.name, text: `${escapeHtml(card.about)}`, art: `<span class="lines3">${card.hands.slice(0, 3).map((h) => printed(h)).join("")}</span>`, go: "Play with this card" };
       };
-      return { title: "Which card?", now: config.cardId, list: MAHJONGG_CARD_IDS.map(about) };
+      const league = (JSON.parse(this.state.secretCards || "[]") as M.SecretCardInfo[]).map((c): Choice => ({
+        id: c.id, name: escapeHtml(this.secret(c.id)!.title), go: "Play with League cards", art: paper("card_closed", 78, 112),
+        text: "Everybody holds their own League card. The game never shows it, but it knows the lines, so computers can play and mistakes are caught.",
+      }));
+      return { title: "Which card?", now: config.cardId, list: [...MAHJONGG_CARD_IDS.map(about), ...league] };
     }
     if (this.page === "rules")
       return {
@@ -109,10 +126,15 @@ export class LobbyScreen implements GameView {
 
   private paint = (): void => {
     if (!this.state.players?.size) return;
-    if (this.page !== "table" && (!this.isHost() || this.state.loadedSave)) this.page = "table";
+    if (this.page !== "table" && this.page !== "league" && (!this.isHost() || this.state.loadedSave)) this.page = "table";
+    // Everybody, on their own device, before the table opens. The host first chooses the rest.
+    const mustSay = this.state.secretCard && !!this.me() && !this.me()!.hasCard;
+    if (mustSay && this.page === "table") this.page = "league";
+    if (!this.state.secretCard && this.page === "league") this.page = "table";
     let html: string;
     let now = "";
     if (this.page === "table") html = this.tableHtml();
+    else if (this.page === "league") html = this.leagueHtml();
     else {
       const c = this.choices();
       now = c.now;
@@ -125,8 +147,16 @@ export class LobbyScreen implements GameView {
     this.painted = html;
     this.el.dataset.page = this.page;
     this.el.innerHTML = html;
-    if (this.page !== "table") this.reel = wireReel(this.el, (samePage && reelAt) || now);
+    if (this.page !== "table" && this.page !== "league") this.reel = wireReel(this.el, (samePage && reelAt) || now);
   };
+
+  private leagueHtml(): string {
+    const c = this.secret();
+    return `<form class="paperform league"><div class="paper"><h1>Your own card</h1>${paper("card_open", 178, 120)}
+      <p>This table plays with <b>${escapeHtml(c?.title ?? "the League's card")}</b>. Everyone needs their own copy, bought from the National Mah Jongg League. You read the lines there; the game never shows them.</p>
+      <p class="fine">${escapeHtml(LEAGUE_CREDIT)}</p>${leagueLink()}</div>
+      <div class="row">${this.isHost() ? btn("othercard", "Another card") : ""}${btn("havecard", "I have that card", "main").replace('type="button"', 'type="submit"')}</div></form>${topBar("Leave the table")}`;
+  }
 
   private clockRow(): string {
     const { clock } = this.state.config;
@@ -149,19 +179,20 @@ export class LobbyScreen implements GameView {
         if (!name) return placeCard({ name: "Free", line: "nobody yet", emblem: null, cls: `${cls} empty` });
         return placeCard({ name, line: plays(computerLevel(name, s.config.level)), emblem: MAHJONGG_COMPUTERS[name]!.emblem, face: face(name), cls: `${cls} empty`, ...(host ? { go: "chair", v: name } : {}) });
       }
-      const line = p.isBot ? plays(p.level) : [p.sessionId === this.ctx.mySessionId ? "you" : p.connected ? "here" : "away", p.isHost ? "host" : ""].filter(Boolean).join(", ");
+      const line = p.isBot ? plays(p.level) : [p.sessionId === this.ctx.mySessionId ? "you" : p.connected ? "here" : "away", p.isHost ? "host" : "", s.secretCard ? (p.hasCard ? "has the card" : "no card yet") : ""].filter(Boolean).join(", ");
       const mine = p.sessionId === this.ctx.mySessionId;
       return placeCard({ name: p.nickname, line, emblem: p.emblem, face: p.isBot ? face(p.nickname) : "", cls, ...(mine || host ? { go: "who", v: p.sessionId } : {}) });
     };
     const missing = this.missing();
+    const noCard = this.without();
     const hostName = all.find((p) => p.isHost)?.nickname ?? "the host";
     const middle = s.loadedSave
       ? `<p>${missing.length ? `Your table is still set. Still to come: ${escapeHtml(listed(missing))}.` : "Your table is still set, and everyone is here."}</p>`
-      : `<p>${escapeHtml(tableLine(s.config))}.</p>`;
+      : `${noCard.length ? `<p class="lead">Waiting until ${escapeHtml(listed(noCard))} ${noCard.length > 1 ? "have" : "has"} the card</p>` : ""}<p>${escapeHtml(tableLine(s.config, this.secret()?.title))}.</p>`;
     return `<main class="settable">${[2, 3, 1, 0].map(seat).join("")}
       <section class="invite"><p class="lead">Friends join with this ${s.loadedSave && missing.length ? "new " : ""}code</p><h1 class="bigcode" aria-label="Code ${s.roomCode.split("").join(" ")}">${escapeHtml(s.roomCode)}</h1>
         <button type="button" class="link" data-go="copy">${this.note || "Copy the invitation"}</button>${middle}
-        <div class="row">${host ? `${s.loadedSave ? btn("clearsave", "New table") : btn("changetable", "Change")}${btn("start", "Start", "main", missing.length ? "disabled" : "")}` : `<p class="lead" aria-live="polite">Waiting for ${escapeHtml(hostName)} to start</p>`}</div></section></main>${topBar("Leave the table")}`;
+        <div class="row">${host ? `${s.loadedSave ? btn("clearsave", "New table") : btn("changetable", "Change")}${btn("start", "Start", "main", missing.length || noCard.length ? "disabled" : "")}` : `<p class="lead" aria-live="polite">Waiting for ${escapeHtml(hostName)} to start</p>`}</div></section></main>${topBar("Leave the table")}`;
   }
 
   private sheetHtml(): string {
@@ -191,6 +222,8 @@ export class LobbyScreen implements GameView {
 
   private onClick = (ev: Event): void => {
     const target = ev.target as HTMLElement;
+    if (target.closest("a")) return;
+    if (target.closest("form")) ev.preventDefault();
     const b = target.closest<HTMLButtonElement>("[data-go]:not(:disabled)");
     if (!b) {
       if (this.sheet && !target.closest(".sheet > div")) this.sheet = "";
@@ -215,11 +248,16 @@ export class LobbyScreen implements GameView {
       case "clock":
         return config({ clock: v as MahjonggClock });
       case "back":
-        if (this.page === "table" || this.page === "card") {
+        if (this.page === "table" || this.page === "league" || this.page === "card") {
           if (this.page === "card" && this.el.dataset.came === "table") this.page = "table";
           else this.sheet = "leave";
         } else this.page = ORDER[ORDER.indexOf(this.page) - 1]!;
         break;
+      case "havecard":
+        this.room.send(MahjonggMsg.OWN_CARD, { have: true });
+        this.page = "table";
+        return;
+      case "othercard":
       case "changetable":
         this.el.dataset.came = "table";
         this.page = "card";

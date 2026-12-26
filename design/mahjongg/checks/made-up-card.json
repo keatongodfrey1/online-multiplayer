@@ -1,0 +1,12 @@
+{ "id": "made-up", "name": "Made-up card", "year": 2030, "sections": [
+  { "name": "Rows", "hands": [
+    { "groups": "4:F 3:na 4:n+1b 3:n+2c", "x": "X", "points": 25 },
+    { "groups": "4:na 3:n+1a 3:n+1b 4:n+2b", "x": "X", "points": 25 },
+    { "groups": "3:na 3:n+1a 3:n+2a 3:n+3a 2:F", "x": "X", "points": 25 } ] },
+  { "name": "Evens", "hands": [
+    { "groups": "2:F 3:2a 3:4b 3:6a 3:8b", "x": "X", "points": 25 },
+    { "groups": "3:2a 3:4a 3:6b 3:8b 2:Dc", "x": "X", "points": 30 } ] },
+  { "name": "Twins", "hands": [
+    { "groups": "4:na 4:nb 3:nc 3:F", "x": "X", "points": 25 },
+    { "groups": "3:na 3:nb 4:Da 4:Db", "x": "X", "points": 30 },
+    { "groups": "2:na 2:n+1a 2:n+2a 2:nb 2:n+1b 2:n+2b 2:F", "x": "C", "points": 60 } ] } ] }

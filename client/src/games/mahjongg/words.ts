@@ -12,6 +12,6 @@ const CLOCK_WORDS: Record<MahjonggClock, string> = { none: "no clock", relaxed: 
 /** "Players needed: Ann, Ben" from the framework's line about a staged save. */
 export const neededFrom = (line: string): string[] => (line.split("Players needed: ")[1] ?? "").split(", ").filter(Boolean);
 /** "The First Light Card, a learning table, one hand, no clock" */
-export function tableLine(c: Pick<MahjonggConfig, "cardId" | "safetyNet" | "hands" | "clock">): string {
-  return `${M.findCard(c.cardId)?.name ?? "League card"}, ${c.safetyNet ? "learning table" : "official rules"}, ${c.hands === 1 ? "one hand" : `${M.NUMBER_WORDS[c.hands] ?? "sixteen"} hands`}, ${CLOCK_WORDS[c.clock]}`;
+export function tableLine(c: Pick<MahjonggConfig, "cardId" | "safetyNet" | "hands" | "clock">, secretName = "Your own card"): string {
+  return `${M.findCard(c.cardId)?.name ?? secretName}, ${c.safetyNet ? "learning table" : "official rules"}, ${c.hands === 1 ? "one hand" : `${M.NUMBER_WORDS[c.hands] ?? "sixteen"} hands`}, ${CLOCK_WORDS[c.clock]}`;
 }
