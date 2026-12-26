@@ -1,6 +1,6 @@
 # Mah Jongg: every screen, and the art it needs
 
-Status, Dec 25, 2026: the owner approved the Palm Terrace sample. **Steps 1 to 4 of "Building it" are built** (`client/src/games/mahjongg/`), with stand-ins for the second art run. The game stays out of the live arcade until steps 1 to 4 are done. Rules for how things look are in `DESIGN.md`; what the server offers is in `shared/src/games/mahjongg/index.ts` on the rules branch.
+Status, Dec 25, 2026: the owner approved the Palm Terrace sample. **Steps 1 to 4 of "Building it" are built** (`client/src/games/mahjongg/`). The game stays out of the live arcade until steps 1 to 4 are done. Rules for how things look are in `DESIGN.md`; what the server offers is in `shared/src/games/mahjongg/index.ts` on the rules branch.
 
 One idea holds it together: **an afternoon at the terrace.** You arrive, you're handed an invitation, you sit down with a place card in front of you, you play while the light changes, and you go home with your score card. Every menu is a piece of 1960s resort stationery lying on that table, never a panel on a page.
 
@@ -118,7 +118,7 @@ Computers never pretend to be people: the place card says "computer". No cheatin
 
 terrace_wide, terrace_tall, tile_front, tile_back, rack, art_bird, art_flower, art_joker, art_pieces, ui_pieces.
 
-## Second run: ten pictures
+## Second run: ten pictures (done; evening_tall is made from evening_wide)
 
 In order of how much they matter. All in the light, materials and brushwork of `palm_terrace.png`, with no words, numbers or logos.
 

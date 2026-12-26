@@ -4,6 +4,7 @@ import { escapeHtml } from "../../framework/dom.js";
 import { isMuted } from "../../framework/turnAlert.js";
 import type { Picture } from "./picture.js";
 import { fromMe, WHERE } from "./picture.js";
+import { face } from "./people.js";
 import { prefs } from "./prefs.js";
 import { btn } from "./scene.js";
 import { capital, groupTiles, tileHtml } from "./tiles.js";
@@ -42,7 +43,7 @@ export function seatSheet(pic: Picture, view: M.SeatView, seat: M.Seat): string 
   const swaps = M.exchangeOptions(view).filter((x) => x.seat === seat);
   const mayChallenge = !M.whyNot(view, { type: "CHALLENGE", seat });
   const where = seat === pic.me ? "you" : WHERE[fromMe(pic.me, seat)];
-  return `<h2>${escapeHtml(s.name)}</h2><p>${capital(where!)}${s.computer && seat !== pic.me ? ", a computer" : ""}${s.away ? ", away for a moment" : ""}. ${s.score < 0 ? `−${-s.score}` : s.score} points, ${s.count} tiles in the rack.${s.dead ? " This hand is dead." : ""}</p>
+  return `<div class="who1">${s.computer && seat !== pic.me ? face(s.name) : ""}<h2>${escapeHtml(s.name)}</h2></div><p>${capital(where!)}${s.computer && seat !== pic.me ? ", a computer" : ""}${s.away ? ", away for a moment" : ""}. ${s.score < 0 ? `−${-s.score}` : s.score} points, ${s.count} tiles in the rack.${s.dead ? " This hand is dead." : ""}</p>
     ${s.exposures.length ? `<div class="grps" style="--w:46px">${s.exposures.map((e) => group(groupTiles(e.tiles), "l")).join("")}</div>` : "<p>Nothing showing yet. When a player calls a tile, the group stays on their rack for everyone to see.</p>"}
     ${swaps.length ? `<div class="row">${swaps.map((x) => swapButton(x)).join("")}</div>` : ""}
     ${mayChallenge ? `<p class="also">Official rules: if these tiles can't belong to any hand on the card, you may call the hand dead. If you're wrong, you pay.</p><div class="row">${btn("challenge", "This hand is dead", "", `data-v="${seat}"`)}</div>` : ""}`;

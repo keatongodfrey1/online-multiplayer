@@ -19,7 +19,8 @@ import { type Plan, plan } from "./layout.js";
 import { Motion, type Place } from "./motion.js";
 import { after, fromMe, keepsLive, type Picture, pictureOf, seenTiles, settled } from "./picture.js";
 import { type CoachLevel, isCalm, pinsOn, prefs, setPin, setPrefs, tellOnce } from "./prefs.js";
-import { at, backdrop, btn, corners, floorHtml, mineHtml, overHtml, rackHtml, round, seatHtml } from "./scene.js";
+import { face, fetchAhead } from "./people.js";
+import { ART, at, backdrop, btn, corners, floorHtml, mineHtml, moodOf, overHtml, rackHtml, round, seatHtml } from "./scene.js";
 import { breaksGoal, CardPaper, goalOf, pinsHtml, rated, turnTo, watchFolds } from "./cardPaper.js";
 import { changeOptions, groupsSheet, helpPage, helpSheet, leaveSheet, menuSheet, seatSheet, sureSheet, swapsSheet } from "./sheets.js";
 import { BACK, capital, inOrder, spoken, tileHtml } from "./tiles.js";
@@ -28,6 +29,7 @@ import { stacks, wallsHtml } from "./walls.js";
 
 /** More events than this waiting: skip ahead instead of showing them all. */
 const TOO_FAR_BEHIND = 9;
+const WAIT = "Wait, please";
 const OPENED = "mahjongg:opened";
 const REGIONS = ["back", "walls", "seats", "floor", "mine", "note", "acts", "rack", "live", "drawn", "over", "fx", "words", "corners", "pins", "pause", "sheet"] as const;
 type Region = (typeof REGIONS)[number];
@@ -105,6 +107,7 @@ export class TableView implements GameView {
     for (const r of REGIONS) this.at[r] = this.el.querySelector(`[data-r="${r}"]`)!;
     this.P = plan(this.el.clientWidth || innerWidth, this.el.clientHeight || innerHeight);
 
+    fetchAhead("junie", "mae", "otis", "petals", ...(this.P.shape === "low" ? [] : [`evening_${this.P.shape}`]));
     this.el.addEventListener("click", this.onClick);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && this.sheet) this.closeSheet();
@@ -301,7 +304,7 @@ export class TableView implements GameView {
         return this.discard(e);
       case "WAITED":
         this.advance(e);
-        this.speak(e.seat, "Wait, please");
+        this.speak(e.seat, WAIT);
         return this.motion.wait(900);
       case "CALLED":
         return this.call(e);
@@ -746,7 +749,7 @@ export class TableView implements GameView {
       if (c.hint) return this.paint(); // the picked tiles belonged to the last question
     }
 
-    this.set("back", backdrop(P) + (over && pic.result?.win ? `<div class="dusk ${this.overIsNew ? "" : "set"}"></div>` : ""));
+    this.set("back", backdrop(P, over && pic.result?.win ? (this.overIsNew ? "coming" : "here") : ""));
     this.set("corners", corners(P));
     this.set("pins", over || this.rolling ? "" : pinsHtml(this.state.config.cardId, this.view(), this.helped(), P.pins));
     this.set("walls", over || !this.wallsIn ? "" : this.walls().html);
@@ -846,7 +849,10 @@ export class TableView implements GameView {
   private paintWords(): void {
     const w = this.words;
     if (!w || this.isOver()) return this.set("words", "");
-    const html = `<div class="words">${esc(w.text)}</div>`;
+    const seat = this.shown!.seats[w.seat]!;
+    const portrait = !this.P.walls && seat.computer && w.seat !== this.shown!.me ? face(seat.name, moodOf(this.shown!, w.seat, false)) : "";
+    const bell = w.text === WAIT ? `<img src="${ART}/bell.webp" alt="" width="34" height="35">` : "";
+    const html = `<div class="words ${portrait ? "painted" : ""}">${portrait}${bell}${esc(w.text)}</div>`;
     const key = `${html}<!--${w.seat}.${this.P.W}x${this.P.H}-->`;
     if (this.html.get("words") === key) return;
     this.set("words", key);

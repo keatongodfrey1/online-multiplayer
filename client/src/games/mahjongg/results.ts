@@ -5,6 +5,7 @@ import { EndReason, LobbyMsg, MAHJONGG_COMPUTERS, MahjonggEngine as M, type Mahj
 import { escapeHtml } from "../../framework/dom.js";
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { terrace } from "./front.js";
+import { face } from "./people.js";
 import { listed } from "./controls.js";
 import { forgetTable } from "./saves.js";
 import { btn, signed } from "./scene.js";
@@ -53,7 +54,9 @@ export class ResultsScreen implements GameView {
       const p = s.players.get(seats[i]!.sessionId) as MahjonggPlayer | undefined;
       return p?.emblem ?? MAHJONGG_COMPUTERS[seats[i]!.nickname]?.emblem ?? M.FLOWER;
     };
-    const totals = order.map((i) => `<li class="${i === me ? "me" : ""}">${tileHtml(emblem(i), { face: "p", quiet: true })}<b>${escapeHtml(seats[i]!.nickname)}</b><span>${seats[i]!.wins ? `${M.NUMBER_WORDS[seats[i]!.wins] ?? seats[i]!.wins} won` : ""}</span><strong>${signed(seats[i]!.score)}</strong></li>`).join("");
+    const isBot = (i: number) => (s.players.get(seats[i]!.sessionId) as MahjonggPlayer | undefined)?.isBot !== false;
+    const picture = (i: number) => (isBot(i) ? face(seats[i]!.nickname, abandoned ? "calm" : firsts.includes(i) && history.some((h) => h.winner >= 0) ? "delighted" : seats[i]!.score < 0 ? "rueful" : "calm") : "") || tileHtml(emblem(i), { face: "p", quiet: true });
+    const totals = order.map((i) => `<li class="${i === me ? "me" : ""}">${picture(i)}<b>${escapeHtml(seats[i]!.nickname)}</b><span>${seats[i]!.wins ? `${M.NUMBER_WORDS[seats[i]!.wins] ?? seats[i]!.wins} won` : ""}</span><strong>${signed(seats[i]!.score)}</strong></li>`).join("");
     const rows = history
       .map((h, n) => `<tr><th scope="row">${n + 1}</th><td>${h.winner >= 0 ? `${escapeHtml(seats[h.winner]?.nickname ?? "")}: ${escapeHtml(h.handName)}` : h.kind === "WALL" ? "Wall game" : "Nobody won"}</td>${seats.map((_, i) => `<td class="n">${signed(h.paid[i]!)}</td>`).join("")}</tr>`)
       .join("");
