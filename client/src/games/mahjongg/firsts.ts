@@ -5,6 +5,9 @@ import { goneSoon } from "./picture.js";
 
 export function firstTime(view: M.SeatView, win: boolean, told: (id: string) => boolean = () => false): { id: string; title: string; text: string } | null {
   const name = (seat: M.Seat) => view.seats[seat]!.name;
+  // The empty table, just before the first tiles are put down.
+  if (["TURN", "CALL", "DRAW"].includes(view.phase) && view.discards.length < 5 && !told("grid"))
+    return { id: "grid", title: "The numbers on the table", text: "Every pale number is a place. A tile that's put down goes to its own place, so you can always see what's gone. A tile you're waiting for that lies there four times won't come any more." };
   switch (view.phase) {
     case "CHARLESTON":
       if (view.charlestonStep === 0)

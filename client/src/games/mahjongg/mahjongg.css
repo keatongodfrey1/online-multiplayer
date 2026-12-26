@@ -613,3 +613,11 @@ body:has(.mj) .overlay-box input:focus-visible { outline:0;border-bottom:3px sol
 
 @media(max-height:560px) and (orientation:landscape) { .mj .league { width:min(680px,calc(100% - 130px));padding:20px 0 22px } }
 @media(max-height:560px) and (orientation:landscape) { .mj .league img { width:120px;height:81px } }
+/* ---- after the third reader ---- */
+.mj .t.lit { z-index:2 }
+/* What is said is a sheet of paper; what can be pressed has a brass edge. */
+.mj .lesson .say { border:0;background:#fffaf0;border-radius:3px;box-shadow:0 1px 0 #b98f4566,0 8px 18px #5b3a2030;filter:none;padding:12px 24px 14px }
+@media(max-width:480px) { .mj .lesson .say { padding:9px 16px 10px }.mj .answers.lines small { display:block;font-size:13px;line-height:1.2 }.mj .answers.lines .cardline>span:last-child { flex-direction:row;gap:0 8px }.mj .answers.lines .cardline { flex-direction:column } }
+@media(max-height:600px) { .mj .lesson .say { padding:5px 14px 6px }.mj .answers.lines small { display:none } }
+.mj .tight .note.long { padding-top:1px;padding-bottom:2px }.mj .tight .note.long p { font-size:14.500px;line-height:1.17 }
+@media(max-width:380px),(max-width:700px) and (orientation:landscape) { .mj .acts:has(.btn+.btn) .hint { display:none } }

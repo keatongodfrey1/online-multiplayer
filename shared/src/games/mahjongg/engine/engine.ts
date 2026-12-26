@@ -52,7 +52,7 @@ export function createGame(names: readonly string[], seed: number | readonly num
   return s;
 }
 
-const newTurn = (seat: Seat, via: Turn["via"], drawn: Tile = -1): Turn => ({ seat, via, drawn, gotJokers: 0, wasComplete: false, tookBack: false });
+const newTurn = (seat: Seat, via: Turn["via"], drawn: Tile = -1): Turn => ({ seat, via, drawn, gotJokers: 0, wasComplete: false, tookBack: false, undo: null });
 
 const die = (s: GameState) => 1 + rollInt(s, 6);
 
@@ -101,6 +101,7 @@ export function waitingFor(s: GameState): Seat[] {
 function refusal(s: GameState, seat: Seat, action: Action): Reason | null {
   const reason = whyNot(viewOf(s, seat), action);
   if (!reason && action.type === "CHALLENGE" && s.seats[seat]!.wrongChallenges >= 3) return { code: "TOO_LATE", text: "You've been wrong three times this hand. That's enough." };
+  if (!reason && action.type === "UNCALL" && !s.turn.undo) return { code: "TOO_LATE", text: "You can let go of a called tile once." };
   if (reason || action.type !== "TAKE_BACK") return reason;
   if (s.turn.tookBack) return { code: "TOO_LATE", text: "You can take back a discard once in a turn." };
   const w = s.window!;
@@ -161,6 +162,18 @@ function apply(s: GameState, seat: Seat, action: Action): void {
       s.phase = "TURN";
       s.turn.tookBack = true;
       s.events.push({ type: "TOOK_BACK", seat, tile });
+      return;
+    }
+    case "UNCALL": {
+      const { window, turn } = s.turn.undo!;
+      const e = me.exposures.pop()!;
+      me.rack.push(...e.tiles.slice(1));
+      s.discards[s.discards.length - 1]!.calledBy = -1;
+      // As if they had said no from the start: whoever else wanted it still may.
+      s.window = { ...window, answers: window.answers.map((a, i) => (i === seat ? { type: "SKIP" } : a)), undone: true };
+      s.turn = { ...turn, undo: null };
+      s.phase = "CALL";
+      s.events.push({ type: "UNCALLED", seat, from: window.from, tile: window.tile, exposure: me.exposures.length });
       return;
     }
     case "CALL":
@@ -305,7 +318,7 @@ function discard(s: GameState, seat: Seat, tile: Tile): void {
   s.events.push({ type: "DISCARDED", seat, tile });
   if (tile === JOKER) return nextTurn(s, seat);
   s.phase = "CALL";
-  s.window = { from: seat, tile, asked: [], answers: [null, null, null, null], waits: [false, false, false, false], drawNext: false };
+  s.window = { from: seat, tile, asked: [], answers: [null, null, null, null], waits: [false, false, false, false], drawNext: false, undone: false };
   s.window.asked = SEATS.filter((other) => {
     if (other === seat || s.seats[other]!.dead) return false;
     if (!s.options.safetyNet) return true; // anyone may get it wrong
@@ -381,7 +394,9 @@ export function settleInPlace(s: GameState): void {
   s.discards[s.discards.length - 1]!.calledBy = call.seat;
   s.window = null;
   s.phase = "TURN";
+  const { undo: _, ...before } = s.turn;
   s.turn = newTurn(call.seat, "CALL");
+  if (s.options.safetyNet && !w.undone) s.turn.undo = { window: w, turn: before };
   s.turn.wasComplete = winningMatch(viewOf(s, call.seat)) !== null;
   const exposure = p.exposures.length - 1;
   s.events.push({ type: "CALLED", seat: call.seat, from: w.from, tile: w.tile, tiles: [...p.exposures[exposure]!.tiles], exposure });

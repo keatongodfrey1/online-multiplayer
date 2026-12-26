@@ -8,7 +8,6 @@ The painted pieces are in `spacechase-art-incoming/mahjongg_palm_terrace_1.zip` 
 
 What was changed on the painted pieces, and why: tile faces are a touch brighter than the cloth they lie on; the bamboo uses the stalk without its leaves, filled with a light tint and with stronger lines; medallions are filled the same way; bird and joker are lighter, because they closed up on a phone; the leaf on the tile back is a little deeper.
 
-`terrace_low.webp` (sideways phones) is still cut from the wide terrace, until its own painting arrives.
 
 Counts and arrangements of sticks and rings are the traditional ones. Numbers, letters, words and Chinese characters are printed by the game, never painted. Fonts: Bodoni Moda, Jost and LXGW WenKai TC, all under the Open Font License.
 
