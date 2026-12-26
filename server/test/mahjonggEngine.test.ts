@@ -44,7 +44,7 @@ function table(racks: (M.Tile[] | undefined)[], opts: { options?: Partial<M.Game
   s.east = 0;
   s.phase = "TURN";
   s.charleston.step = 2;
-  s.turn = { seat: 0, via: "DEAL", drawn: -1, gotJokers: 0, wasComplete: false, tookBack: false };
+  s.turn = { seat: 0, via: "DEAL", drawn: -1, gotJokers: 0, wasComplete: false, tookBack: false, undo: null };
   const box = M.fullSet();
   const take = (t: M.Tile) => {
     const i = box.indexOf(t);
@@ -759,6 +759,34 @@ describe("mah jongg drawing, waiting and taking back", () => {
     no(strict, 0, { type: "TAKE_BACK" }, "TOO_LATE");
   });
 
+  it("a Learning table lets you let go of a called tile until you put one down, and whoever else wanted it may have it", () => {
+    // Seats 1 and 2 both want the 9 bam; seat 1 comes first.
+    let s = ok(table([[bam(9)], many(bam(9), 2), [bam(9), M.JOKER]]), 0, { type: "DISCARD", tile: bam(9) });
+    const racks = s.seats.map((p) => [...p.rack].sort((a, b) => a - b));
+    s = ok(s, 2, { type: "CALL", tiles: [bam(9), M.JOKER] });
+    s = settle(ok(s, 1, { type: "CALL", tiles: many(bam(9), 2) }));
+    assert.deepEqual([s.phase, s.turn.seat, s.seats[1]!.exposures.length], ["TURN", 1, 1]);
+    no(s, 2, { type: "UNCALL" }, "NOT_YOUR_TURN");
+    assert.ok(!JSON.stringify(M.viewOf(s, 0)).includes("undo"), "what the others had answered stays hidden");
+    s = ok(s, 1, { type: "UNCALL" });
+    M.assertInvariants(s);
+    assert.deepEqual(s.events, [{ type: "UNCALLED", seat: 1, from: 0, tile: bam(9), exposure: 0 }]);
+    assert.deepEqual(s.seats.map((p) => [...p.rack].sort((a, b) => a - b)), racks, "every tile is back where it was");
+    // Now it's seat 2's, who had asked for it too.
+    const other = settle(s);
+    assert.deepEqual([other.turn.seat, other.turn.via], [2, "CALL"]);
+    // Changing your mind once more is fine as long as the tile lies there, but then it stands.
+    const again = settle(ok(s, 1, { type: "CALL", tiles: many(bam(9), 2) }));
+    assert.equal(again.turn.seat, 1);
+    no(again, 1, { type: "UNCALL" }, "TOO_LATE");
+    // Not after you've drawn, and not with Official rules.
+    no(table([[bam(9)]]), 0, { type: "UNCALL" }, "NOTHING_TO_CHANGE");
+    let strict = ok(table([[bam(9)], many(bam(9), 2)], { options: STRICT }), 0, { type: "DISCARD", tile: bam(9) });
+    for (const seat of [2, 3]) strict = ok(strict, seat, { type: "SKIP" });
+    strict = settle(ok(strict, 1, { type: "CALL", tiles: many(bam(9), 2) }));
+    no(strict, 1, { type: "UNCALL" }, "TOO_LATE");
+  });
+
   it("deals a prepared hand exactly", () => {
     const tiles = M.shuffle(M.fullSet(), { rng: 5 });
     const s = M.createGame(NAMES, 1, SAFE, { east: 2, tiles });
@@ -904,6 +932,7 @@ describe("mah jongg whole games", () => {
           assert.ok(i < 6000, "the match never ends");
           const from = s.window?.from ?? -1;
           if (from >= 0 && M.rand(rng) < 0.05 && !M.actInPlace(s, from, { type: "TAKE_BACK" })) M.assertInvariants(s);
+          else if (s.phase === "TURN" && s.turn.via === "CALL" && M.rand(rng) < 0.1 && !M.actInPlace(s, s.turn.seat, { type: "UNCALL" })) M.assertInvariants(s);
           else if (M.canSettle(s)) M.settleInPlace(s);
           else {
             const asked = M.waitingFor(s);

@@ -169,7 +169,7 @@ The official rules, with a helping hand. The game doesn't let you do something i
 - **an exposure that no hand on the card can use**, or that only a concealed hand could use
 - "mah jongg" when it isn't
 
-It also notices "jokerless", tells you alone when your hand can't be finished any more, and lets you take back your discard once a turn, until anybody reacts to it.
+It also notices "jokerless", tells you alone when your hand can't be finished any more, and lets you take back your discard once a turn, until anybody reacts to it. A person's own discard lies there for about four seconds before play goes on. It also lets you let go of a tile you have just called, until you put one down: the group goes back into your rack, and the others may still have the tile. At a real table, that would be too late (see section 6), and with Official rules it is.
 
 ### Official rules
 

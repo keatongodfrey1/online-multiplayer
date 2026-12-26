@@ -142,7 +142,7 @@ export const LESSONS: Lesson[] = [
     steps: [
       { kind: "tell", say: "Your first hand, just you and the wall: the face-down tiles nobody has yet. Make four groups of three and one pair, any you like. That isn't a real card hand, only a first taste.", tiles: [T("2b 2b 2b"), T("E E E"), T("7d 7d J"), T("5c 5c 5c"), T("R R")], go: "Deal me in" },
       { kind: "little", say: "Tap the wall for a tile. Then put down the one that helps you least." },
-      { kind: "tell", say: "That's the heart of the game: take one, put one down, get a little closer. At the table, three others do the same.", go: "On to the card" },
+      { kind: "tell", say: "That's the heart of the game: take one, put one down, get a little closer. At the table, three others do the same.", go: "What's next?" },
     ],
   },
   {
@@ -181,7 +181,7 @@ export const LESSONS: Lesson[] = [
         items: [{ tile: M.JOKER, tray: 0, why: "Always keep a joker. The rules don't even let you pass one." }, { tile: M.NORTH, tray: 1, why: "A lonely wind with no friends in this hand." }, { tile: T("4b")[0]!, tray: 0, why: "A pair, right between your 3s and your 5. Keep it." }, { tile: T("9c")[0]!, tray: 1, why: "Your only crak. Nothing here goes with it." }, { tile: M.FLOWER, tray: 0, why: "Two flowers are in many hands. Keep them." }, { tile: T("2d")[0]!, tray: 1, why: "Your only dot, and nothing near it." }],
       },
       { kind: "pick", say: "Now pass three to the player on your right.", tiles: PASS_RACK, count: 3, ok: (t) => t.every((x) => T("9c N 2d G").includes(x)), done: "Three strangers gone. At the same moment, three new tiles come from your left.", nudge: "One of those has friends here: flowers, the joker, and bams 3 to 6 belong together." },
-      { kind: "tell", say: "Right, across, left. If all four want to, three more passes follow. Then the one called East begins: look for the small red E. That moves on after every hand.", go: "I'm ready" },
+      { kind: "tell", say: "Right, across, left. If all four want to, three more follow: left, across, right. Last, you may trade a few with the player across. Then East begins, the one with the red E.", go: "I'm ready" },
     ],
   },
   {

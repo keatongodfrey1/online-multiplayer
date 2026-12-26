@@ -16,7 +16,11 @@ const say = (s: string): string => `<p class="say" aria-live="polite">${escapeHt
 /** "three 4 dots", or the tiles one by one. */
 const groupWords = (g: readonly M.Tile[]): string => [...new Set(g)].map((t) => M.countName(t, g.filter((x) => x === t).length)).join(" and ");
 const groupHtml = (tiles: readonly M.Tile[], lie = false) => `<span class="grp">${tiles.map((t) => tileHtml(t, { face: "l", lie })).join("")}</span>`;
+/** Small tiles on a phone: big numbers instead of words nobody can read there. */
+const rackFace = (): "m" | "l" => (window.innerWidth < 480 ? "m" : "l");
 const groupsHtml = (groups: readonly (readonly M.Tile[])[], cls = "", lie = false) => `<div class="tiles ${cls}">${groups.map((g) => groupHtml(g, lie)).join("")}</div>`;
+/** The first lesson shows only the numbers: the rest is explained in "Read one line". */
+const bareLine = (hand: M.HandDef) => `<div class="cardline">${printed(hand)}</div>`;
 const lineHtml = (hand: M.HandDef, group = -1) => `<div class="cardline ${group >= 0 ? `mark m${group}` : ""}">${printed(hand)}<span><small>${hand.note ? `(${escapeHtml(hand.note)})` : ""}</small><i>${hand.concealed ? "C" : "X"} ${hand.points}</i></span></div>`;
 /** What a right answer starts with. */
 const yes = (s: string): string => (/^(Yes|That's)\b/.test(s) ? s : `Yes! ${s}`);
@@ -95,17 +99,17 @@ export class School {
     const told = this.told ? `<p class="told ${this.done ? "good" : ""}" aria-live="polite">${escapeHtml(this.told)}</p>` : "";
     switch (s.kind) {
       case "tell":
-        return this.frame(`${say(s.say)}${s.hand ? lineHtml(handOf(s.hand)) : ""}${s.tiles ? groupsHtml(s.tiles) : ""}${s.seats ? seatsHtml(s.seats) : ""}`, this.next(s.go));
+        return this.frame(`${say(s.say)}${s.hand ? (this.lesson!.id === "win" ? bareLine : lineHtml)(handOf(s.hand)) : ""}${s.tiles ? groupsHtml(s.tiles) : ""}${s.seats ? seatsHtml(s.seats) : ""}`, this.next(s.go));
       case "reveal":
-        return this.frame(`${say(this.done ? s.then : s.say)}${this.done ? lineHtml(handOf(s.hand)) : ""}${this.done ? groupsHtml(s.tiles, "tip", true) : `<div class="tiles standing">${tileHtml(BACK).repeat(14)}</div>`}`, this.done ? this.next() : btn("reveal", "Tip them over", "main"));
+        return this.frame(`${say(this.done ? s.then : s.say)}${this.done ? bareLine(handOf(s.hand)) : ""}${this.done ? groupsHtml(s.tiles, "tip", true) : `<div class="tiles standing">${tileHtml(BACK).repeat(14)}</div>`}`, this.done ? this.next() : btn("reveal", "Tip them over", "main"));
       case "pick":
         return this.frame(`${say(s.say)}<div class="tiles pickable">${s.tiles.map((t, i) => `<button type="button" data-go="tile" data-v="${i}" class="${this.picked.includes(i) ? "up" : ""}" aria-pressed="${this.picked.includes(i)}" aria-label="${M.tileName(t)}">${tileHtml(t, { face: s.plain && !this.done ? "p" : "l", quiet: true })}</button>`).join("")}</div>${told}`, this.done ? this.next() : "");
       case "choose":
-        return this.frame(`${say(s.say)}${s.hand ? lineHtml(handOf(s.hand)) : ""}${s.show ? groupsHtml(s.show, "", true) : ""}${s.seats ? seatsHtml(s.seats) : ""}${s.rack ? `<div class="tiles small thirteen">${inOrder(s.rack).map((t) => tileHtml(t, { face: "l" })).join("")}</div>` : ""}${this.options(s.options)}${told}`, this.done ? this.next() : "");
+        return this.frame(`${say(s.say)}${s.hand ? lineHtml(handOf(s.hand)) : ""}${s.show ? groupsHtml(s.show, "", true) : ""}${s.seats ? seatsHtml(s.seats) : ""}${s.rack ? `<div class="tiles small thirteen">${inOrder(s.rack).map((t) => tileHtml(t, { face: rackFace() })).join("")}</div>` : ""}${this.options(s.options)}${told}`, this.done ? this.next() : "");
       case "sort": {
         const item = s.items[this.item]!;
         const face = s.rack ? "l" : "p"; // the words would give the suit away
-        const rack = s.rack ? `<div class="tiles small">${s.rack.map((t) => tileHtml(t, { face: "l", cls: t === item.tile ? "lit" : "" })).join("")}</div>` : "";
+        const rack = s.rack ? `<div class="tiles small">${s.rack.map((t) => tileHtml(t, { face: rackFace(), cls: t === item.tile ? "lit" : "" })).join("")}</div>` : "";
         const lastOne = this.item === s.items.length - 1;
         return this.frame(`${say(s.say)}${rack}<div class="tiles big">${tileHtml(item.tile, { face })}</div>${this.done ? "" : `<div class="trays">${s.trays.map((t, i) => btn("tray", t, "", `data-v="${i}"`)).join("")}</div>`}${told}${this.done && lastOne ? say(s.done) : ""}`, this.done ? (lastOne ? this.next() : btn("nexttile", "Next tile", "main")) : `<span class="lead">${this.item + 1} of ${s.items.length}</span>`);
       }
@@ -124,7 +128,7 @@ export class School {
         );
       }
       case "table":
-        return this.frame(`${say("Now a whole hand at the table, with Junie, Mae and Otis. The tiles for this first deal were chosen so that it goes well. After the passing you choose your hand. The coach asks a question at every step: tap “Show me” or “Why?” whenever you like.")}${row([28, 30, 29, 27], 48)}`, btn("sit", "Sit down", "main"));
+        return this.frame(`${say("Now a whole hand at the table, with Junie, Mae and Otis. The tiles make a friendly start. After the passing you choose your hand. The coach asks a question at every step: tap “Show me” or “Why?” whenever you like.")}${row([28, 30, 29, 27], 48)}`, btn("sit", "Sit down", "main"));
     }
   }
 
@@ -158,7 +162,7 @@ export class School {
     if (p.n >= ROUND) return `<main class="lesson finished"><h1>${p.right === ROUND ? "All eight" : `${capital(M.NUMBER_WORDS[p.right]!)} of ${M.NUMBER_WORDS[ROUND]}`}</h1><div class="bigstamp"><img class="bow" src="${ART}/bow.webp" alt="" width="96" height="54">${tileHtml(about.stamp, { face: "p", quiet: true })}</div>${say(p.right >= ROUND - 1 ? "You've got this one." : "Each one comes with its reason, so another round goes easier.")}<div class="foot">${btn("practice", "Another round", "main", `data-v="${p.id}"`)}${btn("postcard", "All lessons")}</div></main>`;
     const { q } = p;
     const told = this.told ? `<p class="told ${this.done ? "good" : ""}" aria-live="polite">${escapeHtml(this.told)}</p>` : "";
-    const rack = q.rack ? `<div class="tiles small">${inOrder(q.rack).map((t) => tileHtml(t, { face: "l", cls: p.id === "keep" && t === q.tile ? "lit" : "" })).join("")}</div>` : "";
+    const rack = q.rack ? `<div class="tiles small">${inOrder(q.rack).map((t) => tileHtml(t, { face: rackFace(), cls: p.id === "keep" && t === q.tile ? "lit" : "" })).join("")}</div>` : "";
     const shown = q.shown?.length ? `<p class="lead">Already on show</p>${groupsHtml(q.shown, "small", true)}` : "";
     return `<main class="lesson"><h1>${about.name}</h1><div class="beads" role="img" aria-label="Question ${p.n + 1} of ${ROUND}">${Array.from({ length: ROUND }, (_, i) => `<i class="${i < p.n ? "been" : i === p.n ? "now" : ""}"></i>`).join("")}</div>
       <div class="board">${say(q.say)}${q.line ? lineHtml(q.line.hand, q.line.group) : ""}${p.id === "call" ? `<div class="tiles big">${tileHtml(q.tile!, { face: "l" })}</div>` : ""}${rack}${shown}${this.options(q.options)}${told}</div><div class="foot">${this.done ? btn("nextq", "Go on", "main") : ""}</div></main>`;

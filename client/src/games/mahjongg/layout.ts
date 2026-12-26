@@ -89,8 +89,8 @@ export function plan(W: number, H: number): Plan {
     const st = Math.max(38.5, mw * 1.25 + 11);
     const far = Math.min(66, 74 * k);
     const a = far - mw * 1.25 + 8;
-    // This painting's table runs from 25% to 85.5% of its height; its near edge lies behind your rack.
-    const lowH = Math.max((y + w * 0.62 - far) / 0.605, (H - far) / 0.75, W / 2.2);
+    // This painting's table starts at 25% of its height. Close enough that the used tiles all lie on the cloth, not over the plants.
+    const lowH = Math.max((H - far) / 0.75, (W * 1.78) / 2.2);
     const half = W * 0.49;
     const nh = 48;
     const ny = y - nh - 9;
