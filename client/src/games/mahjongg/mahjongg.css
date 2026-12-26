@@ -556,7 +556,7 @@ body:has(.mj) .ask-password .overlay-btns button { white-space:nowrap;min-width:
 .mj .rollers { --die:54px }.mj .tight .rollers { --die:42px }.mj .broke { --die:58px }
 .mj .marker { display:grid;place-items:center;width:74px;height:54px;padding-bottom:9px;background:url(/games/mahjongg/marker.webp) 0 0/100% 100%;font:italic 500 19px/1 var(--display);color:var(--coraldeep) }
 .mj .place .face { --f:42px;margin:-9px -4px -6px -2px }
-.mj .totals .face { --f:32px;margin:-5px -2px -3px -4px }
+.mj .totals li .face { flex:none;display:block;width:32px;margin:-5px -2px -3px -4px }
 .mj .who1 { display:flex;align-items:flex-end;gap:14px;--f:84px;margin-bottom:8px }.mj .who1 h2 { flex:1 }
 .mj .pick .art img, .mj .league img { display:block;filter:drop-shadow(0 6px 7px #5b3a2030) }
 .mj .namecard { position:relative }.mj .namecard img { display:block;filter:drop-shadow(0 6px 8px #5b3a2038) }
