@@ -488,3 +488,11 @@ body:has(.mj) .overlay-box button.primary { border-image-source:url(/games/mahjo
 .mj .terrace.on-school::after { background:linear-gradient(#fffaf0e0,#fffaf0b0 20%,#fffaf066 60%,#fffaf033) }
 @media(max-width:480px) { .mj .answer .tiles { --w:36px;gap:6px 9px }.mj .board { gap:10px }.mj .cardline { gap:0 12px;padding:6px 10px } }
 @media(orientation:portrait) and (max-height:600px) { .mj .lesson { padding:8px 8px }.mj .lesson .say { font-size:16.500px;line-height:1.28;padding:3px 9px 4px }.mj .told { font-size:16px;min-height:30px;line-height:1.28 }.mj .board { gap:7px;padding:6px 0 }.mj .answers { gap:8px }.mj .answer { padding:2px 9px 4px;min-height:48px }.mj .answer .tiles { --w:31px;gap:4px 7px }.mj .tiles { --w:44px }.mj .tiles.small { --w:32px }.mj .rackrow { --w:41px }.mj .well { min-height:92px }.mj .lesson .foot { min-height:46px } }
+.mj .cardline { flex-direction:column;align-items:center;gap:6px }.mj .cardline>span:last-child { display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:0 14px }
+.mj .floor[data-go] { cursor:help }
+.mj .choice small { font-size:15px;color:#5b6a6c }.mj .choice .grps { flex-wrap:nowrap }
+.mj .stage:not(.big) .nm em { top:1px;right:-1px;margin-top:0;width:15px;height:15px;font-size:11px;box-shadow:none }.mj .stage:not(.big) .nm:has(em) { padding-right:5px }.mj .stage:not(.big) .nm:has(em) b { padding-right:13px }
+.mj .stage:not(.big) .nm small { font-size:12.500px }
+@media(max-width:480px) { .mj .answer .tiles.many { --w:30px;gap:4px 7px } }
+.mj .lesson .foot { position:sticky;bottom:-14px;padding:4px 0;z-index:3 }
+@media(max-height:560px) and (orientation:landscape) { .mj .lesson .foot { bottom:-7px;padding:2px 0 }.mj .answer { padding:2px 14px 4px;min-height:46px }.mj .answer .tiles.many { --w:28px }.mj .tiles.small { --w:34px } }

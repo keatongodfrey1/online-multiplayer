@@ -19,7 +19,12 @@ export interface Advice {
 const many = (tiles: readonly M.Tile[]) => listed([...new Set(tiles)].map((t) => M.countName(t, tiles.filter((x) => x === t).length)));
 
 /** Does the coach have a question here? Cheap: the helper itself isn't needed for it. */
-export function question(view: M.SeatView, win: boolean): string {
+/** The hand you're closest to, once it's worth naming. */
+export interface Goal {
+  name: string;
+  away: number;
+}
+export function question(view: M.SeatView, win: boolean, goal: Goal | null = null): string {
   const name = (seat: M.Seat) => view.seats[seat]!.name;
   if (!view.asked && !(view.phase === "TURN" && view.turn.seat === view.seat)) return "";
   if (view.seats[view.seat]!.dead) return "";
@@ -39,6 +44,7 @@ export function question(view: M.SeatView, win: boolean): string {
       return "Your turn. It starts with a tile from the wall.";
     case "TURN":
       if (win) return "Count your tiles, then look at the card. What do you have?";
+      if (goal && goal.away < 6) return `${goal.name}: ${goal.away ? `${M.NUMBER_WORDS[goal.away]} to go` : "complete"}. Which tile helps you least?`;
       return view.turn.via === "CALL" ? "Everyone sees your group now. Which tile helps you least?" : "Which tile helps you least now?";
     case "CALL": {
       const { from, tile } = view.window!;
@@ -58,7 +64,8 @@ export function adviceFrom(view: M.SeatView, help: M.Help | null, win: boolean):
   const s = help.suggestion;
   if (!s) return { ask, show: "", why: "", spare: [] };
   const show = view.phase === "CALL" && !win && help.call ? (help.call.worthIt ? "Yes. Call it." : "You can let this one go.") : showing(s.action);
-  return { ask, show, why: s.why, spare: spareOf(s) };
+  // Which hands a call gives up only means something once you know them all by name.
+  return { ask, show, why: s.why.replace(/ It gives up .*$/, "").replace(/ Pass .* go on unseen\.$/, ""), spare: spareOf(s) };
 }
 
 function spareOf(s: M.Suggestion | null): M.Tile[] {

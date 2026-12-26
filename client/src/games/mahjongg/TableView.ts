@@ -18,9 +18,9 @@ import { diceHtml, openingHtml } from "./dice.js";
 import { type Plan, plan } from "./layout.js";
 import { Motion, type Place } from "./motion.js";
 import { after, fromMe, keepsLive, type Picture, pictureOf, seenTiles, settled } from "./picture.js";
-import { type CoachLevel, isCalm, prefs, setPrefs, tellOnce } from "./prefs.js";
+import { type CoachLevel, isCalm, pinsOn, prefs, setPin, setPrefs, tellOnce } from "./prefs.js";
 import { at, backdrop, btn, corners, floorHtml, mineHtml, overHtml, rackHtml, round, seatHtml } from "./scene.js";
-import { CardPaper, pinsHtml, turnTo, watchFolds } from "./cardPaper.js";
+import { breaksGoal, CardPaper, goalOf, pinsHtml, rated, turnTo, watchFolds } from "./cardPaper.js";
 import { changeOptions, groupsSheet, helpPage, helpSheet, leaveSheet, menuSheet, seatSheet, sureSheet, swapsSheet } from "./sheets.js";
 import { BACK, capital, inOrder, spoken, tileHtml } from "./tiles.js";
 import { keepTable } from "./saves.js";
@@ -80,6 +80,7 @@ export class TableView implements GameView {
   private sheet: SheetKind = "";
   private sheetArg = "";
   private jokerless = false;
+  private warned = new Set<M.Tile>();
   private card = new CardPaper(() => ({ cardId: this.state.config.cardId, view: this.view(), helped: this.helped() }));
   /** Leaving as soon as the table is kept. */
   private leaving = false;
@@ -268,8 +269,9 @@ export class TableView implements GameView {
       this.pickedFor = c.question + "!";
       if (this.shown.phase === "DRAW" || this.shown.phase === "CALL") turnChime();
       const view = this.view();
-      const first = this.o.firsts && !this.sheet && view ? firstTime(view, this.mine()?.win ?? false) : null;
-      if (first && tellOnce(`first:${first.id}`)) this.openSheet("first");
+      if (view) this.pinGoal(view);
+      const first = this.o.firsts && !this.sheet && view ? firstTime(view, this.mine()?.win ?? false, (id) => id !== this.sheetArg && prefs().told.includes(`first:${id}`)) : null;
+      if (first && tellOnce(`first:${first.id}`)) this.openSheet("first", first.id);
     }
   }
 
@@ -290,7 +292,7 @@ export class TableView implements GameView {
         return this.pass(e.step);
       case "VOTED":
         this.advance(e);
-        return this.motion.wait(1500);
+        return this.motion.wait(this.o.firsts ? 3200 : 1500);
       case "COURTESY":
         return this.courtesy(e);
       case "DREW":
@@ -708,6 +710,13 @@ export class TableView implements GameView {
     return `${this.shown!.hand}.${this.shown!.wall}`;
   }
 
+  /** In the guided hand your goal is pinned to the table as soon as the passing is over. */
+  private pinGoal(view: M.SeatView): void {
+    if (!this.o.firsts || (view.phase !== "DRAW" && view.phase !== "TURN") || pinsOn(view.options.cardId).length) return;
+    const goal = goalOf(view);
+    if (goal) setPin(view.options.cardId, goal.hand.hand.id);
+  }
+
   private paint(): void {
     const pic = this.shown;
     if (!pic || this.closed) return;
@@ -822,7 +831,7 @@ export class TableView implements GameView {
     // A long explanation makes the paper grow upwards.
     const box = (inner: string) => `<div class="note" style="left:${x}px;bottom:${P.H - y - h}px;width:${w}px;min-height:${h}px">${inner}</div>`;
     const level = this.coach();
-    const asks = view && level !== "off" && this.sentFor !== this.controls!.question ? question(view, this.mine()?.win ?? false) : "";
+    const asks = view && level !== "off" && this.sentFor !== this.controls!.question ? question(view, this.mine()?.win ?? false, view.phase === "TURN" && !this.state.secretCard ? goalOf(view) : null) : "";
     if (this.message) html = box(`<p>${esc(this.message)}</p>`);
     else if (asks) {
       const s = this.stageOfCoach;
@@ -881,6 +890,7 @@ export class TableView implements GameView {
   }
   private closeSheet(): void {
     this.sheet = "";
+    this.sheetArg = "";
     this.set("sheet", "");
     if (this.returnTo) this.stage.querySelector<HTMLElement>(this.returnTo)?.focus({ preventScroll: true });
   }
@@ -903,18 +913,22 @@ export class TableView implements GameView {
         case "swaps":
           return swapsSheet(view);
         case "call":
-          return groupsSheet("Which group?", `You take the ${M.tileName(view.window?.tile ?? 0)}. These tiles would go with it, on show for everyone.`, view.window?.tile ?? 0, this.callChoices(view), "callwith");
+          return groupsSheet("Which group?", `You take the ${M.tileName(view.window?.tile ?? 0)}. These tiles would go with it, on show for everyone.`, view.window?.tile ?? 0, this.callChoices(view), "callwith", (o) => this.uses(view, o.length + 1));
         case "change": {
           const last = view.seats[view.seat]!.exposures.at(-1);
           const options = changeOptions(view);
           return groupsSheet("Change this group", options.length ? "Until you put a tile down, you may still change the group you've just called." : "There's no other way to make this group with the tiles you hold.", last?.tile ?? 0, options, "changeto");
         }
         case "first": {
-          const first = firstTime(view, this.mine()?.win ?? false);
+          const first = firstTime(view, this.mine()?.win ?? false, (id) => id !== this.sheetArg && prefs().told.includes(`first:${id}`));
           return first ? `<h2>${first.title}</h2><p>${first.text}</p><div class="row">${btn("close", "Good", "main")}</div>` : "";
         }
         case "sure":
           if (this.sheetArg === "joker") return sureSheet("Put down a joker?", "Nobody can call it, so it's a very safe tile. But it's also the most useful tile you have.", "jokeranyway", "Put it down");
+          if (this.sheetArg.startsWith("goal ")) {
+            const tile = Number(this.sheetArg.slice(5));
+            return sureSheet("Let that one go?", `${breaksGoal(view, tile) ?? "Your best hand"} needs ${view.rack.filter((t) => t === tile).length > 1 ? `your ${M.tileName(tile)}s` : `that ${M.tileName(tile)}`} for a pair, and a joker can't stand in for a pair. You may still put it down, if you're after another hand.`, "goalanyway", `Put down the ${M.tileName(tile)}`, "").replace('data-go="goalanyway"', `data-go="goalanyway" data-v="${tile}"`);
+          }
           return sureSheet("Say mah jongg?", "With official rules nobody checks first. If your 14 tiles don't match a hand on the card, your hand is dead.", "mahjonggsure", "Mah jongg", `<label class="tick"><input type="checkbox" data-jokerless ${this.jokerless ? "checked" : ""}> <span>Say “jokerless” too: there's no joker in it</span></label>`);
         default:
           return "";
@@ -982,6 +996,13 @@ export class TableView implements GameView {
     return view.options.safetyNet ? (this.mine()?.calls ?? []) : M.callOptions(view);
   }
 
+  /** What a group of this size would be for, among your best hands. */
+  private uses(view: M.SeatView, size: number): string {
+    if (this.state.secretCard || !this.helped()) return "";
+    const names = rated(view).filter((o) => o.groups.some((g) => g.tile === view.window?.tile && g.count === size)).slice(0, 2).map((o) => o.hand.name);
+    return names.length ? `for ${names.join(" or ")}` : "not for your best hands";
+  }
+
   private act(action: M.Action): void {
     const view = this.view();
     if (!view || !this.controls) return;
@@ -1008,7 +1029,7 @@ export class TableView implements GameView {
     }
     const b = target.closest<HTMLElement>("[data-go],[data-i],[data-seat]");
     if (this.sheet && !target.closest(".sheet > div")) return this.closeSheet();
-    const always = b?.dataset.go && ["menu", "help", "card", "pinned", "cardpage", "line", "filter", "filters", "layers", "layer", "pin", "fold", "helppage", "close", "pause", "goon", "leave", "leavenow", "keepandleave", "save", "words", "coach", "ask", "floor", "sound", "calm"].includes(b.dataset.go);
+    const always = b?.dataset.go && ["menu", "help", "card", "pinned", "cardpage", "line", "filter", "filters", "layers", "layer", "pin", "fold", "used", "helppage", "close", "pause", "goon", "leave", "leavenow", "keepandleave", "save", "words", "coach", "ask", "floor", "sound", "calm"].includes(b.dataset.go);
     if (this.playing && !always) {
       this.motion.rush = true;
       this.motion.finish();
@@ -1045,7 +1066,15 @@ export class TableView implements GameView {
       case "discard":
         if (!tiles.length) return this.say("Tap one of your tiles first.");
         if (tiles[0] === M.JOKER) return this.openSheet("sure", "joker");
+        // In the guided hand, one friendly question before a pair is broken for good.
+        if (this.o.firsts && view && !this.warned.has(tiles[0]!) && breaksGoal(view, tiles[0]!)) {
+          this.warned.add(tiles[0]!);
+          return this.openSheet("sure", `goal ${tiles[0]}`);
+        }
         return this.act({ type: "DISCARD", tile: tiles[0]! });
+      case "goalanyway":
+        this.closeSheet();
+        return this.act({ type: "DISCARD", tile: Number(v) });
       case "jokeranyway":
         this.closeSheet();
         return this.act({ type: "DISCARD", tile: M.JOKER });
@@ -1109,6 +1138,8 @@ export class TableView implements GameView {
         return this.openSheet("card");
       case "help":
         return this.openSheet("help", helpPage(view));
+      case "used":
+        return this.openSheet("help", "used");
       case "helppage":
         this.sheetArg = v;
         return this.paintSheet();

@@ -15,6 +15,14 @@ const COMPUTERS = ["Junie", "Mae", "Otis"];
 export const preparedGame = (name: string): M.GameState =>
   M.createGame([name, ...COMPUTERS], SEED, { cardId: M.STARTER_CARD, hands: 1, safetyNet: true }, { east: EAST, tiles: [...PREPARED].map((c) => parseInt(c, 36)) });
 
+export function worthAsking(view: M.SeatView): boolean {
+  const { tile } = view.window!;
+  if (!M.whyNot(view, { type: "MAHJONGG" })) return true;
+  if (M.callAdvice(view)?.worthIt) return true;
+  const held = view.rack.filter((t) => t === tile).length;
+  return M.bestHands(view, 3).some((h) => h.groups.some((g) => g.tile === tile && !g.exposed && g.count > 2 && g.count > held));
+}
+
 /** What the real room would sync, as a plain object. Only the learner's own seat gets a rack. */
 export function stateFrom(s: M.GameState, emblem: M.Tile, told: number): Partial<MahjonggState> {
   const together = s.phase !== "TURN" && s.phase !== "CALL";
@@ -71,6 +79,7 @@ export class LocalRoom {
     if (!r.ok) return void this.handlers.get(MahjonggMsg.REFUSED)?.(r.reason);
     this.engine = r.state;
     if (this.engine.phase === "MATCH_OVER") return this.onOver(this.engine);
+    this.letGo();
     this.sync();
     this.changed();
   }
@@ -92,6 +101,12 @@ export class LocalRoom {
     for (const f of this.listeners) f();
     this.plan();
   }
+  /** In a first hand you're only asked about a tile that one of your three best hands could use. */
+  private letGo(): void {
+    if (this.engine.phase !== "CALL" || !M.waitingFor(this.engine).includes(0) || worthAsking(M.viewOf(this.engine, 0))) return;
+    const r = M.act(this.engine, 0, { type: "SKIP" });
+    if (r.ok) this.engine = r.state;
+  }
   private plan(): void {
     clearTimeout(this.timer);
     if (this.state.pausedBy) return;
@@ -112,6 +127,7 @@ export class LocalRoom {
     if (M.canSettle(s)) s = M.settle(s);
     this.engine = s;
     if (s.phase === "MATCH_OVER") return this.onOver(s);
+    this.letGo();
     this.sync();
     this.changed();
   }

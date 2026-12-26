@@ -73,7 +73,7 @@ function callQuestion(d: Dice, cardId: string): Question {
   const why = win
     ? "It completes your hand, and for mah jongg you may take any tile."
     : options.length
-      ? `${holds} Together that makes a group of three or more, and a hand on the card uses it.`
+      ? `${holds} Together that makes a group of three or more${usedBy(view, options)}.`
       : same + jokers < 2
         ? `${holds} That makes only a pair, and a pair can't be called, except to win.`
         : `${holds} ${M.whyNot(view, { type: "CALL", tiles: try_ })?.text ?? "No hand on the card uses that group."}`;
@@ -82,6 +82,13 @@ function callQuestion(d: Dice, cardId: string): Question {
     rack: view.rack, shown: view.seats[0]!.exposures.map((e) => e.tiles), tile,
     options: [{ label: "I may", right: yes, why }, { label: "Not this one", right: !yes, why }],
   };
+}
+
+/** ", as in First Steps": a hand that wants a group like that, the closest one first. */
+function usedBy(view: M.SeatView, options: readonly M.Tile[][]): string {
+  const sizes = options.map((o) => o.length + 1);
+  const hand = M.bestHands(view, 99).find((h) => h.groups.some((g) => g.tile === view.window!.tile && sizes.includes(g.count)));
+  return hand ? `, as in ${hand.hand.name}` : ", and a hand on the card uses it";
 }
 
 function jokerQuestion(d: Dice, cardId: string): Question {

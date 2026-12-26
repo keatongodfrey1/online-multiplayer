@@ -3,7 +3,7 @@ import { MahjonggEngine as M } from "@backbone/shared";
 import { escapeHtml } from "../../framework/dom.js";
 import { printed } from "./cardPaper.js";
 import { row, terrace, topBar } from "./front.js";
-import { type Lesson, lessonAfter, LESSONS, LITTLE, littleAway, groupsAndPair, type Option, type Step } from "./lessons.js";
+import { type Lesson, lessonAfter, LESSONS, LITTLE, littleAway, groupsAndPair, howClose, type Option, type Step } from "./lessons.js";
 import { LocalRoom, ME } from "./localRoom.js";
 import { PRACTICE, type PracticeId, question, type Question, ROUND } from "./practice.js";
 import { prefs, setPrefs } from "./prefs.js";
@@ -15,7 +15,7 @@ import { helpSheet } from "./sheets.js";
 const say = (s: string): string => `<p class="say" aria-live="polite">${escapeHtml(s)}</p>`;
 const groupHtml = (tiles: readonly M.Tile[], lie = false) => `<span class="grp">${tiles.map((t) => tileHtml(t, { face: "l", lie })).join("")}</span>`;
 const groupsHtml = (groups: readonly (readonly M.Tile[])[], cls = "", lie = false) => `<div class="tiles ${cls}">${groups.map((g) => groupHtml(g, lie)).join("")}</div>`;
-const lineHtml = (hand: M.HandDef, group = -1) => `<div class="cardline ${group >= 0 ? `mark m${group}` : ""}">${printed(hand)}${hand.note ? `<small>(${escapeHtml(hand.note)})</small>` : ""}<i>${hand.concealed ? "C" : "X"} ${hand.points}</i></div>`;
+const lineHtml = (hand: M.HandDef, group = -1) => `<div class="cardline ${group >= 0 ? `mark m${group}` : ""}">${printed(hand)}<span><small>${hand.note ? `(${escapeHtml(hand.note)})` : ""}</small><i>${hand.concealed ? "C" : "X"} ${hand.points}</i></span></div>`;
 const handOf = (id: string) => M.getHand(M.STARTER_CARD, id)!;
 
 export class School {
@@ -28,6 +28,7 @@ export class School {
   private told = "";
   private done = false;
   private item = 0;
+  private laid = false;
   private hand: M.Tile[] = [];
   private drawn: M.Tile | null = null;
   private wall = 0;
@@ -58,7 +59,7 @@ export class School {
     const inner = this.practice ? this.practiceHtml() : this.lesson ? (this.finished ? this.finishedHtml() : this.stepHtml(this.lesson.steps[this.at]!)) : this.postcard();
     const paper = this.help ? `<div class="sheet"><div role="dialog" aria-modal="true" aria-label="Quick help"><div class="paper">${helpSheet(this.help)}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>` : "";
     const key = keyOf(document.activeElement);
-    this.el.innerHTML = `${terrace("school")}${inner}${topBar(this.lesson || this.practice ? "Back to the postcard" : "Back")}${paper}`;
+    this.el.innerHTML = `${terrace("school")}${inner}${topBar(this.lesson || this.practice ? "Back to the lessons" : "Back")}${paper}`;
     if (key) this.el.querySelector<HTMLElement>(key)?.focus({ preventScroll: true });
   }
 
@@ -69,7 +70,7 @@ export class School {
       const got = done.includes(id);
       return `<button type="button" class="stamp ${got ? "got" : ""} ${next?.id === id ? "next" : ""}" data-go="${go}" data-v="${id}"><span class="em">${tileHtml(tile, { face: "p", quiet: true })}</span><span><b>${name}</b><small>${about}</small></span><em>${got ? "Done" : small}</em></button>`;
     };
-    return `<main class="postcard"><div class="paper"><h1>Learn to play</h1><p class="lead">${next ? (done.length ? "Go on where you were, or pick any lesson." : "Eight short lessons, one after the other. Stop whenever you like.") : "All stamped! Repeat any of them, or practise a little."}</p>
+    return `<main class="postcard"><div class="paper"><h1>Learn to play</h1><p class="lead">${next ? (done.length ? "Go on where you were, or pick any lesson." : "Short lessons, one after the other. Stop whenever you like.") : "All stamped! Repeat any of them, or practise a little."}</p>
       ${next ? `<div class="row">${btn("lesson", done.length ? `Next: ${escapeHtml(next.name)}` : "Start", "main", `data-v="${next.id}"`)}</div>` : ""}
       <div class="stamps">${LESSONS.map((l) => stamp(l.id, l.name, l.about, l.stamp, "lesson", l.minutes)).join("")}</div>
       <h2>Practice</h2><div class="stamps">${PRACTICE.map((p) => stamp(p.id, p.name, p.about, p.stamp, "practice", "2 minutes")).join("")}</div></div></main>`;
@@ -94,16 +95,20 @@ export class School {
       case "pick":
         return this.frame(`${say(s.say)}<div class="tiles pickable">${s.tiles.map((t, i) => `<button type="button" data-go="tile" data-v="${i}" class="${this.picked.includes(i) ? "up" : ""}" aria-pressed="${this.picked.includes(i)}" aria-label="${M.tileName(t)}">${tileHtml(t, { face: "l", quiet: true })}</button>`).join("")}</div>${told}`, this.done ? this.next() : "");
       case "choose":
-        return this.frame(`${say(s.say)}${s.hand ? lineHtml(handOf(s.hand)) : ""}${this.options(s.options)}${told}`, this.done ? this.next() : "");
+        return this.frame(`${say(s.say)}${s.hand ? lineHtml(handOf(s.hand)) : ""}${s.show ? groupsHtml(s.show, "", true) : ""}${this.options(s.options)}${told}`, this.done ? this.next() : "");
       case "sort": {
-        const item = s.items[this.item];
-        const rack = s.rack ? `<div class="tiles small">${s.rack.map((t) => tileHtml(t, { face: "l", cls: item && t === item.tile && !this.done ? "lit" : "" })).join("")}</div>` : "";
-        return this.frame(`${say(this.done ? s.done : s.say)}${rack}${item && !this.done ? `<div class="tiles big">${tileHtml(item.tile, { face: "l" })}</div>` : ""}<div class="trays">${this.done ? "" : s.trays.map((t, i) => btn("tray", t, "", `data-v="${i}"`)).join("")}</div>${told}`, this.done ? this.next() : `<span class="lead">${this.item + 1} of ${s.items.length}</span>`);
+        const item = s.items[this.item]!;
+        const face = s.rack ? "l" : "p"; // the words would give the suit away
+        const rack = s.rack ? `<div class="tiles small">${s.rack.map((t) => tileHtml(t, { face: "l", cls: t === item.tile ? "lit" : "" })).join("")}</div>` : "";
+        const lastOne = this.item === s.items.length - 1;
+        return this.frame(`${say(s.say)}${rack}<div class="tiles big">${tileHtml(item.tile, { face })}</div>${this.done ? "" : `<div class="trays">${s.trays.map((t, i) => btn("tray", t, "", `data-v="${i}"`)).join("")}</div>`}${told}${this.done && lastOne ? say(s.done) : ""}`, this.done ? (lastOne ? this.next() : btn("nexttile", "Next tile", "main")) : `<span class="lead">${this.item + 1} of ${s.items.length}</span>`);
       }
       case "little": {
         const rack = inOrder(this.hand);
         const groups = groupsAndPair(this.drawn === null ? this.hand : [...this.hand, this.drawn]);
-        if (this.done && groups) return this.frame(`${say("Four groups and a pair. You did it!")}${groupsHtml(groups, "tip", true)}`, this.next());
+        if (this.done && groups && !this.laid)
+          return this.frame(`${say(`${capital(M.countName(this.drawn!, 1))}! Count: four groups and a pair. That's it!`)}<div class="well"><span class="tiles big">${tileHtml(this.drawn!, { face: "l" })}</span></div><div class="tiles rackrow">${rack.map((t) => tileHtml(t, { face: "l" })).join("")}</div>`, btn("laydown", "Lay them down", "main"));
+        if (this.done && groups) return this.frame(`${say("Your first hand. At a real table you would say “mah jongg” now.")}${groupsHtml(groups, "tip", true)}`, this.next());
         const away = littleAway(this.hand);
         const full = this.drawn !== null;
         return this.frame(
@@ -117,32 +122,34 @@ export class School {
     }
   }
 
+  /** In a lesson the order changes from step to step, so the place never gives the answer away. */
   private options(list: readonly Option[]): string {
-    return `<div class="answers">${list
-      .map((o, i) => `<button type="button" class="answer ${this.tried.has(i) ? (o.right ? "right" : "no") : ""}" data-go="answer" data-v="${i}" ${this.done || (this.tried.has(i) && !o.right) ? "disabled" : ""}>${o.tiles ? `<span class="tiles">${o.tiles.map((g) => groupHtml(g)).join("")}</span>` : ""}${o.label ? `<span>${escapeHtml(o.label)}</span>` : ""}</button>`)
+    const order = list.map((o, i) => ({ o, i }));
+    if (this.lesson && this.at % 2) order.reverse();
+    return `<div class="answers">${order
+      .map(({ o, i }) => `<button type="button" class="answer ${this.tried.has(i) ? (o.right ? "right" : "no") : ""}" data-go="answer" data-v="${i}" ${this.done || (this.tried.has(i) && !o.right) ? "disabled" : ""}>${o.tiles ? `<span class="tiles ${o.tiles.length > 3 ? "many" : ""}">${o.tiles.map((g) => groupHtml(g)).join("")}</span>` : ""}${o.label ? `<span>${escapeHtml(o.label)}</span>` : ""}</button>`)
       .join("")}</div>`;
   }
 
   private finishedHtml(): string {
     const l = this.lesson!;
     const after = lessonAfter(l.id);
-    let words = after ? `Next: ${after.name.toLowerCase()}. ${after.about}` : "You're ready for any table. Come back to practise whenever you like.";
+    let words = after ? `Next: ${after.name.toLowerCase()}. ${after.about}` : "You know enough for a learning table: the coach stays with you there. Come back to practise whenever you like.";
     let title = "Stamped";
     let more = "";
     if (l.id === "hand" && this.ending) {
       const win = this.ending.result?.win;
       title = win?.seat === 0 ? "Mah jongg!" : "A whole hand";
-      const swaps = this.ending.seats[0]!.exposures.length;
-      words = win?.seat === 0 ? `You won with ${win.handName}, on your first evening. You passed, drew, ${swaps ? "called" : "chose"} and finished a line of the card.` : `${win ? `${this.ending.seats[win.seat]!.name} was faster this time` : "Nobody finished, and that happens often"}. You passed, drew, chose and put down like everybody at a real table. The same tiles are waiting if you'd like another try.`;
+      words = win?.seat === 0 ? `You won with ${win.handName}. You passed, drew, chose and finished a line of the card.` : `${win ? `${this.ending.seats[win.seat]!.name} finished first` : "The wall ran out before anybody finished"}. ${howClose(this.ending)} The same tiles are waiting if you'd like another try.`;
       more = btn("sit", "Play it once more");
     }
-    return `<main class="lesson finished"><h1>${title}</h1><div class="bigstamp">${tileHtml(l.stamp, { face: "p", quiet: true })}</div>${say(words)}<div class="foot">${more}${after ? btn("lesson", "Next lesson", "main", `data-v="${after.id}"`) : btn("play", "Set a table", "main")}${btn("postcard", "Postcard")}</div></main>`;
+    return `<main class="lesson finished"><h1>${title}</h1><div class="bigstamp">${tileHtml(l.stamp, { face: "p", quiet: true })}</div>${say(words)}<div class="foot">${more}${after ? btn("lesson", "Next lesson", "main", `data-v="${after.id}"`) : btn("play", "Set a table", "main")}${btn("postcard", "All lessons")}</div></main>`;
   }
 
   private practiceHtml(): string {
     const p = this.practice!;
     const about = PRACTICE.find((x) => x.id === p.id)!;
-    if (p.n >= ROUND) return `<main class="lesson finished"><h1>${p.right === ROUND ? "All eight" : `${capital(M.NUMBER_WORDS[p.right]!)} of ${M.NUMBER_WORDS[ROUND]}`}</h1><div class="bigstamp">${tileHtml(about.stamp, { face: "p", quiet: true })}</div>${say(p.right >= ROUND - 1 ? "You've got this one." : "Each one comes with its reason, so another round goes easier.")}<div class="foot">${btn("practice", "Another round", "main", `data-v="${p.id}"`)}${btn("postcard", "Postcard")}</div></main>`;
+    if (p.n >= ROUND) return `<main class="lesson finished"><h1>${p.right === ROUND ? "All eight" : `${capital(M.NUMBER_WORDS[p.right]!)} of ${M.NUMBER_WORDS[ROUND]}`}</h1><div class="bigstamp">${tileHtml(about.stamp, { face: "p", quiet: true })}</div>${say(p.right >= ROUND - 1 ? "You've got this one." : "Each one comes with its reason, so another round goes easier.")}<div class="foot">${btn("practice", "Another round", "main", `data-v="${p.id}"`)}${btn("postcard", "All lessons")}</div></main>`;
     const { q } = p;
     const told = this.told ? `<p class="told ${this.done ? "good" : ""}" aria-live="polite">${escapeHtml(this.told)}</p>` : "";
     const rack = q.rack ? `<div class="tiles small">${inOrder(q.rack).map((t) => tileHtml(t, { face: "l", cls: p.id === "keep" && t === q.tile ? "lit" : "" })).join("")}</div>` : "";
@@ -159,6 +166,7 @@ export class School {
     this.told = "";
     this.done = false;
     this.item = 0;
+    this.laid = false;
     if (this.lesson?.steps[this.at]?.kind === "little") {
       this.hand = [...LITTLE.rack];
       this.drawn = null;
@@ -236,6 +244,14 @@ export class School {
       case "tray":
         if (step?.kind === "sort") this.tray(step, Number(v));
         break;
+      case "nexttile":
+        this.item++;
+        this.done = false;
+        this.told = "";
+        break;
+      case "laydown":
+        this.laid = true;
+        break;
       case "tile":
         if (step?.kind === "pick") this.pick(step, Number(v));
         if (step?.kind === "little") this.picked = this.picked[0] === Number(v) ? [] : [Number(v)];
@@ -284,12 +300,8 @@ export class School {
   }
   private tray(s: Extract<Step, { kind: "sort" }>, tray: number): void {
     const item = s.items[this.item]!;
-    if (item.tray !== tray) {
-      this.told = `Have another look. ${item.why}`;
-      return;
-    }
-    this.told = item.why;
-    if (++this.item >= s.items.length) this.done = true;
+    this.done = item.tray === tray;
+    this.told = this.done ? item.why : `Have another look. ${item.why}`;
   }
   private putDown(tile: M.Tile | null): void {
     const gone = tile ?? this.drawn!;

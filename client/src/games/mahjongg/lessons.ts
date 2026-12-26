@@ -135,9 +135,21 @@ export const LESSONS: Lesson[] = [
   {
     id: "little", name: "A little hand", about: "Draw, put down, win. No card yet.", stamp: 18, minutes: "3 minutes",
     steps: [
-      { kind: "tell", say: "Your first hand, just you and the wall. Make four groups of three and one pair, any you like. That isn't a real card hand, only a first taste.", tiles: [T("2b 2b 2b"), T("E E E"), T("7d 7d J"), T("5c 5c 5c"), T("R R")], go: "Deal me in" },
+      { kind: "tell", say: "Your first hand, just you and the wall: the face-down tiles nobody has yet. Make four groups of three and one pair, any you like. That isn't a real card hand, only a first taste.", tiles: [T("2b 2b 2b"), T("E E E"), T("7d 7d J"), T("5c 5c 5c"), T("R R")], go: "Deal me in" },
       { kind: "little", say: "Tap the wall for a tile. Then put down the one that helps you least." },
       { kind: "tell", say: "That's the heart of the game: take one, put one down, get a little closer. At the table, three others do the same.", go: "On to the card" },
+    ],
+  },
+  {
+    id: "call", name: "Taking a tile", about: "Calling, and swapping for a joker.", stamp: 13, minutes: "3 minutes",
+    steps: [
+      { kind: "tell", say: "When somebody puts a tile down, you may take it instead of waiting for the wall. That's called “calling”. There's one condition.", tiles: [T("4d")], go: "Which one?" },
+      { kind: "choose", say: "It must finish a group of three or more with tiles you hold. Somebody puts down a 4 dot. With which of these may you call?", show: [T("4d")], options: [{ tiles: [T("4d 4d")], right: true, why: "Yes: with theirs, that's three 4 dots." }, { tiles: [T("4d")], right: false, why: "That would only make a pair. A pair can't be called, unless it gives you mah jongg." }] },
+      { kind: "choose", say: "And now? Remember what a joker can do.", show: [T("4d")], options: [{ tiles: [T("4d J")], right: true, why: "Yes. 4 dot, theirs and the joker: a group of three." }, { tiles: [T("3d 5d")], right: false, why: "3, 4, 5 looks nice, but a group is always the same tile." }] },
+      { kind: "tell", say: "Called groups lie face up on your rack for everyone to see. You don't draw that turn. You just put one tile down, and play goes on from you.", tiles: [T("4d 4d J")], go: "What if two of us want it?" },
+      { kind: "choose", say: "Mae wants the tile for a group. Junie needs it to win. Who gets it?", options: [{ label: "Junie, for mah jongg", right: true, why: "Mah jongg always goes first. If nobody wins with it, it goes to whoever would have played sooner." }, { label: "Whoever calls out first", right: false, why: "Being quick never matters here. Take your time." }] },
+      { kind: "tell", say: "One more trick. Otis shows two 7 dots and a joker, and you hold a real 7 dot. On your turn, give him the tile and take the joker.", tiles: [T("7d 7d J"), T("7d")], go: "Any joker?" },
+      { kind: "choose", say: "It has to be the very tile the joker stands for. Which joker can you get with a 2 bam?", options: [{ tiles: [T("2b 2b J")], right: true, why: "Yes. The joker there stands for a 2 bam, and you have a real one." }, { tiles: [T("2c 2c J")], right: false, why: "That joker is a 2 crak. Your 2 bam can't replace it." }] },
     ],
   },
   {
@@ -147,30 +159,41 @@ export const LESSONS: Lesson[] = [
       { kind: "choose", say: "222 and 666 have the same line underneath. The same line means the same suit. Which fits?", hand: "leapfrog", options: [{ tiles: [T("2b 2b 2b"), T("6d 6d 6d")], right: false, why: "Bam and dot are different suits. These two must be the same." }, { tiles: [T("2c 2c 2c"), T("6c 6c 6c")], right: true, why: "Both crak. Bam and bam, or dot and dot, would be fine too." }] },
       { kind: "choose", say: "444 and 888 have another line, so another suit. Your 2s and 6s are crak. Which 4s can you use?", hand: "leapfrog", options: [{ tiles: [T("4c 4c 4c")], right: false, why: "Crak is taken by the 2s and 6s. A different line needs a different suit." }, { tiles: [T("4d 4d 4d")], right: true, why: "Dots. Bams would work as well, if the 8s are bams too." }] },
       { kind: "choose", say: "This line says “any 4 numbers in a row”. So the numbers are an example. Which would match?", hand: "first-steps", options: [{ tiles: [T("5d 5d 5d"), T("6d 6d 6d"), T("7d 7d 7d"), T("8d 8d 8d"), T("F F")], right: true, why: "5, 6, 7, 8 is four in a row, all in one suit." }, { tiles: [T("1d 1d 1d"), T("3d 3d 3d"), T("5d 5d 5d"), T("7d 7d 7d"), T("F F")], right: false, why: "1, 3, 5, 7 skips numbers. In a row means no gaps." }] },
-      { kind: "choose", say: "The X or C at the end tells you about calling. C means concealed. What do you think that is?", hand: "quiet-steps", options: [{ label: "Keep it hidden: call only the very last tile", right: true, why: "Right. With an X you may also take tiles others put down for your groups." }, { label: "You may call as often as you like", right: false, why: "That's closer to X. Concealed means hidden." }] },
+      { kind: "choose", say: "The letter at the end is about taking tiles others put down. X: you may. C is for “concealed”. What could that mean?", hand: "quiet-steps", options: [{ label: "Keep it hidden: call only the very last tile", right: true, why: "Right. Nobody sees your tiles until you win." }, { label: "Call as often as you like", right: false, why: "That's X. Concealed means hidden." }] },
       { kind: "tell", say: "The number after it is what the hand is worth. And that's a whole line read. At the table, tap any line and it's explained.", hand: "leapfrog", go: "I can read!" },
     ],
   },
   {
     id: "pass", name: "The first pass", about: "Before the game, everybody trades tiles.", stamp: M.EAST, minutes: "2 minutes",
     steps: [
-      { kind: "tell", say: "Before anyone draws, everybody passes three tiles to the right, then across, then left. It's called the Charleston, like the dance.", tiles: [T("9c N 2d")], go: "What do I pass?" },
+      { kind: "tell", say: "Before the game, everybody passes three tiles to the right, then across, then left. It's called the Charleston, like the dance.", tiles: [T("9c N 2d")], go: "What do I pass?" },
       {
         kind: "sort", say: "Keep it, or let it go?", trays: ["Keep", "Go"], rack: PASS_RACK, done: "You kept what belongs together. That's all there is to it.",
         items: [{ tile: M.JOKER, tray: 0, why: "Always keep a joker. The rules don't even let you pass one." }, { tile: M.NORTH, tray: 1, why: "A lonely wind with no friends in this hand." }, { tile: T("4b")[0]!, tray: 0, why: "A pair, right between your 3s and your 5. Keep it." }, { tile: T("9c")[0]!, tray: 1, why: "Your only crak. Nothing here goes with it." }, { tile: M.FLOWER, tray: 0, why: "Two flowers are in many hands. Keep them." }, { tile: T("2d")[0]!, tray: 1, why: "Your only dot, and nothing near it." }],
       },
       { kind: "pick", say: "Now pass three to the player on your right.", tiles: PASS_RACK, count: 3, ok: (t) => t.every((x) => T("9c N 2d G").includes(x)), done: "Three strangers gone. At the same moment, three new tiles come from your left.", nudge: "One of those has friends here: flowers, the joker, and bams 3 to 6 belong together." },
-      { kind: "tell", say: "Right, across, left. If everybody likes, three more passes. After that the game begins.", go: "I'm ready" },
+      { kind: "tell", say: "Right, across, left. If all four like, three more. Then the one called East begins: look for the small red E. That moves on after every hand.", go: "I'm ready" },
     ],
   },
   { id: "hand", name: "Your first real hand", about: "The real table, three gentle computers, and a coach.", stamp: M.RED, minutes: "10 minutes", steps: [{ kind: "table" }] },
   {
-    id: "real", name: "Ready for a real card", about: "What stays the same, and what's new.", stamp: M.GREEN, minutes: "1 minute",
+    id: "real", name: "Points, and a real card", about: "Who pays what, and what's new later.", stamp: M.GREEN, minutes: "2 minutes",
     steps: [
-      { kind: "tell", say: "You know the game now. Our small card has 14 hands, our big one 50. They use the same signs, so try the big one when the small one feels easy.", go: "And the official game?" },
-      { kind: "tell", say: "Games with the National Mah Jongg League's rules use the League's own card. It's new every year, and everybody buys their own. The language is the same: F, D, numbers, X and C.", go: "What else is new?" },
+      { kind: "choose", say: "Your hand is worth 25, and Otis put down the tile you needed. What does he pay?", options: [{ label: "50, and the others 25 each", right: true, why: "Whoever puts down the winning tile pays double. Late in a hand, people think twice before they put a tile down." }, { label: "25, like everybody", right: false, why: "It's a little worse for him: the winning tile came from him." }] },
+      { kind: "choose", say: "And if you take the winning tile from the wall yourself?", options: [{ label: "Everybody pays 50", right: true, why: "Nobody helped you, so all three pay double. A hand without any joker doubles once more: that's “jokerless”." }, { label: "Nobody pays", right: false, why: "You did it all alone. That's worth more, not less." }] },
+      { kind: "tell", say: "Sometimes the wall runs out first. Then nobody wins and nobody pays. It happens often, to good players too.", go: "And real cards?" },
+      { kind: "tell", say: "Our small card has 14 hands, our big one 50. Games by the National Mah Jongg League's rules use the League's own card, new every year. It uses the same signs, and everybody buys their own.", go: "What else is new there?" },
       { kind: "tell", say: "Nobody warns you there. A wrong “mah jongg” ends your hand, and you must say “jokerless” yourself. “Official rules” in this game plays exactly like that.", go: "Good to know" },
     ],
   },
 ];
 export const lessonAfter = (id: string): Lesson | undefined => LESSONS[LESSONS.findIndex((l) => l.id === id) + 1];
+
+/** Honest, and useful for the next time: how far it still was, and what was missing. */
+export function howClose(s: M.GameState): string {
+  const view: M.SeatView = { ...M.viewOf(s, 0), phase: "TURN" };
+  const best = M.bestHands(view, 1)[0];
+  if (!best) return "Your tiles couldn't become a hand any more. That happens when a group is on show that only few hands use.";
+  const missing = best.missing.map((m) => `${M.countName(m.tile, m.count)}${m.jokerOk ? "" : m.count > 1 ? " (a pair, so no jokers)" : " (for a pair or a single, so no joker)"}`);
+  return `You were ${M.NUMBER_WORDS[best.distance] ?? best.distance} ${best.distance === 1 ? "tile" : "tiles"} away from ${best.hand.name}: you still needed ${missing.length > 1 ? `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}` : missing[0]}.`;
+}

@@ -136,6 +136,8 @@ export function lineFor(e: M.GameEvent, name: (seat: M.Seat) => string, me: M.Se
     case "COURTESY":
       if (e.a !== me && e.b !== me) return "";
       return e.count ? `You traded ${M.NUMBER_WORDS[e.count]} with ${name(e.a === me ? e.b : e.a)}.` : `No trade with ${name(e.a === me ? e.b : e.a)} this time.`;
+    case "EXCHANGED":
+      return `${capital(who(e.seat))} gave the real ${M.tileName(e.tile)} and took the joker that stood for it. On your turn, you may do that on any rack.`;
     case "FALSE_MAHJONGG":
       return `${capital(who(e.seat))} said mah jongg, but the tiles don't match a hand on the card.`;
     case "DIED":

@@ -24,6 +24,20 @@ export function rated(view: M.SeatView): M.HandOption[] {
   if (key !== last.key) last = { key, list: M.bestHands(view, 99) };
   return last.list;
 }
+/** What the coach may call your goal: your best hand, by name. Null on a card without names. */
+export function goalOf(view: M.SeatView): { name: string; away: number; hand: M.HandOption } | null {
+  const best = rated(view)[0];
+  return best?.hand.name ? { name: best.hand.name, away: best.distance, hand: best } : null;
+}
+/** Would putting this tile down take a real tile from your goal that no joker can replace? */
+export function breaksGoal(view: M.SeatView, tile: M.Tile): string | null {
+  const goal = goalOf(view);
+  if (!goal || goal.away > 4 || tile === M.JOKER) return null;
+  const needs = goal.hand.groups.filter((g) => g.tile === tile && !g.exposed);
+  const small = needs.filter((g) => g.count < 3).reduce((n, g) => n + g.count, 0);
+  const wanted = needs.reduce((n, g) => n + g.count, 0);
+  return small && view.rack.filter((t) => t === tile).length <= wanted ? goal.name : null;
+}
 const toGo = (n: number) => (n ? `${n} to go` : "complete");
 const chip = (go: string, v: string, label: string, on: boolean) => `<button type="button" class="opt" data-go="${go}" data-v="${v}" aria-pressed="${on}">${label}</button>`;
 
