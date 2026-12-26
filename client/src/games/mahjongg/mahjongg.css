@@ -646,9 +646,12 @@ body:has(.mj) .overlay-box input:focus-visible { outline:0;border-bottom:3px sol
 @media(max-width:480px) { .mj .oops:not(:empty) { font-size:15px;padding:3px 14px 5px;line-height:1.22 } }
 /* ---- look back ---- */
 .mj .moment h3 { font:italic 500 25px/1.15 var(--display);color:var(--ink);margin:12px 0 0;text-align:left }
-.mj .moment .then { --w:34px;display:flex;flex-wrap:wrap;gap:6px 3px;margin:9px 0 6px }.mj .moment .theirs { --w:46px;display:inline-block;margin:9px 0 0 }
-.mj .moment .t.lit::after, .mj .moment .t.wiser::after { content:"";position:absolute;inset:-2px;border-radius:9%/7%;box-shadow:0 0 0 3px var(--sea) }.mj .moment .t.wiser::after { box-shadow:0 0 0 3px var(--good) }
-.mj .moment .t.wiser { z-index:2 }
-.mj .keyed { display:flex;align-items:center;gap:6px }.mj .keyed i { width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 3px var(--sea) }.mj .keyed .k2 { box-shadow:inset 0 0 0 3px var(--good);margin-left:12px }
+.mj .moment p { margin-top:7px }.mj .moment .then { --w:30px;margin:12px 0 0 }.mj .moment .then small { display:block;font-size:14px;color:#5b6a6c;margin-bottom:4px }
+.mj .moment .then>span { display:flex;flex-wrap:wrap;gap:6px 3px }.mj .moment .then .grp { margin-right:7px }.mj .moment .then .grps { --w:27px;margin:0;gap:7px 8px }
+.mj .moment .two { --w:58px;display:flex;gap:26px;margin:13px 0 4px }.mj .moment figure { margin:0 }.mj .moment figcaption { font-size:15px;color:#5b6a6c;margin-top:15px }
+.mj .moment details { margin-top:8px }.mj .moment summary { min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--coraldeep);text-decoration:underline;text-underline-offset:3px }.mj .moment details .then:first-of-type { margin-top:0 }
 .mj .win .go .btn+.btn { margin-left:10px }
-.mj .moment p { margin-top:8px }.mj .moment .then { margin-bottom:10px }
+/* ---- hands I've won ---- */
+.mj .from { font:italic 500 23px/1.2 var(--display);color:var(--coraldeep);margin:18px 0 0 }
+.mj .kept { padding:11px 0 9px;border-bottom:1px solid #b98f4544 }.mj .kept h3 { font:italic 500 20px/1.2 var(--display);margin:0 0 3px }
+.mj .kept .grps { --w:27px;margin:8px 0 5px;gap:8px 9px }.mj .kept .tiny { margin:4px 0 0 }

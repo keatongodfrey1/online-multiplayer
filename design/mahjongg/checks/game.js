@@ -13,6 +13,7 @@ exports.step=async(p)=>p.evaluate(()=>{const $=s=>document.querySelector('.mj '+
  if($('.opening [data-go=roll]')){$('.opening [data-go=roll]').click();return 'roll'}
  if($('.over [data-go=ready]')||$('.win [data-go=ready]'))return 'over';
  if($('.scorecard'))return 'score';
+ if($('.sheet .choice')){$('.sheet .choice').click();return 'group'}if($('.sheet [data-go=blindsure],.sheet [data-go=goalanyway],.sheet [data-go=jokeranyway]')){$('.sheet [data-go=blindsure],.sheet [data-go=goalanyway],.sheet [data-go=jokeranyway]').click();return 'sure'}
  const rack=[...document.querySelectorAll('.mj .rack [data-i]')];
  if($('.acts [data-go=pass],.acts [data-go=needthree],.acts [data-go=askblind]')){if(!rack.some(b=>b.classList.contains('up'))){const ok=rack.filter(b=>!b.ariaLabel.startsWith('joker'));ok.slice(-3).forEach(b=>b.click())}return go('pass')}
  return go('mahjongg')||go('call')||go('skip')||go('again')||go('courtesy')||go('draw')||(()=>{if($('.acts [data-go=discard]')){const ok=rack.filter(b=>!b.ariaLabel.startsWith('joker'));ok[Math.floor(Math.random()*ok.length)].click();return go('discard')}})()||''});

@@ -111,31 +111,42 @@ export function replay(lb: MahjonggLookBack, me: M.Seat, names: readonly string[
 }
 
 export interface Moment {
-  kind: "choice" | "good" | "luck";
+  kind: "good" | "choice" | "luck" | "end";
   title: string;
   text: string;
-  /** "Your turn 4, 71 tiles left in the wall" */
+  /** "This was with 71 tiles left in the wall" */
   when: string;
-  /** What you held, the tile it's about, and the one that would have been better. */
+  /** What you held, and the groups you already had on show. */
   rack: M.Tile[];
+  shown: M.Tile[][];
+  /** The tile that went, and the one that could have gone instead. */
   mark: M.Tile | null;
-  /** The marked tile was somebody else's, on the table. */
-  theirs?: boolean;
   better: M.Tile | null;
+  /** The tile somebody else had put down, and whose it was. */
+  theirs?: { tile: M.Tile; name: string };
+  /** The group it became, or would have become. */
+  group?: M.Tile[];
+  /** The hand it's about, with your tiles in it. */
+  hand: M.HandOption | null;
 }
 
-/** The nearest hand after this, as "First Steps, three to go". */
+/** The nearest hand after this. */
 const nearest = (v: M.SeatView): M.HandOption | undefined => M.bestHands(v, 1)[0];
 const without = (v: M.SeatView, tile: M.Tile): M.SeatView => ({ ...v, rack: M.without(v.rack, [tile]) ?? v.rack });
 const called = (v: M.SeatView, tiles: readonly M.Tile[]): M.SeatView => {
   const { tile, from } = v.window!;
   return { ...v, phase: "TURN", window: null, rack: M.without(v.rack, tiles) ?? v.rack, discards: v.discards.slice(0, -1), seats: v.seats.map((s, i) => (i === v.seat ? { ...s, exposures: [...s.exposures, { tile, tiles: [tile, ...tiles], from }] } : s)) };
 };
-const left = (n: number): string => (n ? `${n === 1 ? "one tile" : `${n} tiles`} left in the wall` : "the wall was empty");
-const when = (d: Decision): string => `${d.did.type === "DISCARD" ? `Your turn ${d.turn}` : `${d.view.seats[d.view.window!.from]!.name} put down ${M.countName(d.view.window!.tile, 1)}`}, ${left(d.view.wallCount)}`;
+const left = (n: number): string => (n ? `${n === 1 ? "one tile" : `${n} tiles`} left in the wall` : "no tiles left in the wall");
+const when = (d: Decision): string => `This was with ${left(d.view.wallCount)}`;
+const held = (v: M.SeatView): Pick<Moment, "rack" | "shown"> => ({ rack: v.rack, shown: v.seats[v.seat]!.exposures.map((e) => e.tiles) });
+/** "three 5 dots", without "a" for a single one: "one 5 dot". */
+const some = (tile: M.Tile, n: number): string => (n === 1 ? `one ${M.tileName(tile)}` : M.countName(tile, n));
 
 /** How much worse a choice has to be before it's worth talking about. */
 const MATTERS = 0.4;
+/** Further away than this, one tile more or less hardly matters yet. */
+const NEAR = 6;
 
 interface Weighed {
   /** Below zero: something you did well. */
@@ -146,58 +157,73 @@ interface Weighed {
 function choices(decisions: readonly Decision[]): Weighed[] {
   return decisions.flatMap((d, at): Weighed[] => {
     const { view } = d;
+    const base = { ...held(view), when: when(d), mark: null, better: null };
     if (d.did.type === "DISCARD") {
       const { tile } = d.did;
       if (tile === M.JOKER || M.winningMatch(view)) return [];
       const list = M.rankDiscards(view, { care: 0 });
-      const best = list[0];
+      const top = list[0];
       const mine = list.find((x) => x.tile === tile);
-      if (!best || !mine || best.tile === tile || !best.value) return [];
+      if (!top || !mine || top.tile === tile || !top.value) return [];
+      const loss = 1 - mine.value / top.value;
+      const [a, b] = [nearest(without(view, tile)), nearest(without(view, top.tile))];
+      if (loss < MATTERS || !b || b.distance > NEAR || (a && a.distance <= b.distance)) return [];
+      // Of the tiles that were just as good to let go, the one that's plainest to see: alone, and in none of your good hands.
+      const good = M.bestHands(view, 5);
+      const plain = (t: M.Tile) => good.filter((o) => o.groups.some((g) => g.tile === t && !g.exposed)).length * 10 + view.rack.filter((x) => x === t).length;
+      const better = list.filter((x) => x.tile !== tile && x.value >= top.value * 0.85 && !needs(b, x.tile) && nearest(without(view, x.tile))?.distance === b.distance).sort((x, y) => plain(x.tile) - plain(y.tile))[0]?.tile ?? top.tile;
       // Playing it safe is a choice of its own, not a slip.
-      if (M.discardRisk(view, best.tile).amount - M.discardRisk(view, tile).amount > 0.08) return [];
-      const loss = 1 - mine.value / best.value;
-      const [a, b] = [nearest(without(view, tile)), nearest(without(view, best.tile))];
-      if (loss < MATTERS || !b || (a && a.distance <= b.distance)) return [];
-      const after = a ? `it left you ${toGo(a.distance)} at best` : "after it no hand could be finished any more";
-      return [{ weight: loss, at, moment: { kind: "choice", title: `You let the ${M.tileName(tile)} go`, text: `Your tiles needed it: ${after}. If the ${M.tileName(best.tile)} had gone instead, ${b.hand.name} would have been ${toGo(b.distance)}.`, when: when(d), rack: view.rack, mark: tile, better: best.tile } }];
+      if (M.discardRisk(view, better).amount - M.discardRisk(view, tile).amount > 0.08) return [];
+      const [mineNow, wanted] = [view.rack.filter((t) => t === tile).length, needs(b, tile)];
+      const why = wanted ? `${b.hand.name} wants ${some(tile, wanted)}${mineNow > 1 ? `, and you had ${M.NUMBER_WORDS[mineNow]}` : ""}.` : `It was worth more than it looked.`;
+      const other = needs(b, better) ? "" : ` It has no place for the ${M.tileName(better)}, so that one could have gone.`;
+      return [{ weight: loss, at, moment: { ...base, kind: "choice", title: `The ${M.tileName(tile)}, or the ${M.tileName(better)}?`, text: `${why}${other} Before a tile goes, check it against your line of the card.`, mark: tile, better, hand: b } }];
     }
     const advice = M.callAdvice(view);
     if (!advice) return [];
-    const { tile } = view.window!;
+    const { tile, from } = view.window!;
+    const theirs = { tile, name: view.seats[from]!.name };
+    const win = M.winningMatch(view);
     if (d.did.type === "SKIP") {
-      if (M.winningMatch(view)) return [{ weight: 2, at, moment: { kind: "choice", title: "That was mah jongg", text: `With the ${M.tileName(tile)} your tiles were complete: ${M.winningMatch(view)!.hand.name}. Count your tiles each time somebody puts one down.`, when: when(d), rack: view.rack, mark: tile, theirs: true, better: null } }];
+      if (win) return [{ weight: 2, at, moment: { ...base, theirs, kind: "choice", title: "That was mah jongg!", text: `With the ${M.tileName(tile)} you had all fourteen. It's easy to miss. Count your tiles each time somebody puts one down.`, hand: nearest(view) ?? null } }];
       if (!advice.worthIt || advice.action.type !== "CALL") return [];
       const [now, then] = [nearest(view), nearest(called(view, advice.action.tiles))];
-      if (!now || !then || then.distance >= now.distance) return [];
-      return [{ weight: 0.45, at, moment: { kind: "choice", title: `You didn't take the ${M.tileName(tile)}`, text: `With it, ${then.hand.name} would have been ${toGo(then.distance)}. You had been ${toGo(now.distance)}.`, when: when(d), rack: view.rack, mark: tile, theirs: true, better: null } }];
+      if (!now || !then || then.distance >= now.distance || then.distance > NEAR) return [];
+      return [{ weight: 0.45, at, moment: { ...base, theirs, kind: "choice", title: `Call the ${M.tileName(tile)}, or wait?`, text: `You let it go. With yours it would have been a group that ${then.hand.name} needs, and one tile closer.`, group: [tile, ...advice.action.tiles], hand: now } }];
     }
     const [now, then] = [nearest(view), nearest(called(view, d.did.tiles))];
-    if (advice.worthIt && now && then && then.distance < now.distance) return [{ weight: -0.5 - 1 / (1 + then.distance), at, moment: { kind: "good", title: `You took the ${M.tileName(tile)}`, text: `A good call: you were ${toGo(now.distance)}, and after it ${then.hand.name} was ${toGo(then.distance)}.`, when: when(d), rack: view.rack, mark: tile, theirs: true, better: null } }];
-    if (!advice.worthIt && advice.givesUp.length && then && now && then.distance > now.distance) return [{ weight: 0.5, at, moment: { kind: "choice", title: `You called the ${M.tileName(tile)}`, text: `Groups on show must fit your hand. After this one ${listed(advice.givesUp.slice(0, 2).map((h) => h.name))} ${advice.givesUp.length > 1 ? "were" : "was"} no longer possible, and the nearest hand was ${toGo(then.distance)} instead of ${toGo(now.distance)}.`, when: when(d), rack: view.rack, mark: tile, theirs: true, better: null } }];
+    const size = d.did.tiles.length + 1;
+    if (advice.worthIt && now && then && then.distance < now.distance) return [{ weight: -0.5 - 1 / (1 + then.distance), at, moment: { ...base, theirs, kind: "good", title: `You called the ${M.tileName(tile)}`, text: `A good call! It became a group of ${M.NUMBER_WORDS[size]}${d.did.tiles.includes(M.JOKER) ? " with the help of a joker" : ""}, and that's just what your line, ${then.hand.name}, asks for.`, group: [tile, ...d.did.tiles], hand: then } }];
+    if (!advice.worthIt && advice.givesUp.length && then && now && then.distance > now.distance) return [{ weight: 0.5, at, moment: { ...base, theirs, kind: "choice", title: `Call the ${M.tileName(tile)}, or wait?`, text: `You called it. A group on show has to fit your hand, and after this one ${listed(advice.givesUp.slice(0, 2).map((h) => h.name))} ${advice.givesUp.length > 1 ? "were" : "was"} out of reach.`, hand: now } }];
     return [];
   });
 }
+/** How many of this tile the hand wants from your rack or the wall. */
+const needs = (o: M.HandOption, tile: M.Tile): number => o.groups.reduce((n, g) => n + (g.tile === tile && !g.exposed ? g.count : 0), 0);
 
-/** How it ended for you, and whether you could have known. */
+/** How it ended. Luck is only called luck when you were close. */
 function ending(lb: MahjonggLookBack, me: M.Seat, names: readonly string[], decisions: readonly Decision[], end: M.SeatView): Moment | null {
   const last = lb.events.find((e) => e.type === "HAND_OVER");
   if (last?.type !== "HAND_OVER") return null;
   const { win, kind } = last.result;
-  const best = nearest(end);
-  const close = best ? `You were ${best.distance === 1 ? "one tile" : `${words(best.distance)} tiles`} away from ${best.hand.name}: ${listed(best.missing.map((m) => M.countName(m.tile, m.count)))}.` : "Your tiles couldn't become a hand any more.";
-  const base = { rack: end.rack, better: null, when: `At the end, ${left(end.wallCount)}` };
   if (win?.seat === me) return null;
+  const best = nearest(end) ?? null;
+  const close = !!best && best.distance <= 3;
+  const state = !best ? "Your tiles couldn't become a hand any more. That happens." : close ? `You were nearly there: ${toGo(best.distance)}. Still missing: ${listed(best.missing.map((m) => some(m.tile, m.count)))}.` : `The line you were closest to, ${best.hand.name}, was still ${toGo(best.distance)}. Some hands just don't come together.`;
+  const base = { ...held(end), mark: null, better: null, hand: best, when: `The hand ended with ${left(end.wallCount)}` };
   if (win && win.from === me) {
-    const d = [...decisions].reverse().find((x) => x.did.type === "DISCARD");
-    if (!d || d.did.type !== "DISCARD") return null;
-    const risk = M.discardRisk(d.view, d.did.tile);
+    const d = [...decisions].reverse().find((x): x is Decision & { did: { type: "DISCARD"; tile: M.Tile } } => x.did.type === "DISCARD");
+    if (!d) return null;
+    const { view, did } = d;
+    const risk = M.discardRisk(view, did.tile);
     const risky = risk.level === "medium" || risk.level === "high";
-    const safer = risky ? M.rankDiscards(d.view, { care: 0 }).map((x) => ({ ...x, risk: M.discardRisk(d.view, x.tile) })).filter((x) => x.risk.level === "safe" || x.risk.level === "low").sort((a, b) => b.value - a.value)[0] : undefined;
-    if (risky && safer) return { kind: "choice", title: `${names[win.seat]!} won with your ${M.tileName(win.tile)}`, text: `${risk.why} The ${M.tileName(safer.tile)} would have been safer.`, when: when(d), rack: d.view.rack, mark: d.did.tile, better: safer.tile };
-    return { kind: "luck", title: `${names[win.seat]!} won with your ${M.tileName(win.tile)}`, text: `There was little to warn you. ${close}`, when: when(d), rack: d.view.rack, mark: d.did.tile, better: null };
+    const safer = risky ? M.rankDiscards(view, { care: 0 }).map((x) => ({ ...x, risk: M.discardRisk(view, x.tile) })).filter((x) => x.tile !== did.tile && (x.risk.level === "safe" || x.risk.level === "low")).sort((a, b) => b.value - a.value)[0] : undefined;
+    const title = `${names[win.seat]!} won with your ${M.tileName(did.tile)}`;
+    if (safer) return { ...base, ...held(view), kind: "choice", title, text: `${risk.why} The ${M.tileName(safer.tile)} was safer. Late in a hand, look at what the others show before you put a tile down.`, when: when(d), mark: did.tile, better: safer.tile, hand: null };
+    return { ...base, ...held(view), kind: "luck", title, text: "There was little to warn you: it could have been any tile.", when: when(d), mark: did.tile, hand: null };
   }
   const title = win ? (win.from < 0 ? `${names[win.seat]!} drew the winning tile` : `${names[win.seat]!} won with ${names[win.from]!}'s tile`) : kind === "WALL" ? "The wall ran out" : "The hand ended";
-  return { ...base, kind: "luck", title, text: `${win ? "That part was luck." : kind === "WALL" ? "It happens often, to good players too." : ""} ${close}`.trim(), mark: null };
+  return { ...base, kind: close ? "luck" : "end", title, text: state };
 }
 
 /** A hand that was saved and continued later: the first part of its story is lost. */
@@ -211,7 +237,7 @@ export function moments(lb: MahjonggLookBack, me: M.Seat, names: readonly string
   const room = last ? 2 : 3;
   const poor = all.filter((x) => x.weight > 0).sort((a, b) => b.weight - a.weight);
   const good = all.filter((x) => x.weight < 0).sort((a, b) => a.weight - b.weight);
-  // One good one belongs in it whenever there is one.
-  const picked = [...poor.slice(0, good.length ? room - 1 : room), ...good].slice(0, room).sort((a, b) => a.at - b.at);
+  // One good one belongs in it whenever there is one, and it comes first.
+  const picked = [...good.slice(0, 1), ...poor.slice(0, good.length ? room - 1 : room).sort((a, b) => a.at - b.at)];
   return [...picked.map((x) => x.moment), ...(last ? [last] : [])].map((m) => ({ ...m, title: capital(m.title) }));
 }

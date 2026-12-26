@@ -19,7 +19,7 @@ export function printed(hand: Pick<M.HandDef, "printed">, version = 0): string {
   return `<span class="print">${hand.printed[version]!.map((g) => `<span>${g.map((x) => `<b class="${x.suit ? INK["abc".indexOf(x.suit)] : ""}">${x.text}</b>`).join("")}</span>`).join(" ")}</span>`;
 }
 /** A hand with your tiles in it. The pale ones are still missing. */
-const tilesHtml = (o: M.HandOption): string => `<div class="grps mine1">${tilesIn(o).map((g) => `<span class="grp">${g.map((t) => tileHtml(t.tile, { lie: true, cls: t.have ? "" : "miss" })).join("")}</span>`).join("")}</div>`;
+export const tilesHtml = (o: M.HandOption): string => `<div class="grps mine1">${tilesIn(o).map((g) => `<span class="grp">${g.map((t) => tileHtml(t.tile, { lie: true, cls: t.have ? "" : "miss" })).join("")}</span>`).join("")}</div>`;
 /** After the passing: which hand will it be? */
 export function aimSheet(view: M.SeatView): string {
   const list = choices(view);

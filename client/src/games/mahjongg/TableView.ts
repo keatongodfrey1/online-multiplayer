@@ -27,6 +27,7 @@ import { leaguePins, LeaguePaper } from "./league.js";
 import { blindSheet, changeOptions, groupsSheet, helpPage, helpSheet, leaveSheet, lookBackSheet, menuSheet, seatSheet, sureSheet, swapsSheet } from "./sheets.js";
 import { BACK, capital, esc, inOrder, spoken, tileHtml } from "./tiles.js";
 import { isWhole, type Moment, moments } from "./lookback.js";
+import { keepWin } from "./keepsakes.js";
 import { keepTable } from "./saves.js";
 import { listenForTaps, play, type Sound } from "./sounds.js";
 import { stacks, wallsHtml } from "./walls.js";
@@ -111,6 +112,8 @@ export class TableView implements GameView {
   private returnTo: string | null = null;
   private clockOffset = 0;
   private lastNow = 0;
+  /** This win is new in my album. */
+  private firstWith = "";
 
   // ---- coming and going -------------------------------------------------------------------
 
@@ -995,7 +998,15 @@ export class TableView implements GameView {
     const done = view && !view.asked;
     const waiting = pic.seats.filter((s, i) => s.choosing && !s.computer && i !== pic.me).map((s) => s.name);
     const button = done || this.playing ? "" : btn("ready", this.o.firsts ? "Go on" : last ? "The score card" : "Next hand", "main") + (this.state.secretCard ? "" : btn("lookback", "Look back"));
-    const note = done ? (waiting.length ? `Waiting for ${esc(listed(waiting))}` : "One moment") : "";
+    const win = pic.result?.win;
+    if (win?.seat === pic.me) {
+      const { cardId } = this.state.config;
+      const secret = this.state.secretCard;
+      const once = JSON.stringify([this.state.roomCode, this.state.hand, win.handId, win.tile, win.from, pic.seats.map((x) => x.score)]);
+      if (keepWin(win, { id: cardId, name: secret ? this.cardName() : (M.findCard(cardId)?.name ?? ""), secret }, once)) this.firstWith = once;
+      this.firstWith = this.firstWith === once ? once : "";
+    }
+    const note = done ? (waiting.length ? `Waiting for ${esc(listed(waiting))}` : "One moment") : win?.seat === pic.me && this.firstWith ? "Your first win with this hand. It's in your album now." : "";
     this.set("over", overHtml(this.P, pic, this.overIsNew, button, note));
   }
 

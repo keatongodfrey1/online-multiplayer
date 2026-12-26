@@ -7,6 +7,7 @@ import { fromMe, WHERE } from "./picture.js";
 import { face } from "./people.js";
 import type { Moment } from "./lookback.js";
 import { prefs } from "./prefs.js";
+import { tilesHtml } from "./cardPaper.js";
 import { btn } from "./scene.js";
 import { capital, groupTiles, inOrder, tileHtml } from "./tiles.js";
 
@@ -69,19 +70,16 @@ export function lookBackSheet(list: readonly Moment[] | "lost" | null, at: numbe
   if (list === "lost") return `${h2}<p>This game was saved in the middle of the hand and continued later, so its first part isn't known any more. The next hand can be looked back at again.</p><div class="row">${btn("close", "Good", "main")}</div>`;
   const m = list[at];
   if (!m) return `${h2}<p>Nothing to talk about: you took your chances whenever they came. Well played!</p><div class="row">${btn("close", "Good", "main")}</div>`;
-  const kinds = { choice: "A choice", good: "Well played", luck: "Luck" };
+  const kinds = { choice: "A choice", good: "Well played", luck: "Luck", end: "The end" };
   const tabs = list.length > 1 ? `<nav class="tabs">${list.map((x, i) => opt("moment", String(i), kinds[x.kind], i === at)).join("")}</nav>` : "";
-  const left = { mark: m.theirs ? null : m.mark, better: m.better };
-  const rack = inOrder(m.rack).map((t) => {
-    const cls = t === left.better ? "wiser" : t === left.mark ? "lit" : "";
-    if (cls === "wiser") left.better = null;
-    if (cls === "lit") left.mark = null;
-    return tileHtml(t, { face: "m", lie: true, cls });
-  });
-  const theirs = m.theirs && m.mark !== null ? `<span class="theirs">${tileHtml(m.mark, { face: "l", lie: true })}</span>` : "";
-  const legend = m.better !== null ? `<p class="tiny keyed"><i class="k1"></i>went <i class="k2"></i>could have gone</p>` : "";
-  return `${h2}${tabs}<section class="moment"><h3>${escapeHtml(m.title)}</h3><p class="tiny">${escapeHtml(m.when)}. Your tiles then:</p>${theirs}<div class="then">${rack.join("")}</div>${legend}<p>${escapeHtml(m.text)}</p></section>
-    <div class="row">${at + 1 < list.length ? btn("moment", "Next", "main", `data-v="${at + 1}"`) : btn("close", "Done", "main")}</div><p class="tiny">Only you see this. It goes by what you could know then.</p>`;
+  const line = (label: string, inner: string) => `<div class="then"><small>${label}</small><span>${inner}</span></div>`;
+  const big = (label: string, t: number) => `<figure>${tileHtml(t, { face: "l", lie: true })}<figcaption>${label}</figcaption></figure>`;
+  const two = [m.mark === null ? "" : big("You put this down", m.mark), m.better === null ? "" : big("This one could go", m.better), m.theirs && !m.group ? big(`${escapeHtml(m.theirs.name)}'s tile`, m.theirs.tile) : ""].join("");
+  return `${h2}<p class="tiny">Only you see this.</p>${tabs}<section class="moment"><h3>${escapeHtml(m.title)}</h3>${two ? `<div class="two">${two}</div>` : ""}<p>${escapeHtml(m.text)}</p>
+    ${m.group && m.theirs ? line(`${escapeHtml(m.theirs.name)}'s tile, and yours`, group(groupTiles(m.group))) : ""}
+    ${m.hand?.hand.name ? line(`Your line, ${escapeHtml(m.hand.hand.name)}. Pale: still missing`, tilesHtml(m.hand)) : ""}
+    <details><summary>All my tiles then</summary>${line("In your rack", inOrder(m.rack).map((t) => tileHtml(t, { face: "m", lie: true })).join(""))}${m.shown.length ? line("Your groups on show", m.shown.map((g) => group(groupTiles(g))).join("")) : ""}<p class="tiny">${escapeHtml(m.when)}.</p></details></section>
+    <div class="row">${at + 1 < list.length ? btn("moment", "Next", "main", `data-v="${at + 1}"`) : btn("close", "Done", "main")}</div>`;
 }
 
 /** Every sensible way to change the group I called this turn. */
