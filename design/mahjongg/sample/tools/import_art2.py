@@ -60,7 +60,7 @@ for n in ('junie', 'mae', 'otis'):
 
 # ---- stationery and small things
 s = rgba('stationery.png')
-for n, b, w in (('card_closed', (150, 100, 740, 880), 300), ('card_open', (780, 100, 1850, 880), 460), ('invitation', (1870, 50, 2600, 836), 360), ('place_card', (220, 950, 850, 1410), 360), ('postcard', (1020, 910, 1710, 1400), 380), ('score_card', (1880, 836, 2340, 1480), 270)): save(cut(s, b, w=w), n + '.webp', 86)
+for n, b, w in (('card_closed', (150, 100, 740, 880), 300), ('card_open', (780, 100, 1850, 880), 460), ('invitation', (1870, 50, 2600, 836), 360), ('place_card', (220, 950, 850, 1410), 360), ('postcard', (1020, 910, 1710, 1400), 380)): save(cut(s, b, w=w), n + '.webp', 86)
 t = rgba('small_things.png')
 save(cut(t, (1390, 250, 1880, 760), w=200), 'bell.webp', 88); save(cut(t, (2010, 330, 2520, 710), w=200), 'marker.webp', 88); save(cut(t, (1950, 960, 2560, 1330), w=260), 'bow.webp', 86); save(cut(t, (190, 830, 1260, 930), w=420), 'pencil.webp', 86)
 petals = Image.new('RGBA', (5 * 72, 72))

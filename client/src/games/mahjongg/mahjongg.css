@@ -538,3 +538,14 @@ body:has(.mj) .overlay-box button.primary { border-image-source:url(/games/mahjo
 @media(orientation:portrait) { .mj .on-title::before, .mj .on-menu::before, .mj .on-name::before, .mj .on-code::before, .mj .on-opening::before { bottom:min(0px,calc((100vh - 177.800vw)*.55)) } }
 @media(max-width:340px) { .mj .front1 h1 { font-size:54px }.mj .place.s2 { max-width:194px } }
 @media(max-height:600px) { .mj .namecard { display:none } }
+/* A pencil on the score card, a bow on a finished lesson. */
+.mj .pencil { position:absolute;right:-64px;bottom:120px;rotate:-68deg;filter:drop-shadow(5px 6px 5px #5b3a2045) }
+@media(max-width:860px),(max-height:560px) { .mj .pencil { display:none } }
+.mj .bigstamp { position:relative }.mj .bow { position:absolute;left:50%;top:-24px;translate:-50% 0;z-index:1;filter:drop-shadow(0 3px 3px #5b3a2033) }
+@media(max-height:560px) { .mj .bow { width:64px;height:36px;top:-16px } }
+/* room under a shown tile, so it never touches the answers */
+@media(min-height:660px) { .mj .board .tiles.big+.answers { margin-top:12px } }
+.mj .bigstamp { margin-top:20px }@media(max-height:660px) { .mj .bigstamp { margin-top:8px } }
+.mj .namecard b { font-size:22px }
+.mj .stamped { position:relative;display:block;--w:30px }.mj .stamped>:last-child { position:absolute;right:15px;top:14px;rotate:4deg }
+@media(max-height:600px) { .mj .lesson { padding-top:3px;padding-bottom:3px } }

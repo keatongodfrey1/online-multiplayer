@@ -7,7 +7,7 @@ import { type Lesson, lessonAfter, LESSONS, LITTLE, littleAway, groupsAndPair, h
 import { LocalRoom, ME } from "./localRoom.js";
 import { PRACTICE, type PracticeId, question, type Question, ROUND } from "./practice.js";
 import { prefs, setPrefs } from "./prefs.js";
-import { btn, round } from "./scene.js";
+import { ART, btn, round } from "./scene.js";
 import { TableView } from "./TableView.js";
 import { BACK, capital, inOrder, spoken, tileHtml } from "./tiles.js";
 import { helpSheet } from "./sheets.js";
@@ -143,13 +143,13 @@ export class School {
       words = win?.seat === 0 ? `You won with ${win.handName}. You passed, drew, chose and finished a line of the card.` : `${win ? `${this.ending.seats[win.seat]!.name} finished first` : "The wall ran out before anybody finished"}. ${howClose(this.ending)} The same tiles are waiting if you'd like another try.`;
       more = btn("sit", "Play it once more");
     }
-    return `<main class="lesson finished"><h1>${title}</h1><div class="bigstamp">${tileHtml(l.stamp, { face: "p", quiet: true })}</div>${say(words)}<div class="foot">${more}${after ? btn("lesson", "Next lesson", "main", `data-v="${after.id}"`) : btn("play", "Set a table", "main")}${btn("postcard", "All lessons")}</div></main>`;
+    return `<main class="lesson finished"><h1>${title}</h1><div class="bigstamp"><img class="bow" src="${ART}/bow.webp" alt="" width="96" height="54">${tileHtml(l.stamp, { face: "p", quiet: true })}</div>${say(words)}<div class="foot">${more}${after ? btn("lesson", "Next lesson", "main", `data-v="${after.id}"`) : btn("play", "Set a table", "main")}${btn("postcard", "All lessons")}</div></main>`;
   }
 
   private practiceHtml(): string {
     const p = this.practice!;
     const about = PRACTICE.find((x) => x.id === p.id)!;
-    if (p.n >= ROUND) return `<main class="lesson finished"><h1>${p.right === ROUND ? "All eight" : `${capital(M.NUMBER_WORDS[p.right]!)} of ${M.NUMBER_WORDS[ROUND]}`}</h1><div class="bigstamp">${tileHtml(about.stamp, { face: "p", quiet: true })}</div>${say(p.right >= ROUND - 1 ? "You've got this one." : "Each one comes with its reason, so another round goes easier.")}<div class="foot">${btn("practice", "Another round", "main", `data-v="${p.id}"`)}${btn("postcard", "All lessons")}</div></main>`;
+    if (p.n >= ROUND) return `<main class="lesson finished"><h1>${p.right === ROUND ? "All eight" : `${capital(M.NUMBER_WORDS[p.right]!)} of ${M.NUMBER_WORDS[ROUND]}`}</h1><div class="bigstamp"><img class="bow" src="${ART}/bow.webp" alt="" width="96" height="54">${tileHtml(about.stamp, { face: "p", quiet: true })}</div>${say(p.right >= ROUND - 1 ? "You've got this one." : "Each one comes with its reason, so another round goes easier.")}<div class="foot">${btn("practice", "Another round", "main", `data-v="${p.id}"`)}${btn("postcard", "All lessons")}</div></main>`;
     const { q } = p;
     const told = this.told ? `<p class="told ${this.done ? "good" : ""}" aria-live="polite">${escapeHtml(this.told)}</p>` : "";
     const rack = q.rack ? `<div class="tiles small">${inOrder(q.rack).map((t) => tileHtml(t, { face: "l", cls: p.id === "keep" && t === q.tile ? "lit" : "" })).join("")}</div>` : "";

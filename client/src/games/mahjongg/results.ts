@@ -8,7 +8,7 @@ import { terrace } from "./front.js";
 import { face } from "./people.js";
 import { listed } from "./controls.js";
 import { forgetTable } from "./saves.js";
-import { btn, signed } from "./scene.js";
+import { ART, btn, signed } from "./scene.js";
 import { tileHtml } from "./tiles.js";
 
 export class ResultsScreen implements GameView {
@@ -65,7 +65,7 @@ export class ResultsScreen implements GameView {
     const others = people.filter((p) => !p.wantsRematch && p.sessionId !== this.ctx.mySessionId).map((p) => p.nickname);
     const skip = iVoted && s.rematchSkippable && others.length > 0;
     const line = skip ? `Still waiting for ${listed(others)}. You can start without them.` : iVoted ? `Waiting for ${listed(others) || "the table"}` : people.some((p) => p.wantsRematch) ? "Your friends want to play again." : "";
-    const html = `${terrace("results")}<main class="scorecard"><div class="paper"><h1>${title}</h1><div class="orn"></div><ol class="totals">${totals}</ol>
+    const html = `${terrace("results")}<main class="scorecard"><img class="pencil" src="${ART}/pencil.webp" alt="" width="210" height="14"><div class="paper"><h1>${title}</h1><div class="orn"></div><ol class="totals">${totals}</ol>
       ${history.length ? `<table><thead><tr><th scope="col">Hand</th><td></td>${seats.map((x) => `<th scope="col">${escapeHtml(x.nickname)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>` : ""}</div>
       <p class="line" aria-live="polite">${escapeHtml(line)}</p><div class="row">${btn("leavenow", "Leave")}${btn("rematch", skip ? "Start without them" : "Play again", "main", iVoted && !skip ? "disabled" : "")}</div></main>`;
     if (html === this.painted) return;
