@@ -1,5 +1,5 @@
 // a League table with the made-up card, two people on the real server. Start the server with
-// MAHJONGG_CARD_FILE=design/mahjongg/checks/made-up-card.json MAHJONGG_PASSWORD=palm-tree npm run dev
+// MAHJONGG_CARD_FILE="$PWD/design/mahjongg/checks/made-up-card.json" MAHJONGG_PASSWORD=palm-tree npm run dev
 const {open,sleep,URL_,shot}=require('./real.js');const {step}=require('./game.js');const [A,B]=[process.argv[2]||'1133x744',process.argv[3]||'390x664'].map(s=>s.split('x').map(Number));
 const heard=[];const listen=p=>p.on('websocket',w=>w.on('framereceived',f=>heard.push(typeof f.payload==='string'?f.payload:Buffer.from(f.payload).toString('latin1'))));
 const toMachine=async p=>{for(let i=0;i<16;i++){const t=await p.evaluate(()=>document.body.innerText);if(/Mah Jongg/i.test(t.slice(0,400)))break;await p.keyboard.press('ArrowRight');await sleep(350)}await p.keyboard.press('Enter');await p.waitForSelector('.mj.front')};
