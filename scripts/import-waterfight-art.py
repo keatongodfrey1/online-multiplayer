@@ -20,8 +20,16 @@ POSES = ["ready", "windup", "throw", "fire", "recoil", "special", "dodge", "dodg
 LETTERS = re.compile(r"^(word|move|mode|name|logo|title)_[a-z_]+$")
 # Cards, events and small pictures: name -> how many pixels its longer side needs
 PICTURE = re.compile(r"^((card|event|splash)_[a-z0-9_]+|heart_full|heart_empty|coin|storm_cloud)$")
-PICTURE_SIZE = {"storm_cloud": 760, "heart_full": 200, "heart_empty": 200, "coin": 200}
-SCENES = {"r2_2_arena": ("arena", 1920)}
+PICTURE_SIZE = {"storm_cloud": 760, "heart_full": 200, "heart_empty": 200, "coin": 200,
+                "card_back": 800, "splash_hit": 560, "splash_miss": 560}
+# Events fill a wide panel: this wide on phones, and a second, bigger copy in wide/ for iPads and computers.
+EVENT_SIZE, EVENT_WIDE = 760, 1200
+# Whole-screen pictures: upload -> (name, width in pixels, the part to keep as left and right edge from 0 to 1)
+SCENES = {
+    "r2_2_arena": [("arena", 1920, 0, 1)],
+    # Held upright there is only room for the middle stall, so that copy is just the middle.
+    "shop_background": [("shop", 1920, 0, 1), ("shop_tall", 1000, 0.25, 0.75)],
+}
 FIGURE = 1000  # height in pixels of a standing fighter
 LETTER_WIDTH = 1000
 # A few poses were drawn bigger or smaller than the rest of their fighter. 1 = as drawn.
@@ -225,14 +233,19 @@ def main():
                 notes.append(f"{name}: skipped, its background is not transparent")
                 continue
             img = trim(img.convert("RGBA"), 70)
-            k = min(1, PICTURE_SIZE.get(name, 560 if name.startswith("event_") else 440) / max(img.size))
+            if name.startswith("event_"):
+                wide = img.convert("RGB")
+                wide.thumbnail((EVENT_WIDE, EVENT_WIDE), Image.LANCZOS)
+                save(wide, f"wide/{name}", 74)
+            k = min(1, PICTURE_SIZE.get(name, EVENT_SIZE if name.startswith("event_") else 440) / max(img.size))
             img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
             save(img, f"pictures/{name}")
             pictures[name] = [img.width, img.height]
         elif name in SCENES:
-            to, width = SCENES[name]
-            img = Image.open(io.BytesIO(data)).convert("RGB")
-            save(img.resize((width, round(img.height * width / img.width)), Image.LANCZOS), to, 80)
+            whole = Image.open(io.BytesIO(data)).convert("RGB")
+            for to, width, left, right in SCENES[name]:
+                img = whole.crop((round(whole.width * left), 0, round(whole.width * right), whole.height))
+                save(img.resize((width, round(img.height * width / img.width)), Image.LANCZOS), to, 80)
     if DODGE in art:
         balloon = dodge_balloon(Image.open(io.BytesIO(art[DODGE][1])).convert("RGBA"))
         for f, pose in dodges.items():

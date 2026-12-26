@@ -31,7 +31,7 @@ Every game in the arcade is being rebuilt to look and play like a real video gam
 | Game | State |
 |---|---|
 | Space Chase (`spacechase2`) | Built, merged and in the arcade. A deep review on Dec 24 confirmed 22 bugs. The owner approved fixing all 22 plus four improvements (new history, board signs, looking around the board, bigger dice); merged as #67. Seven follow-up fixes merged as #75; see below. |
-| Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens and the 12 review fixes merged (#64). Not tried on a real phone or iPad yet. Five art runs are left. |
+| Water Fight (`waterfight`) | New rules merged (#63). New comic-style screens and the 12 review fixes merged (#64). Not tried on a real phone or iPad yet. All the art is made and in the game. |
 | Mah Jongg (`mahjongg`) | New. The rules half is built: rules with sources, two cards of our own, engine, helper, computer players, room, League tables, password. A plain test table on development servers only. The real screens are being designed (`mahjongg/DESIGN.md`). Not in the arcade yet. See `mahjongg/RULES.md` and `mahjongg/REVIEW.md`. |
 | The Perfect Palace (`perfectpalace`) | Review finished. **Waiting for the owner's choices.** |
 | Tic-Tac-Toe (`tictactoe`) | Reviewed Dec 24. Now plays **Fade**, with computer players. Look: Temple of Embers. The board is a stand-in; the style test, art and full-screen screens are next. |
@@ -83,8 +83,7 @@ Ideas from the review that are **not approved**: three zones on the board (needs
 ## Water Fight: open items
 
 - **Dodge card:** the owner chose `dodge_a3_slide_under`, "customized to each specific player rather than this generic player". Each card shows the player's own fighter dodging, built from art we have. A3 is the backup when there is no fighter. First mockup: `art-prompts/images/personal_dodge_mockup.webp`. Built on pull request 64 from each fighter's dodge pose; a painted `card_dodge_<fighter>` would replace it. The rules keep it secret whether a block was a Dodge or a Wild, so other players see the same picture for both.
-- **Attack cards:** Splash Zone, Giant, Soaker and Flash Flood still need pictures. Mega, Triple Splash and Golden are in.
-- **Still to generate:** 19 event scenes, six action words, card back, two splash cards, shop background. Prompts are ready in `art-prompts/water-fight-cards-events.md`. The image generator hit its usage limit on Dec 24.
+- **Art:** all of it is in: every card, 19 event scenes, every action word, the card back, the splash cards and the shop. `waterfight/ART_NEEDED.md` says how to replace a picture.
 - **Font:** the owner picked option A, Knewave for headings and Barlow Condensed for small text. It's in the game.
 - **Review fixes (Dec 24):** the owner approved numbers 1 to 8, 10, 12, 13 and 16 of the independent review, and they are built on pull request 64. That includes one rule change (no Triple Splash or Splash Zone with 2 players) and an Easy computer player. Numbers 9, 11, 14, 15 and 17 to 28 are not approved.
 - **Long saves** open again now that the server takes bigger messages (pull request 67).

@@ -1,6 +1,6 @@
 /** Who stands where on the screens before the fight, and the fighters showing off their moves. */
 import { FIGHTER_IDS } from "@backbone/shared/games/waterfight/constants";
-import { ART, lettering, loadFonts, paintingUrls, picture, poseUrls, preload, wordUrls } from "./art.js";
+import { ART, cardUrls, eventUrls, lettering, loadFonts, picture, poseUrls, preload, shopScene, wordUrls } from "./art.js";
 import { burst, clamp, CYAN, easeBack, easeOut, INK, lerp, ORANGE, path, PINK, PURPLE, rng, splat, WATER, YELLOW } from "./ink.js";
 import { block, brush, fly, heal, hit, relax, throwAt, weather, windup } from "./moves.js";
 import { play } from "./sfx.js";
@@ -12,7 +12,7 @@ export const HERO = "hero";
 export async function loadFront(progress: (u: number) => void): Promise<void> {
   await loadFonts();
   await preload([`${ART}/arena.webp`, ...FIGHTER_IDS.map((f) => poseUrls(f).find((u) => u.endsWith("_ready.webp"))!), lettering("logo_stacked")], progress);
-  void preload([...FIGHTER_IDS.flatMap(poseUrls), ...paintingUrls(), ...wordUrls()], undefined, 60000);
+  void preload([...FIGHTER_IDS.flatMap(poseUrls), ...cardUrls(), ...wordUrls(), shopScene()], undefined, 60000).then(() => preload(eventUrls(), undefined, 60000));
 }
 
 const ORDER = ["guardian", "striker", "tycoon", "speedster", "trickster", "survivor"];

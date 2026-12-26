@@ -2,9 +2,8 @@
 import { type Beat } from "@backbone/shared/games/waterfight/show";
 import { fighterInfo } from "./words.js";
 import { INK } from "./ink.js";
-import { lettering } from "./art.js";
 import {
-  bigHit, block, brush, cancel, celebrate, cloudIn, deckSpot, Flight, flood, fly, heal, hit, miss, power, relax, reroute, signature, throwAt, weather, word,
+  bigHit, block, cancel, celebrate, cloudIn, deckSpot, Flight, flood, fly, heal, hit, miss, power, relax, reroute, signature, throwAt, underNames, weather, word,
 } from "./moves.js";
 import { play } from "./sfx.js";
 import type { Actor, Stage } from "./stage.js";
@@ -290,7 +289,7 @@ export class Director {
         cap.banner("lifeguard", name(b.seat), sec);
         void heal(s, a);
         cap.hearts(b.seat, 1);
-        return word(s, "word_saved", "SAVED!", { dur: 0.85, w: 560, y: s.H * 0.5 });
+        return word(s, "word_saved", "SAVED!", { dur: 0.85, ...underNames(s) });
       }
       case "heal":
         play("heal");
@@ -391,11 +390,11 @@ export class Director {
         return s.wait(0.5);
       case "freezeout":
         b.wetUntil = s.now + 2;
-        if (lettering("word_brr")) return word(s, "word_brr", "BRR!", { x: from[0], y: from[1], w: b.h * 0.7, dur: 0.7 });
-        return s.effect(0.7, "front", (g, t, k) => {
-          g.globalAlpha = 1 - k;
-          brush(g, "BRR!", from[0], from[1] - 60 * t, b.h * 0.2, "#bdf1ff");
-        });
+        {
+          // On their chest, whole, and above the buttons on the right.
+          const w = Math.min(b.h * (s.tall ? 0.7 : 0.52), 420);
+          return word(s, "word_brr", "BRR!", { x: Math.min(Math.max(from[0], w * 0.6), s.W - w * 0.6), y: from[1] - b.h * 0.03, w, dur: 0.7 });
+        }
       default:
         return fly(s, from, away, kind === "lemonadespill" ? 1 : 2);
     }

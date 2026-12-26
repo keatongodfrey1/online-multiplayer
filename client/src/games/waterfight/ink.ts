@@ -363,11 +363,16 @@ export function wave(g: G, x: number, W: number, H: number, frame: number, color
 }
 
 /** The back of a card, for cards that fly from one player to another. */
-export function cardBack(g: G, x: number, y: number, h: number, rot: number): void {
+export function cardBack(g: G, x: number, y: number, h: number, rot: number, art?: HTMLImageElement): void {
   const w = h * 0.7;
   g.save();
   g.translate(x, y);
   g.rotate(rot);
+  if (art) {
+    g.imageSmoothingQuality = "high"; // it is painted about four times this big
+    g.drawImage(art, -w / 2, -h / 2, w, h);
+    return g.restore();
+  }
   path(g, [[-w / 2, -h / 2 + 4], [w / 2 - 3, -h / 2], [w / 2, h / 2 - 3], [-w / 2 + 4, h / 2]]);
   g.fillStyle = PINK;
   g.fill();
