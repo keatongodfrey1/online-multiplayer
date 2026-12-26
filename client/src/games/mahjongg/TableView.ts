@@ -742,6 +742,8 @@ export class TableView implements GameView {
     this.set("over", `<div class="laid" style="--w:${w}px;top:${P.floor[1]}px">${inOrder(e.tiles).map((t) => tileHtml(t, { face: "p", lie: true })).join("")}</div>`);
     await this.motion.wait(4200);
     this.set("over", "");
+    this.words = null;
+    this.paintWords();
   }
 
   private async handOver(e: Extract<M.GameEvent, { type: "HAND_OVER" }>): Promise<void> {
