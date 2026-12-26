@@ -5,9 +5,10 @@ import { isMuted } from "../../framework/turnAlert.js";
 import type { Picture } from "./picture.js";
 import { fromMe, WHERE } from "./picture.js";
 import { face } from "./people.js";
+import type { Moment } from "./lookback.js";
 import { prefs } from "./prefs.js";
 import { btn } from "./scene.js";
-import { capital, groupTiles, tileHtml } from "./tiles.js";
+import { capital, groupTiles, inOrder, tileHtml } from "./tiles.js";
 
 const group = (tiles: readonly M.Tile[], face: "l" | "m" = "m") => `<span class="grp">${tiles.map((t) => tileHtml(t, { face, lie: true })).join("")}</span>`;
 const row = (label: string, options: string) => `<div class="set"><span>${label}</span><span class="opts" role="group" aria-label="${label}">${options}</span></div>`;
@@ -59,6 +60,28 @@ export function swapsSheet(view: M.SeatView): string {
 /** Which tiles go with the one you call. */
 export function groupsSheet(title: string, text: string, called: M.Tile, options: readonly M.Tile[][], go: "callwith" | "changeto", use: (o: readonly M.Tile[]) => string = () => ""): string {
   return `<h2>${title}</h2><p>${text}</p><div class="stackup">${options.map((o) => `<button type="button" class="choice" data-go="${go}" data-v="${o.join()}" aria-label="${M.NUMBER_WORDS[o.length + 1]}: ${[called, ...o].map(M.tileName).join(", ")}"><span class="grps" style="--w:36px">${group(groupTiles([called, ...o]))}</span><small>${escapeHtml([use(o), o.includes(M.JOKER) ? "uses a joker" : ""].filter(Boolean).join(", "))}</small></button>`).join("")}</div>${options.some((o) => o.includes(M.JOKER)) && options.some((o) => !o.includes(M.JOKER)) ? '<p class="also">Real tiles first: a joker you keep can help somewhere else.</p>' : ""}`;
+}
+
+/** One moment of the hand that's over. Yours alone. */
+export function lookBackSheet(list: readonly Moment[] | "lost" | null, at: number): string {
+  const h2 = "<h2>Look back</h2>";
+  if (!list) return `${h2}<p>One moment.</p>`;
+  if (list === "lost") return `${h2}<p>This game was saved in the middle of the hand and continued later, so its first part isn't known any more. The next hand can be looked back at again.</p><div class="row">${btn("close", "Good", "main")}</div>`;
+  const m = list[at];
+  if (!m) return `${h2}<p>Nothing to talk about: you took your chances whenever they came. Well played!</p><div class="row">${btn("close", "Good", "main")}</div>`;
+  const kinds = { choice: "A choice", good: "Well played", luck: "Luck" };
+  const tabs = list.length > 1 ? `<nav class="tabs">${list.map((x, i) => opt("moment", String(i), kinds[x.kind], i === at)).join("")}</nav>` : "";
+  const left = { mark: m.theirs ? null : m.mark, better: m.better };
+  const rack = inOrder(m.rack).map((t) => {
+    const cls = t === left.better ? "wiser" : t === left.mark ? "lit" : "";
+    if (cls === "wiser") left.better = null;
+    if (cls === "lit") left.mark = null;
+    return tileHtml(t, { face: "m", lie: true, cls });
+  });
+  const theirs = m.theirs && m.mark !== null ? `<span class="theirs">${tileHtml(m.mark, { face: "l", lie: true })}</span>` : "";
+  const legend = m.better !== null ? `<p class="tiny keyed"><i class="k1"></i>went <i class="k2"></i>could have gone</p>` : "";
+  return `${h2}${tabs}<section class="moment"><h3>${escapeHtml(m.title)}</h3><p class="tiny">${escapeHtml(m.when)}. Your tiles then:</p>${theirs}<div class="then">${rack.join("")}</div>${legend}<p>${escapeHtml(m.text)}</p></section>
+    <div class="row">${at + 1 < list.length ? btn("moment", "Next", "main", `data-v="${at + 1}"`) : btn("close", "Done", "main")}</div><p class="tiny">Only you see this. It goes by what you could know then.</p>`;
 }
 
 /** Every sensible way to change the group I called this turn. */

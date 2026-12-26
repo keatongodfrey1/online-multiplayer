@@ -7,7 +7,7 @@
 import "./mahjongg.css";
 import type { Room } from "@colyseus/sdk";
 import {
-  LobbyMsg, MahjonggEngine as M, type MahjonggMine, MahjonggMsg, type MahjonggPlayer, type MahjonggState, parseEvent, parseMine, Phase, seatViewOf, ServerMsg,
+  LobbyMsg, MahjonggEngine as M, type MahjonggLookBack, type MahjonggMine, MahjonggMsg, type MahjonggPlayer, type MahjonggState, parseEvent, parseMine, Phase, seatViewOf, ServerMsg,
 } from "@backbone/shared";
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { setMuted } from "../../framework/turnAlert.js";
@@ -24,8 +24,9 @@ import { face, fetchAhead } from "./people.js";
 import { ART, at, backdrop, btn, corners, floorHtml, mineHtml, moodOf, overHtml, rackHtml, round, seatHtml } from "./scene.js";
 import { aimSheet, CardPaper, pinsHtml, turnTo, watchFolds } from "./cardPaper.js";
 import { leaguePins, LeaguePaper } from "./league.js";
-import { blindSheet, changeOptions, groupsSheet, helpPage, helpSheet, leaveSheet, menuSheet, seatSheet, sureSheet, swapsSheet } from "./sheets.js";
+import { blindSheet, changeOptions, groupsSheet, helpPage, helpSheet, leaveSheet, lookBackSheet, menuSheet, seatSheet, sureSheet, swapsSheet } from "./sheets.js";
 import { BACK, capital, esc, inOrder, spoken, tileHtml } from "./tiles.js";
+import { isWhole, type Moment, moments } from "./lookback.js";
 import { keepTable } from "./saves.js";
 import { listenForTaps, play, type Sound } from "./sounds.js";
 import { stacks, wallsHtml } from "./walls.js";
@@ -36,7 +37,7 @@ const WAIT = "Wait, please";
 const OPENED = "mahjongg:opened";
 const REGIONS = ["back", "walls", "seats", "floor", "mine", "note", "acts", "rack", "live", "drawn", "over", "fx", "words", "corners", "pins", "pause", "sheet"] as const;
 type Region = (typeof REGIONS)[number];
-type SheetKind = "" | "menu" | "card" | "help" | "seat" | "swaps" | "call" | "change" | "leave" | "sure" | "first" | "aim";
+type SheetKind = "" | "menu" | "card" | "help" | "seat" | "swaps" | "call" | "change" | "leave" | "sure" | "first" | "aim" | "lookback";
 
 export class TableView implements GameView {
   private room!: Room<any, MahjonggState>;
@@ -93,6 +94,8 @@ export class TableView implements GameView {
 
   private sheet: SheetKind = "";
   private sheetArg = "";
+  /** The moments of the hand that's just over; null until the server has told my story. */
+  private story: { hand: number; list: Moment[] | "lost" } | null = null;
   private jokerless = false;
   private league = new LeaguePaper(() => {
     const view = this.view();
@@ -152,6 +155,13 @@ export class TableView implements GameView {
         this.help = h;
         this.think();
         if (this.state.secretCard && !this.playing) this.paint();
+      }),
+      room.onMessage(MahjonggMsg.LOOK_BACK, (lb: MahjonggLookBack) => {
+        const pic = this.shown;
+        if (!pic || this.state.secretCard) return;
+        const { cardId, hands, safetyNet } = this.state.config;
+        this.story = { hand: lb.hand, list: !isWhole(lb) ? "lost" : moments(lb, pic.me, pic.seats.map((x) => x.name), { cardId, hands, safetyNet }) };
+        if (this.sheet === "lookback") this.paintSheet();
       }),
       room.onMessage(MahjonggMsg.MINE, (m: MahjonggMine) => {
         this.newest = m;
@@ -847,7 +857,7 @@ export class TableView implements GameView {
       this.picked = [];
       this.stageOfCoach = 0;
       this.advice = null;
-      if (came && this.sheet && !["menu", "leave", "help", "card", "aim"].includes(this.sheet)) this.closeSheet();
+      if (came && this.sheet && !["menu", "leave", "help", "card", "aim", "lookback"].includes(this.sheet)) this.closeSheet();
       if (c.hint) return this.paint(); // the picked tiles belonged to the last question
     }
 
@@ -984,7 +994,7 @@ export class TableView implements GameView {
     const last = this.state.hand >= this.state.config.hands;
     const done = view && !view.asked;
     const waiting = pic.seats.filter((s, i) => s.choosing && !s.computer && i !== pic.me).map((s) => s.name);
-    const button = done || this.playing ? "" : btn("ready", this.o.firsts ? "Go on" : last ? "The score card" : "Next hand", "main");
+    const button = done || this.playing ? "" : btn("ready", this.o.firsts ? "Go on" : last ? "The score card" : "Next hand", "main") + (this.state.secretCard ? "" : btn("lookback", "Look back"));
     const note = done ? (waiting.length ? `Waiting for ${esc(listed(waiting))}` : "One moment") : "";
     this.set("over", overHtml(this.P, pic, this.overIsNew, button, note));
   }
@@ -1045,6 +1055,8 @@ export class TableView implements GameView {
           const first = firstTime(view, this.mine()?.win ?? false, (id) => id !== this.sheetArg && prefs().told.includes(`first:${id}`));
           return first ? `<h2>${first.title}</h2><p>${first.text}</p><div class="row">${btn("close", "Good", "main")}</div>` : "";
         }
+        case "lookback":
+          return lookBackSheet(this.story?.hand === this.state.hand ? this.story.list : null, Number(this.sheetArg) || 0);
         case "aim":
           return aimSheet(view);
         case "sure":
@@ -1287,7 +1299,16 @@ export class TableView implements GameView {
         this.closeSheet();
         return this.act({ type: "MAHJONGG", ...(jokerless ? { jokerless } : {}) });
       }
+      case "lookback":
+        if (this.story?.hand !== this.state.hand) this.room.send(MahjonggMsg.LOOK_BACK);
+        return this.openSheet("lookback", "0");
+      case "moment":
+        this.sheetArg = v;
+        this.paintSheet();
+        this.at.sheet.querySelector(".paper")?.scrollTo(0, 0);
+        return;
       case "ready":
+        if (this.sheet) this.closeSheet();
         return this.act({ type: "READY" });
       // The coach
       case "show":
