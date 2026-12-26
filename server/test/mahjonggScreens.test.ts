@@ -4,6 +4,7 @@ import { aimed } from "../../client/src/games/mahjongg/aim.js";
 import { adviceFrom, goalIn, question } from "../../client/src/games/mahjongg/coach.js";
 import { CardPaper, pinsHtml } from "../../client/src/games/mahjongg/cardPaper.js";
 import { fits, FILTERS, folds, printedGroup, readHand, tilesIn } from "../../client/src/games/mahjongg/cardText.js";
+import { fitting, LeaguePaper, leaguePins, lookAt } from "../../client/src/games/mahjongg/league.js";
 import { controlsFor, lineFor, passFrom, passTo } from "../../client/src/games/mahjongg/controls.js";
 import { pair } from "../../client/src/games/mahjongg/dice.js";
 import { type Plan, plan } from "../../client/src/games/mahjongg/layout.js";
@@ -223,6 +224,58 @@ describe("mah jongg, the table on the screen", () => {
     } finally {
       M.removeSecretCards();
     }
+  });
+
+  it("a League table gives directions and never a line, a note, points or a tile you don't hold", () => {
+    const groups = "4:F 3:na 4:n+1b 3:n+2c";
+    M.addSecretCard(M.buildCard({ id: "made-up", name: "Made-up", about: "", sections: [{ id: "p", name: "Rows", about: "", hands: ["4:na 3:n+1a 3:n+1b 4:n+2b", groups, "4:na 4:nb 3:nc 3:F"].map((g, i) => ({ id: `h${i}`, name: "", groups: g, points: 35 + i, tip: "" })) }] }, true));
+    try {
+      let steps = 0;
+      match(17, { cardId: "made-up", hands: 1 }, (s) => {
+        if (s.phase === "HAND_OVER" || s.phase === "MATCH_OVER" || s.discards.length % 6) return;
+        const view = M.viewOf(s, 0);
+        const help = JSON.parse(JSON.stringify(M.help(view))) as M.Help; // as it arrives from the server
+        if (!help?.hands.length) return;
+        const paper = new LeaguePaper(() => ({ view, help, helped: true, name: "Made-up 2030", cardId: "made-up" }));
+        const mine = new Set(view.rack.map(M.tileName));
+        for (let step = 0; step < 4; step++) {
+          steps++;
+          if (step === 3) {
+            paper.press("keepit", "0");
+            paper.press("checkit", "");
+          }
+          const html = paper.html();
+          const text = html.replace(/<p class="also">.*$/, "").replace(/<[^>]*aria-label="([^"]*)"[^>]*>/g, " $1 ").replace(/<[^>]+>/g, " ");
+          for (let t = 0; t < M.KINDS; t++) {
+            const name = M.tileName(t);
+            // "1 dot" also stands in "11 dot"s of no kind; whole names only.
+            if (!mine.has(name)) assert.ok(!new RegExp(`(^|[^0-9a-z])${name}([^a-z]|$)`).test(text), `${name} in: ${text}`);
+          }
+          for (const secret of ["35", "36", "37", "4:F", "n+1", "111", "222", "FFFF", "3 numbers in a row"]) assert.ok(!text.includes(secret), secret);
+          assert.equal(/Rows/.test(text), step > 0, "the section only when asked for");
+          paper.press("further", "");
+        }
+        assert.ok(fitting(help, help.hands[0]!.id).every((t) => view.rack.includes(t)));
+      });
+      assert.ok(steps > 20);
+      setPin("made-up", "Rows, line 2");
+      const pins = leaguePins("made-up", null, true, { x: 0, y: 0, w: 9 });
+      assert.match(pins, /Rows, line 2/);
+      const quiet = new LeaguePaper(() => ({ view: null, help: null, helped: false, name: "Made-up 2030", cardId: "made-up" })).html();
+      assert.match(quiet, /never shows it/);
+      assert.match(quiet, /not affiliated with or endorsed by/);
+    } finally {
+      M.removeSecretCards();
+    }
+  });
+
+  it("says something true about your own tiles", () => {
+    const n = (suit: number, ...x: number[]) => x.map((v) => suit * 9 + v - 1);
+    assert.match(lookAt([...n(0, 2, 4, 6, 8), ...n(1, 2, 4, 6, 8), ...n(2, 2, 6), 27, 34, 35]), /even/);
+    assert.match(lookAt([27, 28, 29, 30, 31, 32, 33, 34, 34, ...n(0, 1, 5, 9), 35]), /winds and dragons/);
+    assert.match(lookAt([...n(0, 5, 5, 5), ...n(1, 5, 5), ...n(2, 5, 1, 9, 3), 27, 34, 34, 35]), /One number/);
+    assert.match(lookAt([...n(0, 3, 4, 5), ...n(1, 3, 4, 5, 4), ...n(2, 9, 1), 27, 34, 34, 35]), /close together/);
+    assert.equal(lookAt([...n(0, 1, 4, 8), ...n(1, 2, 6), ...n(2, 9), 27, 28, 31, 32, 34, 34, 35]), "");
   });
 
   it("folds each card in three and loses nothing; every filter finds something", () => {
