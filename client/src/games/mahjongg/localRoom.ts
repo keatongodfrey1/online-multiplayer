@@ -4,10 +4,11 @@
  */
 import type { Room } from "@colyseus/sdk";
 import { MAHJONGG_COMPUTERS, MahjonggEngine as M, type MahjonggMine, MahjonggMsg, type MahjonggState, Phase } from "@backbone/shared";
+import { callFor } from "./aim.js";
 
-/** Every tile in the order it's taken. Chosen so that a first hand goes well; the screen says so. */
-const PREPARED = "0pwep76ox305s7kvi2ye53jiu2zy9gjoukhfqhgny421bwwr8f3zy9y2pco66uatjed3rkdq4z5ba0mtd9n5m0d4zcfhbjxwavmzztsh11vi88c7z4qzxlxuvlpbrols7yiky8trnenyg6c1lqags9fm";
-const SEED = 420;
+/** Every tile in the order it's taken. Chosen so that a first hand goes well, whichever of the two best hands you aim for; the screen says so. */
+const PREPARED = "frbnin8iqg1qx8jwfjcup0vxah4g2xcekad8fzkprvyzz955qgtdb6otcwai0h6yweujldtps4zszfbyrmmed107q2mky96iszvbokvoyya934np5l4hmne5jgyu26l3t08l2wy3z3z77cur191x7hos";
+const SEED = 11207;
 const EAST = 2;
 export const ME = "me";
 const COMPUTERS = ["Junie", "Mae", "Otis"];
@@ -18,7 +19,7 @@ export const preparedGame = (name: string): M.GameState =>
 export function worthAsking(view: M.SeatView): boolean {
   const { tile } = view.window!;
   if (!M.whyNot(view, { type: "MAHJONGG" })) return true;
-  if (M.callAdvice(view)?.worthIt) return true;
+  if (callFor(view, M.callOptions(view))?.call || M.callAdvice(view)?.worthIt) return true;
   const held = view.rack.filter((t) => t === tile).length;
   return M.bestHands(view, 3).some((h) => h.groups.some((g) => g.tile === tile && !g.exposed && g.count > 2 && g.count > held));
 }
@@ -52,6 +53,7 @@ export class LocalRoom {
   private timer?: ReturnType<typeof setTimeout>;
   private seq = 0;
   private told = 0;
+  private held = false;
   /** Called with the finished game when the learner taps past the last screen. */
   onOver: (s: M.GameState) => void = () => undefined;
   readonly onStateChange = Object.assign((f: () => void) => void this.listeners.add(f), { remove: (f: () => void) => void this.listeners.delete(f) });
@@ -83,6 +85,11 @@ export class LocalRoom {
     this.sync();
     this.changed();
   }
+  /** Something is being read: the computers wait. */
+  hold(on: boolean): void {
+    this.held = on;
+    this.plan();
+  }
   start(): void {
     this.plan();
   }
@@ -109,7 +116,7 @@ export class LocalRoom {
   }
   private plan(): void {
     clearTimeout(this.timer);
-    if (this.state.pausedBy) return;
+    if (this.state.pausedBy || this.held) return;
     const s = this.engine;
     const others = M.waitingFor(s).filter((x) => x > 0);
     if (s.phase === "HAND_OVER" && !others.length) return;

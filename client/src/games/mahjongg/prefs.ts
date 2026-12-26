@@ -52,12 +52,22 @@ function readPins(raw: unknown): Record<string, string[]> {
   if (typeof raw !== "object" || raw === null) return {};
   return Object.fromEntries(Object.entries(raw).flatMap(([card, ids]) => (Array.isArray(ids) ? [[card, ids.filter((i): i is string => typeof i === "string").slice(0, MOST_PINS)]] : [])));
 }
-export const pinsOn = (cardId: string): readonly string[] => prefs().pins[cardId] ?? [];
+/** In the lessons' own hand, pins live only as long as that hand does. */
+let lent: string[] | null = null;
+export const lendPins = (on: boolean): void => void (lent = on ? [] : null);
+export const pinsOn = (cardId: string): readonly string[] => lent ?? prefs().pins[cardId] ?? [];
+/** Go for this hand, and no other. Null: none. */
+export function setAim(cardId: string, handId: string | null): void {
+  const pins = handId ? [handId] : [];
+  if (lent) lent = pins;
+  else setPrefs({ pins: { ...prefs().pins, [cardId]: pins } });
+}
 /** Pin a hand, or take its pin off. A third one takes the place of the oldest. */
 export function setPin(cardId: string, handId: string): void {
   const had = pinsOn(cardId);
   const pins = had.includes(handId) ? had.filter((x) => x !== handId) : [...had, handId].slice(-MOST_PINS);
-  setPrefs({ pins: { ...prefs().pins, [cardId]: pins } });
+  if (lent) lent = pins;
+  else setPrefs({ pins: { ...prefs().pins, [cardId]: pins } });
 }
 
 let now: Prefs | undefined;
