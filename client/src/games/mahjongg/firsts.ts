@@ -9,10 +9,10 @@ export function firstTime(view: M.SeatView, win: boolean, told: (id: string) => 
     case "CHARLESTON":
       if (view.charlestonStep === 0)
         return { id: "pass", title: "First, everybody trades", text: `You hold 13 tiles. Tap three that don't go with the others, and they go to ${name(passTo(0, 0))}, on your right. New ones come from your left.<br><br>Not sure what goes together? The card, top right, shows the hands closest to your tiles.` };
-      if (view.charlestonStep === 2) return { id: "blind", title: "The last pass of the round", text: "This one goes left. If you like your tiles, you don't have to break them up. Pass fewer of your own, and some of the new tiles go straight on, unseen. That's called a blind pass." };
+      if (view.charlestonStep === 2) return { id: "blind", title: "The last pass of the round", text: "This one goes left. If you like your tiles, you don't have to break them up. For every tile of your own that you keep, one of the new ones goes straight on, and you never see it. That's called a blind pass." };
       return null;
     case "VOTE":
-      return { id: "vote", title: "Three more passes?", text: "Only if all four say yes. Say stop when you like your tiles, and nobody minds." };
+      return { id: "vote", title: "Three more passes?", text: "They go the other way round: left, across, right. But only if all four say yes. Say stop when you like your tiles, and nobody minds." };
     case "COURTESY":
       return { id: "courtesy", title: "One last trade", text: "The passing is over. With the player across, zero to three tiles. If one of you offers three and the other one, you trade one." };
     case "DRAW":
@@ -25,7 +25,7 @@ export function firstTime(view: M.SeatView, win: boolean, told: (id: string) => 
       return { id: "down", title: "Put one down", text: "Tap the tile that helps you least, then “Put it down”. The coach can show you one, and tell you why." };
     case "CALL":
       if (win) return { id: "wincall", title: "Count your tiles", text: `With ${name(view.window!.from)}'s ${M.tileName(view.window!.tile)} you'd have fourteen that match a line. For mah jongg you may take any tile.` };
-      return { id: "call", title: "You could take that one", text: `${name(view.window!.from)} put down ${M.countName(view.window!.tile, 1)}. With yours, that makes a group of three or more. “Call it” if your hand needs it, or let it go. Take your time: the table waits.` };
+      return { id: "call", title: "You could take that one", text: `${name(view.window!.from)} put down ${M.countName(view.window!.tile, 1)}. With yours, that makes a group of three or more. “Call it” if your hand needs it, or let it go. “Wait” only asks the others for a moment to think. It promises nothing.` };
     default:
       return null;
   }

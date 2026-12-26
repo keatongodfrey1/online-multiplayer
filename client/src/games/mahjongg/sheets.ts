@@ -57,7 +57,7 @@ export function swapsSheet(view: M.SeatView): string {
 
 /** Which tiles go with the one you call. */
 export function groupsSheet(title: string, text: string, called: M.Tile, options: readonly M.Tile[][], go: "callwith" | "changeto", use: (o: readonly M.Tile[]) => string = () => ""): string {
-  return `<h2>${title}</h2><p>${text}</p><div class="stackup">${options.map((o) => `<button type="button" class="choice" data-go="${go}" data-v="${o.join()}" aria-label="${M.NUMBER_WORDS[o.length + 1]}: ${[called, ...o].map(M.tileName).join(", ")}"><span class="grps" style="--w:36px">${group(groupTiles([called, ...o]))}<small>${escapeHtml([use(o), o.includes(M.JOKER) ? "uses a joker" : ""].filter(Boolean).join(", "))}</small></span></button>`).join("")}</div>${options.some((o) => o.includes(M.JOKER)) && options.some((o) => !o.includes(M.JOKER)) ? '<p class="also">Real tiles first: a joker you keep can help somewhere else.</p>' : ""}`;
+  return `<h2>${title}</h2><p>${text}</p><div class="stackup">${options.map((o) => `<button type="button" class="choice" data-go="${go}" data-v="${o.join()}" aria-label="${M.NUMBER_WORDS[o.length + 1]}: ${[called, ...o].map(M.tileName).join(", ")}"><span class="grps" style="--w:36px">${group(groupTiles([called, ...o]))}</span><small>${escapeHtml([use(o), o.includes(M.JOKER) ? "uses a joker" : ""].filter(Boolean).join(", "))}</small></button>`).join("")}</div>${options.some((o) => o.includes(M.JOKER)) && options.some((o) => !o.includes(M.JOKER)) ? '<p class="also">Real tiles first: a joker you keep can help somewhere else.</p>' : ""}`;
 }
 
 /** Every sensible way to change the group I called this turn. */
@@ -75,6 +75,14 @@ export function changeOptions(view: M.SeatView): M.Tile[][] {
       if (tiles.join() !== now && !M.whyNot(view, { type: "CHANGE", tiles })) all.push(tiles);
     }
   return all;
+}
+
+/** What a blind pass does, before it happens. */
+export function blindSheet(own: number): string {
+  const text = own
+    ? `You pass ${M.NUMBER_WORDS[own]} of your own. ${own === 2 ? "One of the new tiles goes" : "Two of the new tiles go"} straight on, and you don't get to see ${own === 2 ? "it" : "them"}.`
+    : "You keep all of your own tiles. The three new ones go straight on to the next player, and you don't get to see them. If you'd rather pass your own, go back and tap them.";
+  return sureSheet("A blind pass?", text, "blindsure", own ? `Pass ${M.NUMBER_WORDS[own]}` : "Send them on");
 }
 
 export function sureSheet(title: string, text: string, go: string, label: string, more = ""): string {

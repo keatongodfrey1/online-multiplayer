@@ -30,8 +30,9 @@ export interface Question {
 type Dice = { rng: number };
 const pickOne = <X>(list: readonly X[], d: Dice): X => list[M.randInt(d, list.length)]!;
 
-export function question(id: PracticeId, d: Dice, cardId = M.STARTER_CARD): Question {
-  return { call: callQuestion, joker: jokerQuestion, missing: missingQuestion, keep: keepQuestion }[id](d, cardId);
+/** `had`: hands this round has already asked about. None comes twice. */
+export function question(id: PracticeId, d: Dice, cardId = M.STARTER_CARD, had: readonly string[] = []): Question {
+  return { call: callQuestion, joker: jokerQuestion, missing: missingQuestion, keep: keepQuestion }[id](d, cardId, had);
 }
 
 /** Play a table forward by computers until `stop` likes what seat 0 sees. */
@@ -91,11 +92,13 @@ function usedBy(view: M.SeatView, options: readonly M.Tile[][]): string {
   return hand ? `, as in ${hand.hand.name}` : ", and a hand on the card uses it";
 }
 
-function jokerQuestion(d: Dice, cardId: string): Question {
+const fresh = (hands: readonly M.HandDef[], had: readonly string[]) => (hands.some((h) => !had.includes(h.id)) ? hands.filter((h) => !had.includes(h.id)) : hands);
+
+function jokerQuestion(d: Dice, cardId: string, had: readonly string[]): Question {
   const card = M.getCard(cardId);
   // Lines with a pair or a single in them come up more often: that's where it gets interesting.
   const some = card.hands.filter((h) => h.groups.some((g) => g.count < 3));
-  const hand = M.rand(d) < 0.7 ? pickOne(some, d) : pickOne(card.hands, d);
+  const hand = M.rand(d) < 0.7 && some.some((h) => !had.includes(h.id)) ? pickOne(fresh(some, had), d) : pickOne(fresh(card.hands, had), d);
   const printed = hand.printed[0]!;
   const small = printed.map((_, i) => i).filter((i) => !bigGroup(printed[i]!));
   const big = printed.map((_, i) => i).filter((i) => bigGroup(printed[i]!));
@@ -111,8 +114,19 @@ const bigGroup = (g: readonly M.LinePiece[]): boolean => {
   return text.length >= 3 && new Set(text).size === 1;
 };
 
-function missingQuestion(d: Dice, cardId: string): Question {
-  const hand = pickOne(M.getCard(cardId).hands, d);
+/** Why this dragon and no other, when the line decides it. */
+function whyDragon(hand: M.HandDef, gap: number): string {
+  const ref = hand.groups[gap]!.tile;
+  if (ref.type !== "dragon") return "";
+  const others = hand.groups.filter((_, i) => i !== gap).map((g) => g.tile);
+  if (others.some((t) => t.type !== "dragon" && "suit" in t && t.suit === ref.suit)) return " Its line is the numbers' line, so it's their own dragon: green with bam, red with crak, soap with dot.";
+  const suits = new Set(others.flatMap((t) => ("suit" in t ? [t.suit] : [])));
+  if (suits.size < 2) return "";
+  return others.some((t) => t.type === "dragon") ? " Each line under a D is another dragon, and the other two are used already." : " The numbers use the other two suits, and this dragon belongs to the third: green to bam, red to crak, soap to dot.";
+}
+
+function missingQuestion(d: Dice, cardId: string, had: readonly string[]): Question {
+  const hand = pickOne(fresh(M.getCard(cardId).hands, had), d);
   const way = pickOne(hand.ways, d);
   const gap = pickOne(way.groups.map((_, i) => i), d);
   const tile = way.groups[gap]!.tile;
@@ -123,7 +137,7 @@ function missingQuestion(d: Dice, cardId: string): Question {
   const fits = (t: M.Tile) => !!M.findMatch(M.getCard(cardId), [...rack, t], [], hand.id);
   const wrong = M.shuffle([...new Set(near)].filter((t) => t !== tile && !fits(t)), d).slice(0, 3);
   const have = way.groups[gap]!.count - 1;
-  const why = `The line needs ${M.countName(tile, way.groups[gap]!.count)}, and you have ${have ? M.NUMBER_WORDS[have] : "none"}.`;
+  const why = `The line needs ${M.countName(tile, way.groups[gap]!.count)}, and you have ${have ? M.NUMBER_WORDS[have] : "none"}.${whyDragon(hand, gap)}`;
   return {
     say: `You're making ${hand.name}, one tile to go. Which one is it?`, line: { hand, group: -1 }, rack,
     options: M.shuffle([{ tiles: [[tile]], right: true, why }, ...wrong.map((t) => ({ tiles: [[t]], right: false, why: `Go along the line, group by group. You have enough ${t === M.FLOWER ? "flowers" : "of those"}, or it doesn't need any.` }))], d),

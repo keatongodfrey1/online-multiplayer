@@ -66,7 +66,7 @@ export function controlsFor(view: M.SeatView, a: Around): Controls {
       else {
         c.hint = blind ? `Up to three for ${name(passTo(me, view.charlestonStep))}` : `Choose three for ${name(passTo(me, view.charlestonStep))}`;
         const label = blind && n < 3 ? (n ? `Pass ${n} and ${3 - n} unseen` : "Pass three unseen") : `Pass ${n} of 3`;
-        c.buttons.push(!blind && n < 3 ? { go: "needthree", label, look: "notyet" } : { go: "pass", label: n === 3 ? "Pass three" : label, ...(n === 3 || blind ? { look: "main" as const } : {}) });
+        c.buttons.push(n === 3 ? { go: "pass", label: "Pass three", look: "main" } : { go: blind ? "askblind" : "needthree", label, look: "notyet" });
       }
       if (a.win || (official && me === view.east && view.charlestonStep === 0 && !view.passes.length && view.rack.length === 14)) c.buttons.unshift({ go: "mahjongg", label: "Mah jongg" });
       return c;

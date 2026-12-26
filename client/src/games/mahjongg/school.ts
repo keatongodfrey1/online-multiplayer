@@ -6,16 +6,22 @@ import { row, terrace, topBar } from "./front.js";
 import { type Lesson, lessonAfter, LESSONS, LITTLE, littleAway, groupsAndPair, howClose, type Option, type Step } from "./lessons.js";
 import { LocalRoom, ME } from "./localRoom.js";
 import { PRACTICE, type PracticeId, question, type Question, ROUND } from "./practice.js";
-import { prefs, setPrefs } from "./prefs.js";
+import { lendPins, prefs, setPrefs } from "./prefs.js";
 import { btn, round } from "./scene.js";
 import { TableView } from "./TableView.js";
 import { BACK, capital, inOrder, spoken, tileHtml } from "./tiles.js";
 import { helpSheet } from "./sheets.js";
 
 const say = (s: string): string => `<p class="say" aria-live="polite">${escapeHtml(s)}</p>`;
+/** "three 4 dots", or the tiles one by one. */
+const groupWords = (g: readonly M.Tile[]): string => [...new Set(g)].map((t) => M.countName(t, g.filter((x) => x === t).length)).join(" and ");
 const groupHtml = (tiles: readonly M.Tile[], lie = false) => `<span class="grp">${tiles.map((t) => tileHtml(t, { face: "l", lie })).join("")}</span>`;
 const groupsHtml = (groups: readonly (readonly M.Tile[])[], cls = "", lie = false) => `<div class="tiles ${cls}">${groups.map((g) => groupHtml(g, lie)).join("")}</div>`;
 const lineHtml = (hand: M.HandDef, group = -1) => `<div class="cardline ${group >= 0 ? `mark m${group}` : ""}">${printed(hand)}<span><small>${hand.note ? `(${escapeHtml(hand.note)})` : ""}</small><i>${hand.concealed ? "C" : "X"} ${hand.points}</i></span></div>`;
+/** What a right answer starts with. */
+const yes = (s: string): string => (/^(Yes|That's)\b/.test(s) ? s : `Yes! ${s}`);
+/** Who comes after whom when a tile is put down. */
+const seatsHtml = (names: readonly string[]): string => `<ol class="order">${names.map((n, i) => `<li class="${i ? "" : "from"}"><b>${n}</b><small>${i ? ["comes first", "then", "then"][i - 1] : "puts it down"}</small></li>`).join("")}</ol>`;
 const handOf = (id: string) => M.getHand(M.STARTER_CARD, id)!;
 
 export class School {
@@ -32,7 +38,7 @@ export class School {
   private hand: M.Tile[] = [];
   private drawn: M.Tile | null = null;
   private wall = 0;
-  private practice: { id: PracticeId; n: number; right: number; q: Question; dice: { rng: number } } | null = null;
+  private practice: { id: PracticeId; n: number; right: number; had: string[]; q: Question; dice: { rng: number } } | null = null;
   private help = "";
   private table: { view: TableView; room: LocalRoom } | null = null;
   private ending: M.GameState | null = null;
@@ -67,7 +73,7 @@ export class School {
     const { done } = prefs();
     const next = LESSONS.find((l) => !done.includes(l.id));
     const stamp = (id: string, name: string, about: string, tile: M.Tile, go: string, small: string) => {
-      const got = done.includes(id);
+      const got = done.includes(go === "practice" ? `practice:${id}` : id);
       return `<button type="button" class="stamp ${got ? "got" : ""} ${next?.id === id ? "next" : ""}" data-go="${go}" data-v="${id}"><span class="em">${tileHtml(tile, { face: "p", quiet: true })}</span><span><b>${name}</b><small>${about}</small></span><em>${got ? "Done" : small}</em></button>`;
     };
     return `<main class="postcard"><div class="paper"><h1>Learn to play</h1><p class="lead">${next ? (done.length ? "Go on where you were, or pick any lesson." : "Short lessons, one after the other. Stop whenever you like.") : "All stamped! Repeat any of them, or practise a little."}</p>
@@ -89,13 +95,13 @@ export class School {
     const told = this.told ? `<p class="told ${this.done ? "good" : ""}" aria-live="polite">${escapeHtml(this.told)}</p>` : "";
     switch (s.kind) {
       case "tell":
-        return this.frame(`${say(s.say)}${s.hand ? lineHtml(handOf(s.hand)) : ""}${s.tiles ? groupsHtml(s.tiles) : ""}`, this.next(s.go));
+        return this.frame(`${say(s.say)}${s.hand ? lineHtml(handOf(s.hand)) : ""}${s.tiles ? groupsHtml(s.tiles) : ""}${s.seats ? seatsHtml(s.seats) : ""}`, this.next(s.go));
       case "reveal":
         return this.frame(`${say(this.done ? s.then : s.say)}${this.done ? lineHtml(handOf(s.hand)) : ""}${this.done ? groupsHtml(s.tiles, "tip", true) : `<div class="tiles standing">${tileHtml(BACK).repeat(14)}</div>`}`, this.done ? this.next() : btn("reveal", "Tip them over", "main"));
       case "pick":
-        return this.frame(`${say(s.say)}<div class="tiles pickable">${s.tiles.map((t, i) => `<button type="button" data-go="tile" data-v="${i}" class="${this.picked.includes(i) ? "up" : ""}" aria-pressed="${this.picked.includes(i)}" aria-label="${M.tileName(t)}">${tileHtml(t, { face: "l", quiet: true })}</button>`).join("")}</div>${told}`, this.done ? this.next() : "");
+        return this.frame(`${say(s.say)}<div class="tiles pickable">${s.tiles.map((t, i) => `<button type="button" data-go="tile" data-v="${i}" class="${this.picked.includes(i) ? "up" : ""}" aria-pressed="${this.picked.includes(i)}" aria-label="${M.tileName(t)}">${tileHtml(t, { face: s.plain && !this.done ? "p" : "l", quiet: true })}</button>`).join("")}</div>${told}`, this.done ? this.next() : "");
       case "choose":
-        return this.frame(`${say(s.say)}${s.hand ? lineHtml(handOf(s.hand)) : ""}${s.show ? groupsHtml(s.show, "", true) : ""}${this.options(s.options)}${told}`, this.done ? this.next() : "");
+        return this.frame(`${say(s.say)}${s.hand ? lineHtml(handOf(s.hand)) : ""}${s.show ? groupsHtml(s.show, "", true) : ""}${s.seats ? seatsHtml(s.seats) : ""}${s.rack ? `<div class="tiles small thirteen">${inOrder(s.rack).map((t) => tileHtml(t, { face: "l" })).join("")}</div>` : ""}${this.options(s.options)}${told}`, this.done ? this.next() : "");
       case "sort": {
         const item = s.items[this.item]!;
         const face = s.rack ? "l" : "p"; // the words would give the suit away
@@ -112,13 +118,13 @@ export class School {
         const away = littleAway(this.hand);
         const full = this.drawn !== null;
         return this.frame(
-          `${say(this.told || s.say)}<div class="well">${full ? `<span class="tiles big">${tileHtml(this.drawn!, { face: "l" })}</span>` : `<button type="button" class="pile" data-go="take" aria-label="Take a tile from the wall"><span class="tiles">${tileHtml(BACK).repeat(3)}</span><span>Tap the wall</span></button>`}</div>
+          `${say(this.told || s.say)}<div class="well">${full ? `<span class="tiles big pickable"><button type="button" data-go="tile" data-v="-1" class="${this.picked[0] === -1 ? "up" : ""}" aria-pressed="${this.picked[0] === -1}" aria-label="${M.tileName(this.drawn!)}, the new one">${tileHtml(this.drawn!, { face: "l", quiet: true })}</button></span>` : `<button type="button" class="pile" data-go="take" aria-label="Take a tile from the wall"><span class="tiles">${tileHtml(BACK).repeat(3)}</span><span>Tap the wall</span></button>`}</div>
           <div class="tiles pickable rackrow">${rack.map((t, i) => `<button type="button" data-go="tile" data-v="${i}" class="${this.picked.includes(i) ? "up" : ""}" aria-pressed="${this.picked.includes(i)}" aria-label="${M.tileName(t)}" ${full ? "" : "disabled"}>${tileHtml(t, { face: "l", quiet: true })}</button>`).join("")}</div>`,
-          `<span class="lead">${away} to go</span>${full ? btn("putnew", `Put down the ${M.tileName(this.drawn!)}`) + (this.picked.length ? btn("put", `Put down the ${M.tileName(rack[this.picked[0]!]!)}`, "main") : "") : ""}`
+          full && !this.picked.length ? '<span class="lead">Tap the tile you want to put down</span>' : `<span class="lead">${away} to go</span>${full ? btn(this.picked[0] === -1 ? "putnew" : "put", `Put down the ${M.tileName(this.picked[0] === -1 ? this.drawn! : rack[this.picked[0]!]!)}`, "main") : ""}`
         );
       }
       case "table":
-        return this.frame(`${say("Now a whole hand at the table, with Junie, Mae and Otis. The tiles for this first deal were chosen so that it goes well. The coach asks a question at every step: tap “Show me” or “Why?” as often as you like.")}${row([28, 30, 29, 27], 48)}`, btn("sit", "Sit down", "main"));
+        return this.frame(`${say("Now a whole hand at the table, with Junie, Mae and Otis. The tiles for this first deal were chosen so that it goes well. After the passing you choose your hand. The coach asks a question at every step: tap “Show me” or “Why?” whenever you like.")}${row([28, 30, 29, 27], 48)}`, btn("sit", "Sit down", "main"));
     }
   }
 
@@ -126,8 +132,8 @@ export class School {
   private options(list: readonly Option[]): string {
     const order = list.map((o, i) => ({ o, i }));
     if (this.lesson && this.at % 2) order.reverse();
-    return `<div class="answers">${order
-      .map(({ o, i }) => `<button type="button" class="answer ${this.tried.has(i) ? (o.right ? "right" : "no") : ""}" data-go="answer" data-v="${i}" ${this.done || (this.tried.has(i) && !o.right) ? "disabled" : ""}>${o.tiles ? `<span class="tiles ${o.tiles.length > 3 ? "many" : ""}">${o.tiles.map((g) => groupHtml(g)).join("")}</span>` : ""}${o.label ? `<span>${escapeHtml(o.label)}</span>` : ""}</button>`)
+    return `<div class="answers ${list[0]?.line ? "lines" : ""}">${order
+      .map(({ o, i }) => `<button type="button" class="answer ${this.tried.has(i) ? (o.right ? "right" : "no") : ""}" data-go="answer" data-v="${i}" aria-label="${escapeHtml(o.label ?? (o.line ? handOf(o.line).name : o.tiles!.map((g) => groupWords(g)).join(", ")))}" ${this.done || (this.tried.has(i) && !o.right) ? "disabled" : ""}>${o.line ? `<b class="hname">${escapeHtml(handOf(o.line).name)}</b>${lineHtml(handOf(o.line))}` : ""}${o.tiles ? `<span class="tiles ${o.tiles.length > 3 ? "many" : ""}">${o.tiles.map((g) => groupHtml(g)).join("")}</span>` : ""}${o.label ? `<span>${escapeHtml(o.label)}</span>` : ""}</button>`)
       .join("")}</div>`;
   }
 
@@ -189,7 +195,7 @@ export class School {
     if (!o || this.done) return false;
     const first = this.tried.size === 0;
     this.tried.add(i);
-    this.told = o.why;
+    this.told = o.right ? (this.practice ? `That's right. ${o.why}` : yes(o.why)) : o.why;
     this.done = o.right;
     return first && o.right;
   }
@@ -270,14 +276,17 @@ export class School {
         return this.sit();
       case "practice":
         this.lesson = null;
-        this.practice = { id: v as PracticeId, n: 0, right: 0, dice: { rng: (Math.random() * 2 ** 31) | 0 }, q: null as unknown as Question };
+        this.practice = { id: v as PracticeId, n: 0, right: 0, had: [], dice: { rng: (Math.random() * 2 ** 31) | 0 }, q: null as unknown as Question };
         this.practice.q = question(this.practice.id, this.practice.dice);
+        this.practice.had.push(this.practice.q.line?.hand.id ?? "");
         this.reset();
         break;
       case "nextq": {
         const p = this.practice!;
-        if (++p.n < ROUND) p.q = question(p.id, p.dice);
-        else this.stamp(p.id);
+        if (++p.n < ROUND) {
+          p.q = question(p.id, p.dice, M.STARTER_CARD, p.had);
+          p.had.push(p.q.line?.hand.id ?? "");
+        } else this.stamp(`practice:${p.id}`); // a lesson has the same name as one of these
         this.reset();
         break;
       }
@@ -292,7 +301,7 @@ export class School {
     if (this.picked.length < s.count) return;
     if (s.ok(this.picked.map((x) => s.tiles[x]!))) {
       this.done = true;
-      this.told = s.done;
+      this.told = yes(s.done);
     } else {
       this.told = s.nudge;
       this.picked = [];
@@ -301,7 +310,7 @@ export class School {
   private tray(s: Extract<Step, { kind: "sort" }>, tray: number): void {
     const item = s.items[this.item]!;
     this.done = item.tray === tray;
-    this.told = this.done ? item.why : `Have another look. ${item.why}`;
+    this.told = this.done ? yes(item.why) : `Have another look. ${item.why}`;
   }
   private putDown(tile: M.Tile | null): void {
     const gone = tile ?? this.drawn!;
@@ -319,7 +328,8 @@ export class School {
     this.finished = false;
     setPrefs({ coach: "guide", words: true, told: prefs().told.filter((t) => !t.startsWith("first:") && t !== "dots") });
     const room = new LocalRoom(this.name || "You", prefs().emblem ?? M.FLOWER);
-    const view = new TableView({ firsts: true });
+    lendPins(true);
+    const view = new TableView({ firsts: true, hold: (on) => room.hold(on) });
     this.table = { view, room };
     this.el.style.display = "none";
     room.onOver = (s) => {
@@ -336,6 +346,7 @@ export class School {
     this.table?.room.close();
     this.table?.view.unmount();
     this.table = null;
+    lendPins(false);
     this.el.style.display = "";
   }
 }

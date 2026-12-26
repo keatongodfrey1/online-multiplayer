@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { MahjonggEngine as M, seatViewOf } from "@backbone/shared";
-import { breaksGoal, goalOf } from "../../client/src/games/mahjongg/cardPaper.js";
+import { afterCall, aimed, breaksGoal, callFor, choices, goalOf, handsFor, rated, spares, switchTo } from "../../client/src/games/mahjongg/aim.js";
+import { adviceFrom, question as asks, switchAsk } from "../../client/src/games/mahjongg/coach.js";
+import { lendPins, parsePrefs, pinsOn, setAim } from "../../client/src/games/mahjongg/prefs.js";
 import { firstTime } from "../../client/src/games/mahjongg/firsts.js";
-import { groupsAndPair, howClose, LESSONS, LITTLE, littleAway, PASS_RACK, T } from "../../client/src/games/mahjongg/lessons.js";
+import { CHOOSE_RACKS, groupsAndPair, howClose, LESSONS, LITTLE, littleAway, PASS_RACK, T } from "../../client/src/games/mahjongg/lessons.js";
 import { ME, preparedGame, stateFrom, worthAsking } from "../../client/src/games/mahjongg/localRoom.js";
 import { PRACTICE, question } from "../../client/src/games/mahjongg/practice.js";
 
@@ -84,35 +86,152 @@ describe("mah jongg lessons", () => {
     assert.ok(turns >= 5 && turns <= 12, `${turns} turns`);
   });
 
-  it("the first real hand: following the coach wins, with a call and a joker swap on the way, and every new thing is explained", () => {
-    let s = preparedGame("You");
-    const did = new Set<string>();
-    const told = new Set<string>();
-    for (let i = 0; i < 2000 && s.phase !== "HAND_OVER"; i++) {
-      if (M.canSettle(s)) {
-        s = M.settle(s);
-        continue;
+  it("the first real hand: whichever of the two best hands you aim for, the coach leads to a win and never contradicts the number on the table", () => {
+    for (const which of [0, 1]) {
+      let s = preparedGame("You");
+      lendPins(true);
+      const did = new Set<string>();
+      const told = new Set<string>();
+      let aim = "";
+      for (let i = 0; i < 2000 && s.phase !== "HAND_OVER"; i++) {
+        if (M.canSettle(s)) {
+          s = M.settle(s);
+          continue;
+        }
+        const seat = M.waitingFor(s)[0]!;
+        const view = M.viewOf(s, seat);
+        // The local table shows exactly what the player may see, no more.
+        const state = { ...stateFrom(s, 34, i + 1), config: s.options };
+        assert.deepEqual(seatViewOf(state as any, ME), M.viewOf(s, 0));
+        assert.ok([...(state.seats as any)].slice(1).every((x: any) => x.mine === ""));
+        let action = seat ? M.botAction(s, seat, "easy") : M.suggest(view)!.action;
+        if (!seat) {
+          const win = !M.whyNot(view, { type: "MAHJONGG" });
+          if (!aim && ["DRAW", "TURN", "CALL"].includes(view.phase)) {
+            const two = choices(view);
+            assert.deepEqual(two.slice(0, 2).map((c) => [c.hand.hand.name, c.hand.distance]), [["First Steps", 5], ["The Handoff", 5]], "a real choice");
+            aim = two[which]!.hand.hand.id;
+            setAim(M.STARTER_CARD, aim);
+          }
+          const goal = goalOf(view)!;
+          if (aim) assert.equal(goal.hand.hand.id, aim, "the coach stays with your hand");
+          const advice = adviceFrom(view, M.help(view), win, M.callOptions(view))!;
+          if (!win) action = aimed(view, { action, why: "" }).action;
+          if (view.phase === "CALL" && !win) {
+            const c = callFor(view, M.callOptions(view));
+            if (c) {
+              action = c.call ? { type: "CALL", tiles: c.tiles } : { type: "SKIP" };
+              assert.equal(advice.show, c.show);
+              if (c.call) assert.ok(goalOf(afterCall(view, c.tiles))!.away < goal.away, "closer means closer");
+            }
+            if (action.type === "CALL") assert.ok(worthAsking(view), "a tile the coach would take is always asked about");
+          }
+          if (action.type === "DISCARD") assert.ok(spares(goal.hand, view.rack).includes(action.tile), "never a tile your hand needs");
+          did.add(action.type);
+          const first = firstTime(view, win, (id) => told.has(id));
+          if (first) told.add(first.id);
+        }
+        const r = M.act(s, seat, action);
+        assert.ok(r.ok);
+        s = r.state;
       }
-      const seat = M.waitingFor(s)[0]!;
-      const view = M.viewOf(s, seat);
-      // The local table shows exactly what the player may see, no more.
-      const state = { ...stateFrom(s, 34, i + 1), config: s.options };
-      assert.deepEqual(seatViewOf(state as any, ME), M.viewOf(s, 0));
-      assert.ok([...(state.seats as any)].slice(1).every((x: any) => x.mine === ""));
-      const action = seat ? M.botAction(s, seat, "easy") : M.suggest(view)!.action;
-      if (!seat) {
-        did.add(action.type);
-        const first = firstTime(view, !M.whyNot(view, { type: "MAHJONGG" }), (id) => told.has(id));
-        if (view.phase === "CALL" && action.type !== "SKIP") assert.ok(worthAsking(view), "a tile the coach would take is always asked about");
-        if (first) told.add(first.id);
-      }
-      const r = M.act(s, seat, action);
-      assert.ok(r.ok);
-      s = r.state;
+      lendPins(false);
+      assert.deepEqual([s.result?.win?.seat, s.result?.win?.handId], [0, aim]);
+      for (const a of ["PASS", "VOTE", "COURTESY", "DRAW", "DISCARD", "CALL", "EXCHANGE", "MAHJONGG"]) assert.ok(did.has(a), a);
+      if (!which) for (const t of ["pass", "blind", "vote", "courtesy", "draw", "down", "call", "called", "swap", "dots"]) assert.ok(told.has(t), t);
     }
-    assert.equal(s.result?.win?.seat, 0);
-    for (const a of ["PASS", "VOTE", "COURTESY", "DRAW", "DISCARD", "CALL", "EXCHANGE", "MAHJONGG"]) assert.ok(did.has(a), a);
-    for (const t of ["pass", "blind", "vote", "courtesy", "draw", "down", "call", "called", "swap", "dots"]) assert.ok(told.has(t), t);
+    assert.deepEqual([...pinsOn(M.STARTER_CARD)], [], "the lesson's pin ends with the lesson");
+  });
+
+  const at = (rack: string, more: Partial<M.SeatView> = {}): M.SeatView => {
+    const s = M.createGame(["You", "Junie", "Mae", "Otis"], 1, { cardId: M.STARTER_CARD, hands: 1, safetyNet: true });
+    return { ...M.viewOf(s, 0), phase: "TURN", turn: { seat: 0, via: "DRAW", gotJokers: 0 }, asked: true, passes: [], rack: T(rack), ...more };
+  };
+  const calling = (rack: string, tile: string): M.SeatView => {
+    const t = T(tile)[0]!;
+    return at(rack, { phase: "CALL", window: { from: 3, tile: t, waits: [] }, discards: [{ seat: 3, tile: t, calledBy: -1 }] });
+  };
+
+  it("a called group is never said to be for a hidden hand", () => {
+    // Three 4 dots belong to First Steps and to Quiet Steps, but calling them ends Quiet Steps.
+    const view = calling("F F 4d 4d 5d 5d 5d 6d 6d O O 7d N", "4d");
+    assert.ok(rated(view).slice(0, 3).some((o) => o.hand.id === "quiet-steps"));
+    assert.deepEqual(handsFor(view, T("4d 4d")), ["First Steps"]);
+    let n = 0;
+    for (let seed = 1; seed < 60; seed++) {
+      let s = M.createGame(["a", "b", "c", "d"], seed, { cardId: M.STARTER_CARD, hands: 1, safetyNet: true });
+      for (let i = 0; i < 200 && s.phase !== "HAND_OVER"; i++) {
+        if (M.canSettle(s)) {
+          s = M.settle(s);
+          continue;
+        }
+        const seat = M.waitingFor(s)[0]!;
+        const v = M.viewOf(s, seat);
+        if (v.phase === "CALL" && v.window!.from !== seat)
+          for (const tiles of M.callOptions(v)) for (const name of handsFor(v, tiles)) {
+            n++;
+            assert.ok(!M.getCard(M.STARTER_CARD).hands.find((h) => h.name === name)!.concealed);
+          }
+        const r = M.act(s, seat, M.botAction(s, seat, "easy"));
+        assert.ok(r.ok);
+        s = r.state;
+      }
+    }
+    assert.ok(n > 20);
+  });
+
+  it("asks to switch when another hand is clearly better, or yours can't be made any more, and only then", () => {
+    lendPins(true);
+    const view = at("F F 3b 3b 3b 4b 4b 4b 5b 5b 6b 9d N 2c");
+    assert.equal(switchTo(view), null, "nothing chosen yet");
+    setAim(M.STARTER_CARD, "first-steps");
+    assert.equal(switchTo(view), null);
+    setAim(M.STARTER_CARD, "tea-for-three");
+    assert.match(switchAsk(view)!.ask, /^Switch to First Steps\? It's only three to go, and Tea for Three is still \w+\.$/);
+    assert.equal(switchAsk(view)!.to, "first-steps");
+    assert.match(asks(view, false, goalOf(view)), /^Tea for Three: /, "until you switch, everything is about your hand");
+    // A group on show ends every hidden hand.
+    setAim(M.STARTER_CARD, "seven-pairs");
+    const open = { ...view, rack: T("F F 4b 4b 4b 5b 5b 6b 9d N 2c"), seats: view.seats.map((x, i) => (i ? x : { ...x, exposures: [{ tile: T("3b")[0]!, tiles: T("3b 3b 3b"), from: 1 }] })) };
+    assert.match(switchAsk(open)!.ask, /^Seven Pairs can't be finished any more\. Aim for First Steps now\?/);
+    lendPins(false);
+  });
+
+  it("the lesson about choosing says what the helper says", () => {
+    const lesson = LESSONS.find((l) => l.id === "choose")!;
+    const first = M.bestHands({ ...at(""), rack: CHOOSE_RACKS[0]! }, 99);
+    const away = (list: M.HandOption[], id: string) => list.find((o) => o.hand.id === id)!.distance;
+    assert.deepEqual([first[0]!.hand.id, away(first, "leapfrog"), away(first, "first-steps")], ["leapfrog", 5, 9]);
+    const second = M.bestHands({ ...at(""), rack: CHOOSE_RACKS[1]! }, 99);
+    assert.deepEqual([second[0]!.hand.id, away(second, "first-steps"), away(second, "quiet-steps")], ["first-steps", 4, 3]);
+    for (const [i, list] of [[1, first], [2, second]] as const) {
+      const st = lesson.steps[i]!;
+      assert.ok(st.kind === "choose" && st.options.find((o) => o.right)!.line === list[0]!.hand.id);
+    }
+    assert.ok(LESSONS.indexOf(lesson) === LESSONS.findIndex((l) => l.id === "hand") - 1, "right before the first real hand");
+  });
+
+  it("two people wanting one tile: the lesson's answers are the engine's", () => {
+    // Otis (3) puts down; Junie (1) and Mae (2) want it.
+    const s = M.createGame(["You", "Junie", "Mae", "Otis"], 1, { cardId: M.STARTER_CARD, hands: 1, safetyNet: true });
+    const t = T("4b")[0]!;
+    const table = (mae: string): M.GameState => ({
+      ...s, phase: "CALL", turn: { ...s.turn, seat: 3 }, discards: [{ seat: 3, tile: t, calledBy: -1 }], window: { from: 3, tile: t, asked: [0, 1, 2], answers: [null, null, null, null], waits: [false, false, false, false], drawNext: false },
+      seats: s.seats.map((x, i) => ({ ...x, exposures: [], rack: i === 1 ? T("4b 4b F F 3b 3b 5b 5b 6b 9d N 2c 1c") : i === 2 ? T(mae) : x.rack })),
+    });
+    const by = (g: M.GameState, maeSays: M.Action): number => {
+      let now = g;
+      const answers: [number, M.Action][] = [[0, { type: "SKIP" }], [2, maeSays], [1, { type: "CALL", tiles: [t, t] }]];
+      for (const [seat, a] of answers) {
+        const r = M.act(now, seat, a);
+        assert.ok(r.ok, JSON.stringify(r));
+        now = r.state;
+      }
+      if (M.canSettle(now)) now = M.settle(now);
+      return now.result?.win?.seat ?? now.turn.seat;
+    };
+    assert.equal(by(table("4b J F F 3b 3b 5b 5b 6b 9d N 2c 1c"), { type: "CALL", tiles: [t, M.JOKER] }), 1, "Junie comes sooner");
+    assert.equal(by(table("4b J F F 3b 3b 3b 5b 5b 5b 6b 6b 6b"), { type: "MAHJONGG" }), 2, "mah jongg goes first");
   });
 
   it("the lesson about taking a tile agrees with the rules", () => {
@@ -130,6 +249,10 @@ describe("mah jongg lessons", () => {
       }
     }
     const swap = lesson.steps.at(-1)!;
+    // "Matching dragon" in the lesson before the last letter of a line.
+    const dragon = step("line", 4);
+    assert.ok(dragon.kind === "choose");
+    for (const o of dragon.options) assert.equal(hand("quiet-steps").ways.some((w) => w.groups.some((g) => g.tile === T("4c")[0]) && w.groups.some((g) => g.tile === o.tiles![0]![0])), o.right, o.why);
     assert.ok(swap.kind === "choose");
     for (const o of swap.options) {
       const seats = base.seats.map((x, i) => (i === 3 ? { ...x, exposures: [{ tile: o.tiles![0]![0]!, tiles: o.tiles![0]!, from: 0 }] } : x));
@@ -155,16 +278,28 @@ describe("mah jongg lessons", () => {
     assert.equal(howClose(s), "You were one tile away from First Steps: you still needed a flower (for a pair or a single, so no joker).");
   });
 
+  it("practice and lessons keep their stamps apart", () => {
+    // "call" is a lesson and a practice game: finishing one used to stamp the other.
+    assert.ok(LESSONS.some((l) => l.id === "call") && PRACTICE.some((p) => p.id === "call"));
+    assert.deepEqual(parsePrefs(JSON.stringify({ done: ["call", "practice:call"] })).done, ["call", "practice:call"]);
+  });
+
   it("practice: the answers are the engine's", () => {
     for (const p of PRACTICE) {
       const dice = { rng: 4242 };
+      // A round never asks about the same line twice.
+      if (p.id === "missing" || p.id === "joker") {
+        const had: string[] = [];
+        for (let i = 0; i < 8; i++) had.push(question(p.id, dice, M.STARTER_CARD, had).line!.hand.id);
+        assert.equal(new Set(had).size, 8);
+      }
       const rights = new Set<string>();
       const n = p.id === "keep" || p.id === "call" ? 14 : 120;
       for (let i = 0; i < n; i++) {
         const q = question(p.id, dice);
         assert.equal(q.options.filter((o) => o.right).length, 1, JSON.stringify(q));
         rights.add(q.options.find((o) => o.right)!.label ?? "tile");
-        for (const o of q.options) assert.ok(o.why.length > 10 && o.why.length < 260, o.why);
+        for (const o of q.options) assert.ok(o.why.length > 10 && o.why.length < 330, o.why);
         if (p.id === "missing") {
           assert.ok(q.options.length >= 3, "enough to choose from");
           for (const o of q.options) assert.equal(matches(q.line!.hand.id, [...q.rack!, o.tiles![0]![0]!]), o.right);
