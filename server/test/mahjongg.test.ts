@@ -159,7 +159,7 @@ describe("mah jongg room", function () {
     (room as any).afterChange();
   }
 
-  it("a called tile can be let go again at a learning table, and your own discard lies there longer", async () => {
+  it("a called tile can be let go again at a learning table", async () => {
     const { room, people, refused } = await start(["Ann", "Ben", "Cat", "Dan"], { safetyNet: true });
     const [ann, ben] = people;
     const d9 = dot(9);
@@ -177,15 +177,16 @@ describe("mah jongg room", function () {
     for (const p of people) await p.leave();
   });
 
-  it("nobody's own discard at a learning table goes on before there was time to take it back", async () => {
-    const { room, people } = await start(["Ann", "Ben", "Cat", "Dan"], { safetyNet: true });
+  it("a discard can be taken back until the next person draws, and a computer gives you a moment", async () => {
+    const { room, people, refused } = await start(["Ann", "Ben", "Cat", "Dan"], { safetyNet: true });
     const d9 = dot(9);
-    room.beatMs = 60;
     setTable(room, [[d9]]);
-    const t0 = Date.now();
     act(people[0], { type: "DISCARD", tile: d9 });
     await until(() => room.engine!.phase === "DRAW");
-    assert.ok(Date.now() - t0 >= 60 * room.slipBeats - 15, `${Date.now() - t0} ms`);
+    await sleep(60); // a person is next: no hurry
+    act(people[0], { type: "TAKE_BACK" });
+    await until(() => room.engine!.phase === "TURN" && room.engine!.turn.seat === 0 && !room.engine!.discards.length);
+    assert.deepEqual(refused[0], []);
     for (const p of people) await p.leave();
   });
 

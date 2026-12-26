@@ -563,9 +563,9 @@ body:has(.mj) .ask-password .overlay-btns button { white-space:nowrap;min-width:
 .mj .namecard b { position:absolute;left:24%;right:6%;top:46%;translate:0 -50%;rotate:-11deg;font:italic 500 25px/1.1 var(--display);color:var(--coraldeep);text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 /* arriving: the terrace from the garden steps */
 .mj .on-title, .mj .on-menu, .mj .on-name, .mj .on-code, .mj .on-opening { inset:0;background:linear-gradient(#a9c9e8,#d5e6f3) }
-.mj .on-title::before, .mj .on-menu::before, .mj .on-name::before, .mj .on-code::before, .mj .on-opening::before { content:"";position:absolute;left:50%;bottom:0;translate:-50% 0;width:max(100%,calc(100vh*1.600));aspect-ratio:16/9;background:url(/games/mahjongg/arrive_wide.webp) 0 0/100% 100%;-webkit-mask:linear-gradient(#0000,#000 13%);mask:linear-gradient(#0000,#000 13%) }
+.mj .on-title::before, .mj .on-menu::before, .mj .on-name::before, .mj .on-code::before, .mj .on-opening::before { content:"";position:absolute;left:50%;top:0;translate:-50% 0;width:max(100%,calc(100vh*1.7778));aspect-ratio:16/9;background:url(/games/mahjongg/arrive_wide.webp) 0 0/100% 100% }
 .mj .on-title::after { background:none!important }.mj .on-menu::after, .mj .on-name::after, .mj .on-code::after, .mj .on-opening::after { background:radial-gradient(70% 60% at 50% 55%,#fffaf0c7,#fffaf066 60%,#fffaf000)!important }
-@media(orientation:portrait) { .mj .on-title::before, .mj .on-menu::before, .mj .on-name::before, .mj .on-code::before, .mj .on-opening::before { width:max(100%,calc(100vh*.5625));aspect-ratio:9/16;background-image:url(/games/mahjongg/arrive_tall.webp);-webkit-mask:none;mask:none } }
+@media(orientation:portrait) { .mj .on-title::before, .mj .on-menu::before, .mj .on-name::before, .mj .on-code::before, .mj .on-opening::before { width:max(100%,calc(100vh*.5625));aspect-ratio:9/16;background-image:url(/games/mahjongg/arrive_tall.webp);top:auto;bottom:0 } }
 .mj .on-results { background-image:url(/games/mahjongg/evening_wide.webp) }
 @media(orientation:portrait) { .mj .on-results { background-image:url(/games/mahjongg/evening_ipad.webp) } }
 .mj.evening .terrace::before { content:none }
@@ -603,3 +603,24 @@ body:has(.mj) .ask-password .overlay-btns button { white-space:nowrap;min-width:
 @media(max-height:600px) { .mj .lesson .say { padding:5px 14px 6px }.mj .answers.lines small { display:none } }
 .mj .tight .note.long { padding-top:1px;padding-bottom:2px }.mj .tight .note.long p { font-size:14.500px;line-height:1.17 }
 @media(max-width:380px),(max-width:700px) and (orientation:landscape) { .mj .acts:has(.btn+.btn) .hint { display:none } }
+/* ---- a closer look at the paintings ---- */
+/* The palm's shadow falls on the floor and the table, never on the sky. */
+.mj .on-title+.frond, .mj .on-menu+.frond, .mj .on-name+.frond, .mj .on-code+.frond, .mj .on-opening+.frond { display:none }
+.mj .frond { top:20%;-webkit-mask:linear-gradient(#0000,#000 45%);mask:linear-gradient(#0000,#000 45%) }
+@media(orientation:landscape) { .mj .frond { top:36% } }
+/* On a wide screen the name stands in the painted sky, between the roof and the palm. */
+@media(orientation:landscape) and (min-height:561px) {
+.mj .front1 { --ph:max(100vh,56.250vw);padding-top:calc(var(--ph)*.02)!important }
+.mj .front1 h1 { font-size:calc(var(--ph)*.122);line-height:1 }.mj .name1 .orn { display:none }
+}
+.mj .place .part i { font-style:normal }
+@media(max-width:480px) { .mj .place .part { display:block }.mj .place .part i { display:none } }
+/* Where there's room, you see who you're playing with. */
+@media(min-width:760px) and (min-height:700px) {
+.mj .place:has(.face) { padding-left:88px;min-height:74px }.mj .place .em:has(.face) { position:absolute;left:0;bottom:-9px }
+.mj .place .face { --f:84px;margin:0 }.mj .settable { row-gap:34px }
+.mj .big .tale.painted { --f:138px;gap:24px;max-width:620px }
+}
+@media(max-width:480px),(orientation:portrait) and (max-width:900px) { .mj .place .part { display:block }.mj .place .part i { display:none } }
+@media(orientation:portrait) and (min-width:700px) { .mj .front1 h1 { font-size:14.500vmin } }
+.mj .place.empty { opacity:1 }.mj .place.empty .who { opacity:.78 }

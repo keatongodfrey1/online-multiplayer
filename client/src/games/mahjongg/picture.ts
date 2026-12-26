@@ -106,6 +106,7 @@ export function after(p: Picture, e: M.GameEvent, end: Picture): Picture {
       seats[e.seat]!.count++;
       next.discards = p.discards.slice(0, -1);
       next.live = null;
+      next.turn = e.seat;
       next.phase = "TURN";
       if (e.seat === p.me) next.rack = [...end.rack];
       return next;

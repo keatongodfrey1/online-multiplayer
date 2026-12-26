@@ -142,7 +142,7 @@ function checkEngine(e: Raw, options: M.GameOptions): M.GameState {
       const d = obj(x);
       return { seat: seat(d.seat), tile: tile(d.tile), calledBy: noSeat(d.calledBy) };
     }, M.TOTAL_TILES),
-    turn: { ...checkTurn(turn), undo: orNull(turn.undo ?? null, (x) => ({ window: checkWindow(obj(x).window), turn: checkTurn(obj(obj(x).turn)) })) },
+    turn: { ...checkTurn(turn), undo: orNull(turn.undo ?? null, (x) => ({ window: orNull(obj(x).window, checkWindow), turn: checkTurn(obj(obj(x).turn)) })) },
     window: orNull(e.window, checkWindow),
     ready: four(e.ready, bool),
     startScores: four(e.startScores, score),

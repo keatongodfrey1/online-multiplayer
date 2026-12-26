@@ -101,11 +101,12 @@ export function waitingFor(s: GameState): Seat[] {
 function refusal(s: GameState, seat: Seat, action: Action): Reason | null {
   const reason = whyNot(viewOf(s, seat), action);
   if (!reason && action.type === "CHALLENGE" && s.seats[seat]!.wrongChallenges >= 3) return { code: "TOO_LATE", text: "You've been wrong three times this hand. That's enough." };
-  if (!reason && action.type === "UNCALL" && !s.turn.undo) return { code: "TOO_LATE", text: "You can let go of a called tile once." };
+  if (!reason && action.type === "UNCALL" && !s.turn.undo?.window) return { code: "TOO_LATE", text: "You can let go of a called tile once." };
   if (reason || action.type !== "TAKE_BACK") return reason;
-  if (s.turn.tookBack) return { code: "TOO_LATE", text: "You can take back a discard once in a turn." };
-  const w = s.window!;
-  return w.drawNext || w.answers.some(Boolean) || w.waits.some(Boolean) ? { code: "TOO_LATE", text: "Too late: the others are already going on." } : null;
+  const mine = s.window ? s.turn : s.turn.undo?.turn;
+  if (mine?.tookBack) return { code: "TOO_LATE", text: "You can take back a discard once in a turn." };
+  const w = s.window;
+  return !mine || (w && (w.drawNext || w.answers.some((a) => a && a.type !== "SKIP") || w.waits.some(Boolean))) ? { code: "TOO_LATE", text: "Too late: the others are already going on." } : null;
 }
 
 /** Apply an action to a copy of the state. The state you pass in never changes. */
@@ -158,9 +159,9 @@ function apply(s: GameState, seat: Seat, action: Action): void {
     case "TAKE_BACK": {
       const { tile } = s.discards.pop()!;
       me.rack.push(tile);
+      s.turn = { ...(s.window ? s.turn : s.turn.undo!.turn), tookBack: true, undo: null };
       s.window = null;
       s.phase = "TURN";
-      s.turn.tookBack = true;
       s.events.push({ type: "TOOK_BACK", seat, tile });
       return;
     }
@@ -170,10 +171,10 @@ function apply(s: GameState, seat: Seat, action: Action): void {
       me.rack.push(...e.tiles.slice(1));
       s.discards[s.discards.length - 1]!.calledBy = -1;
       // As if they had said no from the start: whoever else wanted it still may.
-      s.window = { ...window, answers: window.answers.map((a, i) => (i === seat ? { type: "SKIP" } : a)), undone: true };
+      s.window = { ...window!, answers: window!.answers.map((a, i) => (i === seat ? { type: "SKIP" } : a)), undone: true };
       s.turn = { ...turn, undo: null };
       s.phase = "CALL";
-      s.events.push({ type: "UNCALLED", seat, from: window.from, tile: window.tile, exposure: me.exposures.length });
+      s.events.push({ type: "UNCALLED", seat, from: window!.from, tile: window!.tile, exposure: me.exposures.length });
       return;
     }
     case "CALL":
@@ -298,7 +299,9 @@ function nextTurn(s: GameState, after: Seat): void {
   s.window = null;
   if (!s.wall.length) return endHand(s, { kind: "WALL", win: null, alive: -1, mistakeBy: -1, paid: [0, 0, 0, 0] });
   s.phase = "DRAW";
+  const { undo: _, ...before } = s.turn;
   s.turn = newTurn(nextAlive(s.seats, after), "DRAW");
+  if (s.options.safetyNet && before.seat === after) s.turn.undo = { window: null, turn: before };
   if (eager) draw(s);
 }
 

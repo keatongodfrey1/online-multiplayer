@@ -69,7 +69,7 @@ export type Action =
   | { type: "WAIT" }
   /** Take the next tile from the wall. Said while others still decide, it means "I don't want that discard". */
   | { type: "DRAW" }
-  /** Learning tables: take back your discard while nobody has reacted to it. */
+  /** Learning tables: take back your discard until somebody calls it or the next player draws. */
   | { type: "TAKE_BACK" }
   /** Learning tables: let go of the tile you've just called, before you put one down. */
   | { type: "UNCALL" }
@@ -274,8 +274,8 @@ export interface Turn {
   wasComplete: boolean;
   /** Has taken back a discard this turn. */
   tookBack: boolean;
-  /** Hidden. After a call at a Learning table: how things were, in case it was a slip. */
-  undo: { window: CallWindow; turn: Omit<Turn, "undo"> } | null;
+  /** Hidden. At a Learning table, how things were before a call, or before a discard nobody took (`window`: null), in case it was a slip. */
+  undo: { window: CallWindow | null; turn: Omit<Turn, "undo"> } | null;
 }
 
 export interface GameState {

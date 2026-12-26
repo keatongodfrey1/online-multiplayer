@@ -10,6 +10,7 @@ Start the game with `npm run dev`, then run these with Node (they need Playwrigh
 - `node school.js 390x664` (or another size): every step of every lesson and practice game, with one slip in each. `node guided.js 390x664`: the first real hand by the coach's advice, to the end.
 - `node weight.js`: how much a device fetches for the title and the menu, and whether anything shifts while pictures are slow.
 - `PAINTED=1` before `full.js` or `wins.js` uses the computers' names, so their portraits are there.
+- `node slip.js 1900`: takes a discard back after that many milliseconds, on the real server (without a password).
 - `node two.js 1180x820 390x664`: two people on the real server. Set a table, join by code, play, refresh in the middle, lose the network, pause.
 
 `fuzz.js` and `full.js` use `fake.js`: the real screens and the real rules engine in one page, without a server.

@@ -24,6 +24,9 @@ const COMPUTERS = Object.keys(MAHJONGG_COMPUTERS);
 /** How the free chairs play, as the host picks it. */
 const PLAY: [MahjonggComputers, string][] = [["easy", "All gently"], ["themselves", "As themselves"], ["hard", "All sharply"]];
 
+/** On a narrow screen every computer's card has it on two lines, not only the ones where it doesn't fit. */
+const plays = (level: MahjonggLevel): string => `<span class="part">computer<i>, </i></span><span class="part">${LEVEL_WORDS[level][1]}</span>`;
+
 export class LobbyScreen implements GameView {
   private room!: Room<any, MahjonggState>;
   private ctx!: GameViewContext;
@@ -144,9 +147,9 @@ export class LobbyScreen implements GameView {
       if (!p) {
         const name = fill[i - all.length];
         if (!name) return placeCard({ name: "Free", line: "nobody yet", emblem: null, cls: `${cls} empty` });
-        return placeCard({ name, line: `computer, ${LEVEL_WORDS[computerLevel(name, s.config.level)][1]}`, emblem: MAHJONGG_COMPUTERS[name]!.emblem, face: face(name), cls: `${cls} empty`, ...(host ? { go: "chair", v: name } : {}) });
+        return placeCard({ name, line: plays(computerLevel(name, s.config.level)), emblem: MAHJONGG_COMPUTERS[name]!.emblem, face: face(name), cls: `${cls} empty`, ...(host ? { go: "chair", v: name } : {}) });
       }
-      const line = p.isBot ? `computer, ${LEVEL_WORDS[p.level][1]}` : [p.sessionId === this.ctx.mySessionId ? "you" : p.connected ? "here" : "away", p.isHost ? "host" : ""].filter(Boolean).join(", ");
+      const line = p.isBot ? plays(p.level) : [p.sessionId === this.ctx.mySessionId ? "you" : p.connected ? "here" : "away", p.isHost ? "host" : ""].filter(Boolean).join(", ");
       const mine = p.sessionId === this.ctx.mySessionId;
       return placeCard({ name: p.nickname, line, emblem: p.emblem, face: p.isBot ? face(p.nickname) : "", cls, ...(mine || host ? { go: "who", v: p.sessionId } : {}) });
     };

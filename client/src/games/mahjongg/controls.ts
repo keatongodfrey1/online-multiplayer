@@ -87,7 +87,10 @@ export function controlsFor(view: M.SeatView, a: Around): Controls {
       return c;
     }
     case "DRAW":
-      if (view.turn.seat !== me) return { ...c, hint: `${name(view.turn.seat)} draws` };
+      if (view.turn.seat !== me) {
+        const mine = !official && !a.tookBack && view.discards.at(-1)?.seat === me;
+        return { ...c, hint: `${name(view.turn.seat)} draws`, buttons: mine ? [{ go: "takeback", label: "Take it back" }] : [] };
+      }
       return { ...c, hint: "Your turn", wall: true, mine: true, buttons: [{ go: "draw", label: "Draw a tile", look: "main" }] };
     case "TURN": {
       if (view.turn.seat !== me) return { ...c, hint: `${name(view.turn.seat)} is thinking` };
