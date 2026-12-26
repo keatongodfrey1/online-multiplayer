@@ -10,7 +10,7 @@ import {
   LobbyMsg, MahjonggEngine as M, type MahjonggMine, MahjonggMsg, type MahjonggPlayer, type MahjonggState, parseEvent, parseMine, Phase, seatViewOf, ServerMsg,
 } from "@backbone/shared";
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
-import { setMuted, turnChime } from "../../framework/turnAlert.js";
+import { setMuted } from "../../framework/turnAlert.js";
 import { afterPassing, goalOf, handsFor, setsBack, usedUp } from "./aim.js";
 import { type Advice, adviceFrom, arrived, goalIn, question, speaks, switchAsk } from "./coach.js";
 import { type Controls, controlsFor, lineFor, listed, passFrom, passTo } from "./controls.js";
@@ -27,6 +27,7 @@ import { leaguePins, LeaguePaper } from "./league.js";
 import { blindSheet, changeOptions, groupsSheet, helpPage, helpSheet, leaveSheet, menuSheet, seatSheet, sureSheet, swapsSheet } from "./sheets.js";
 import { BACK, capital, esc, inOrder, spoken, tileHtml } from "./tiles.js";
 import { keepTable } from "./saves.js";
+import { listenForTaps, play, type Sound } from "./sounds.js";
 import { stacks, wallsHtml } from "./walls.js";
 
 /** More events than this waiting: skip ahead instead of showing them all. */
@@ -133,6 +134,7 @@ export class TableView implements GameView {
     document.addEventListener("keydown", onKey);
     const sizes = new ResizeObserver(() => this.resized());
     sizes.observe(this.el);
+    this.off.push(listenForTaps());
     room.onStateChange(this.onState);
     const seen = () => document.hidden && this.motion.finish();
     document.addEventListener("visibilitychange", seen);
@@ -289,7 +291,7 @@ export class TableView implements GameView {
     const c = this.controls;
     if (c?.mine && this.pickedFor !== c.question + "!") {
       this.pickedFor = c.question + "!";
-      if (this.shown.phase === "DRAW" || this.shown.phase === "CALL") turnChime();
+      if (this.shown.phase === "DRAW" || this.shown.phase === "CALL") play("turn");
     }
     if (!this.playing) this.watchGoal();
     this.papers();
@@ -351,6 +353,7 @@ export class TableView implements GameView {
       case "WAITED":
         this.advance(e);
         this.speak(e.seat, WAIT);
+        this.hear("bell");
         return this.motion.wait(900);
       case "CALLED":
         return this.call(e);
@@ -461,6 +464,11 @@ export class TableView implements GameView {
 
   // ---- the movements ------------------------------------------------------------------------------
 
+  /** A sound belongs to a movement you see: when things go by at once, they go by silently. */
+  private hear(what: Sound): void {
+    if (!this.motion.rush) play(what);
+  }
+
   private speak(seat: M.Seat, text: string): void {
     this.words = { seat, text };
     this.live.textContent = `${seat === this.shown!.me ? "You" : this.name(seat)}: ${text}`;
@@ -480,6 +488,7 @@ export class TableView implements GameView {
     this.motion.rush = false;
     for (let i = 0; i < e.rolls.length; i++) {
       show(i, true, false);
+      this.hear("dice");
       await this.motion.wait(1500);
       this.motion.rush = false;
       const last = i === e.rolls.length - 1;
@@ -502,9 +511,11 @@ export class TableView implements GameView {
     await this.motion.wait(60);
     this.wallsIn = true;
     this.paint();
+    this.hear("shuffle");
     await this.motion.wait(700);
     const [a = 1, b = 1] = e.dice;
     this.set("over", `<div class="broke" ${at([this.P.floor[0], this.P.floor[1], this.P.floor[2], this.P.floor[3]])}>${diceHtml([a, b], true)}<p>${e.east === target.me ? "You are" : `${capital(this.name(e.east))} is`} East and rolled ${a + b}. The wall opens there.</p></div>`);
+    this.hear("dice");
     await this.motion.wait(1700);
     this.set("over", "");
     for (const n of [4, 8, 12, 14]) {
@@ -515,6 +526,7 @@ export class TableView implements GameView {
       });
       await Promise.all(flights);
       this.at.fx.replaceChildren();
+      this.hear("stack");
       this.dealt = n === 14 ? -1 : n;
       const given = n === 14 ? 53 : n * 4;
       this.shown = { ...this.shown, wall: M.TOTAL_TILES - given };
@@ -587,6 +599,7 @@ export class TableView implements GameView {
     const spots = [...this.fresh].map((i) => this.rackTile(i));
     spots.forEach((s) => this.hide(s));
     await Promise.all(got.map((t, k) => this.motion.flip(t, from(k), this.spot(spots[k]), { ms: 760, delay: k * 90, up: true })));
+    if (got.length) this.hear("group");
     spots.forEach((s) => this.hide(s, false));
     this.at.fx.replaceChildren();
   }
@@ -595,7 +608,10 @@ export class TableView implements GameView {
     const from = this.wallSpot();
     if (seat !== this.shown!.me) {
       this.advance(e);
-      return this.motion.glide(BACK, from, this.seatSpot(seat), { ms: 460 }).then(() => this.at.fx.replaceChildren());
+      return this.motion.glide(BACK, from, this.seatSpot(seat), { ms: 460 }).then(() => {
+        this.hear("far");
+        this.at.fx.replaceChildren();
+      });
     }
     this.set("acts", "");
     this.set("note", "");
@@ -622,6 +638,7 @@ export class TableView implements GameView {
     const place = this.rackTile(i);
     this.hide(place);
     await this.motion.glide(tile, start, this.spot(place), { ms: 480, stand: true });
+    this.hear("rack");
     this.hide(place, false);
     this.at.fx.replaceChildren();
   }
@@ -635,6 +652,7 @@ export class TableView implements GameView {
     this.advance(e);
     this.speak(e.seat, spoken(e.tile));
     await this.motion.glide(e.tile, from, this.liveSpot(), { ms: 680 });
+    this.hear("cloth");
     this.onItsWay = false;
     this.paint();
     this.at.fx.replaceChildren();
@@ -678,6 +696,7 @@ export class TableView implements GameView {
     const spots = to.map((t) => this.spot(t));
     to.forEach((t) => ((t as HTMLElement).style.visibility = "hidden"));
     await Promise.all(tiles.map((t, i) => this.motion.glide(t, start[i]!, spots[i] ?? null, { ms: 700, delay: i * 90, face: "m" })));
+    this.hear("group");
     to.forEach((t) => ((t as HTMLElement).style.visibility = ""));
     this.at.fx.replaceChildren();
     await this.motion.wait(300);
@@ -707,6 +726,7 @@ export class TableView implements GameView {
     const place = own ? this.rackTile(this.placesOf([e.tile])[0]!) : null;
     if (place) this.hide(place);
     await this.motion.glide(e.tile, from, own ? this.spot(place) : this.seatSpot(e.seat), { ms: 560, stand: true });
+    this.hear(own ? "rack" : "far");
     if (place) this.hide(place, false);
     this.at.fx.replaceChildren();
     if (!own) this.say(`${this.name(e.seat)} took that one back.`);
@@ -729,6 +749,7 @@ export class TableView implements GameView {
     const place = own ? this.rackTile(this.rack().indexOf(M.JOKER)) : null;
     if (place) this.hide(place);
     await Promise.all([this.motion.glide(e.tile, from, joker, { ms: 820, face: "m" }), this.motion.glide(M.JOKER, joker, own ? this.spot(place) : this.seatSpot(e.seat), { ms: 820, delay: 120 })]);
+    this.hear("stack");
     if (place) this.hide(place, false);
     this.at.fx.replaceChildren();
     this.words = null;
@@ -752,6 +773,7 @@ export class TableView implements GameView {
     this.set("note", "");
     if (w) {
       this.speak(w.seat, "Mah jongg!");
+      this.hear("win");
       await this.motion.wait(1500);
     } else await this.motion.wait(600);
     this.words = null;

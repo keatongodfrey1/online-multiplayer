@@ -149,9 +149,9 @@ If only five can be made first: 2, 3, 9, 10 and 1. Everything else has a stand-i
 
 The name (set in Bodoni Moda, as in the sample), every tile face, walls, buttons, dividers, lesson pictures, emblems, avatars for people, icons.
 
-## Sounds, later
+## Sounds
 
-Tile on cloth, tile on rack, a soft shuffle, dice on wood, a small bell for Wait, one clear note for your turn, surf far away. All quiet, all off with one switch.
+`sounds.ts` makes them all in the browser, so there are no files and no licences: a tile on the cloth, a tile on the rack, a group, a soft shuffle for the deal, dice, a small bell for Wait, one clear note when it's up to you, four warm notes for a win. A tile is a short breath of noise and three quick tones, a little different every time. The loudest (a tile on the cloth) peaks at about -19 dB. The Sound switch in the table's menu turns them off, and it's the same switch as in every game. Nothing is set up before the first tap. Where the browser can (iPhone, iPad), they are declared "ambient": they mix with music that's playing. When movements are skipped, they go by silently. No surf in the background: it would be in the way of somebody's own music.
 
 # Building it
 
@@ -172,7 +172,7 @@ Different from the plan above, on purpose:
 3. The card in both forms, and quick help.
 4. The lessons and practice.
 5. The League table, once the owner's card is on the server.
-6. Look back, keepsakes, sounds.
+6. Sounds (done). Look back, keepsakes.
 
 After each: two real browsers with a refresh in the middle, the fast-tap test, the fullest table at every size, and pictures for the owner.
 
