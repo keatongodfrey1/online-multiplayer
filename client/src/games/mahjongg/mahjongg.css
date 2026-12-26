@@ -585,8 +585,8 @@ body:has(.mj) .ask-password .overlay-btns button { white-space:nowrap;min-width:
 @media(max-width:340px) { .mj .front1 h1 { font-size:54px }.mj .place.s2 { max-width:194px } }
 @media(max-height:600px) { .mj .namecard { display:none } }
 /* A pencil on the score card, a bow on a finished lesson. */
-.mj .pencil { position:absolute;right:-64px;bottom:120px;rotate:-68deg;filter:drop-shadow(5px 6px 5px #5b3a2045) }
-@media(max-width:860px),(max-height:560px) { .mj .pencil { display:none } }
+.mj .pencil { position:absolute;right:-104px;bottom:120px;rotate:-68deg;filter:drop-shadow(5px 6px 5px #5b3a2045) }
+@media(max-width:900px),(max-height:560px) { .mj .pencil { display:none } }
 .mj .bigstamp { position:relative }.mj .bow { position:absolute;left:50%;top:-24px;translate:-50% 0;z-index:1;filter:drop-shadow(0 3px 3px #5b3a2033) }
 @media(max-height:560px) { .mj .bow { width:64px;height:36px;top:-16px } }
 /* room under a shown tile, so it never touches the answers */
