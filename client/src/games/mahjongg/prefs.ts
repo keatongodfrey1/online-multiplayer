@@ -22,10 +22,12 @@ export interface Prefs {
   off: CardLayer[];
   /** Pinned hands, by card. */
   pins: Record<string, string[]>;
+  /** Lessons and practice games that have their stamp. */
+  done: string[];
 }
 
 const KEY = "mahjongg:prefs";
-const FRESH: Prefs = { words: true, coach: "guide", floor: "auto", calm: false, emblem: null, told: [], off: [], pins: {} };
+const FRESH: Prefs = { words: true, coach: "guide", floor: "auto", calm: false, emblem: null, told: [], off: [], pins: {}, done: [] };
 
 export function parsePrefs(raw: string | null): Prefs {
   try {
@@ -39,9 +41,10 @@ export function parsePrefs(raw: string | null): Prefs {
       told: Array.isArray(x.told) ? x.told.filter((t): t is string => typeof t === "string").slice(0, 60) : [],
       off: Array.isArray(x.off) ? LAYERS.filter((l) => x.off!.includes(l)) : [],
       pins: readPins(x.pins),
+      done: Array.isArray(x.done) ? x.done.filter((t): t is string => typeof t === "string").slice(0, 40) : [],
     };
   } catch {
-    return { ...FRESH, told: [], off: [], pins: {} };
+    return { ...FRESH, told: [], off: [], pins: {}, done: [] };
   }
 }
 

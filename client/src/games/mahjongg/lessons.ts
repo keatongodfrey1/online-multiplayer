@@ -1,0 +1,176 @@
+/**
+ * The lessons, as data: what is said, which tiles lie there, and what counts as done. One idea
+ * at a time, about 15 words. Nothing is ever "wrong": a slip gets its reason and another try.
+ * Everything that claims something about the rules is checked against the engine in the tests.
+ */
+import { MahjonggEngine as M } from "@backbone/shared";
+
+/** "3b" three bam, "3c" crak, "3d" dot, N E W S, G R O, F J. */
+export const T = (s: string): M.Tile[] =>
+  s.split(" ").filter(Boolean).map((x) => {
+    const n = Number(x[0]);
+    if (n && x[1]) return "bcd".indexOf(x[1]) * 9 + n - 1;
+    return { N: M.NORTH, E: M.EAST, W: M.WEST, S: M.SOUTH, G: M.GREEN, R: M.RED, O: M.WHITE, F: M.FLOWER, J: M.JOKER }[x]!;
+  });
+
+export interface Option {
+  /** Groups of tiles, or words. */
+  tiles?: M.Tile[][];
+  label?: string;
+  right: boolean;
+  /** Said when it's tapped: why, or why not. */
+  why: string;
+}
+export type Step =
+  | { kind: "tell"; say: string; tiles?: M.Tile[][]; hand?: string; go: string }
+  /** The winning hand that tips over. */
+  | { kind: "reveal"; say: string; then: string; hand: string; tiles: M.Tile[][] }
+  /** Tap the right tiles. */
+  | { kind: "pick"; say: string; tiles: M.Tile[]; count: number; ok: (picked: M.Tile[]) => boolean; done: string; nudge: string; hand?: string }
+  | { kind: "choose"; say: string; options: Option[]; hand?: string; show?: M.Tile[][] }
+  /** One tile after another goes to its tray. */
+  | { kind: "sort"; say: string; trays: string[]; items: { tile: M.Tile; tray: number; also?: number; why: string }[]; done: string; rack?: M.Tile[] }
+  /** Draw and put down, alone with a prepared wall, until there are four groups and a pair. */
+  | { kind: "little"; say: string }
+  /** The first real hand, at the real table. */
+  | { kind: "table" };
+
+export interface Lesson {
+  id: string;
+  name: string;
+  about: string;
+  /** A tile on its stamp. */
+  stamp: M.Tile;
+  minutes: string;
+  steps: Step[];
+}
+
+const allSame = (t: M.Tile[]) => t.every((x) => x === t[0]);
+
+// ---- the little hand ------------------------------------------------------------------------
+
+/** Four groups of three or more and a pair, with jokers only in the groups. (Not a real card hand: a first taste.) */
+export function groupsAndPair(tiles: readonly M.Tile[]): M.Tile[][] | null {
+  if (tiles.length !== 14) return null;
+  const counts = M.countTiles(tiles);
+  const kinds = [...new Set(tiles)].filter((t) => t !== M.JOKER);
+  for (const pair of kinds.filter((t) => counts[t]! >= 2)) {
+    const left = [...counts];
+    left[pair]! -= 2;
+    const rest = kinds.filter((t) => left[t]! > 0);
+    if (rest.length > 4 || rest.length + Math.floor(left[M.JOKER]! / 3) < 4) continue;
+    const short = rest.reduce((n, t) => n + Math.max(0, 3 - left[t]!), 0);
+    if (short > left[M.JOKER]!) continue;
+    let jokers = left[M.JOKER]!;
+    const groups = rest.map((t) => {
+      const add = Math.max(0, 3 - left[t]!);
+      jokers -= add;
+      return [...Array<M.Tile>(left[t]!).fill(t), ...Array<M.Tile>(add).fill(M.JOKER)];
+    });
+    if (groups.length === 4) groups[0]!.push(...Array<M.Tile>(jokers).fill(M.JOKER));
+    return [...groups, [pair, pair]];
+  }
+  return null;
+}
+/** How many tiles it still needs. */
+export function littleAway(tiles: readonly M.Tile[]): number {
+  const counts = M.countTiles(tiles);
+  const kinds = [...new Set(tiles)].filter((t) => t !== M.JOKER);
+  let best = 14;
+  for (const pair of kinds) {
+    const have = Math.min(2, counts[pair]!);
+    const sizes = kinds.map((t) => Math.min(3, counts[t]! - (t === pair ? have : 0))).sort((a, b) => b - a).slice(0, 4);
+    const missing = 12 - sizes.reduce((n, x) => n + x, 0);
+    best = Math.min(best, 2 - have + Math.max(0, missing - counts[M.JOKER]!));
+  }
+  return best;
+}
+export const LITTLE = {
+  rack: T("2b 2b 2b 5c 5c 7d 7d E E R R 9b J"),
+  /** Good tiles come quickly: this wall is prepared, and the lesson says so. */
+  wall: T("4d 5c 1c N 7d 6b 3d E 8c R S 2c 5c F 4b 9d 7d G E 1d R W 3c 8b"),
+};
+
+// ---- the lessons ------------------------------------------------------------------------------
+
+const FIRST_STEPS = T("3b 3b 3b 4b 4b 4b 5b 5b 5b 6b 6b 6b F F");
+const cut = (t: M.Tile[], ...sizes: number[]) => sizes.map((n, i) => t.slice(sizes.slice(0, i).reduce((a, b) => a + b, 0), sizes.slice(0, i + 1).reduce((a, b) => a + b, 0)));
+/** What the pass lesson holds: a good start toward First Steps, and four strays. */
+export const PASS_RACK = T("F F J 3b 3b 4b 4b 5b 6b 9c N 2d G");
+
+export const LESSONS: Lesson[] = [
+  {
+    id: "win", name: "See a win", about: "What everybody at the table is after.", stamp: M.FLOWER, minutes: "1 minute",
+    steps: [
+      { kind: "reveal", say: "Fourteen tiles on a rack. Is this a winning hand? Tip them over and see.", then: "It is! Three 3s, three 4s, three 5s, three 6s and two flowers. That's exactly one line on the card.", hand: "first-steps", tiles: cut(FIRST_STEPS, 3, 3, 3, 3, 2) },
+      { kind: "tell", say: "The card lists every hand that wins. Four players each try to match one line first. Then you say “mah jongg”.", hand: "first-steps", go: "How do I get there?" },
+      { kind: "tell", say: "You hold 13 tiles. On your turn you take one and put one down. Little by little, your tiles become a hand.", tiles: [T("3b 3b 4b"), T("9c")], go: "Got it" },
+      { kind: "choose", say: "How do you win?", options: [{ label: "By matching one line on the card with 14 tiles", right: true, why: "Yes. Every single tile has to fit that line." }, { label: "By collecting the most tiles", right: false, why: "Everybody always holds 13 between turns. It's about which ones." }, { label: "By getting rid of all your tiles", right: false, why: "You put one down each turn, but you also take one." }] },
+    ],
+  },
+  {
+    id: "tiles", name: "Meet the tiles", about: "Three suits, and the ones without numbers.", stamp: 0, minutes: "2 minutes",
+    steps: [
+      { kind: "tell", say: "Most tiles are numbers, 1 to 9, in three suits. Bam has bamboo sticks, crak has Chinese writing, dot has circles.", tiles: [T("4b"), T("4c"), T("4d")], go: "Let me sort some" },
+      {
+        kind: "sort", say: "Which suit is this one?", trays: ["Bam", "Crak", "Dot"], done: "That's all three suits. There are four of every tile.",
+        items: [{ tile: T("5b")[0]!, tray: 0, why: "Sticks mean bam." }, { tile: T("3d")[0]!, tray: 2, why: "Circles mean dot." }, { tile: T("7c")[0]!, tray: 1, why: "Chinese writing means crak." }, { tile: T("8d")[0]!, tray: 2, why: "Circles mean dot." }, { tile: T("1b")[0]!, tray: 0, why: "Surprise: 1 bam is always a bird, not a stick. Look at the little sign in its corner." }, { tile: T("2c")[0]!, tray: 1, why: "Chinese writing means crak." }],
+      },
+      { kind: "tell", say: "Winds: north, east, west, south. Dragons: green, red and white. The white one is an empty frame, and everybody calls it “soap”.", tiles: [T("N E W S"), T("G R O")], go: "And the last two?" },
+      { kind: "tell", say: "Flowers: eight of them, all the same. And eight jokers, the best tiles in the box.", tiles: [T("F F"), T("J")], go: "Test me" },
+      { kind: "pick", say: "Tap the soap.", tiles: T("G 1d O 8b R"), count: 1, ok: (t) => t[0] === M.WHITE, done: "That's soap, the white dragon. On the card it can also be a zero.", nudge: "Look for the empty frame." },
+      { kind: "pick", say: "Tap the 1 bam.", tiles: T("2b F 1b 1c J"), count: 1, ok: (t) => t[0] === 0, done: "The bird! Beginners often take it for a flower.", nudge: "It isn't a stick. It has feathers." },
+    ],
+  },
+  {
+    id: "groups", name: "Groups and jokers", about: "Pairs, threes and fours, and where a joker may help.", stamp: M.JOKER, minutes: "2 minutes",
+    steps: [
+      { kind: "pick", say: "Hands are made of groups of the same tile. Tap a pair: two exactly alike.", tiles: T("5d 5c 8b 5d R 2c"), count: 2, ok: allSame, done: "A pair. The number and the suit both have to match.", nudge: "Those aren't quite alike. Check the number and the suit." },
+      { kind: "pick", say: "Now three of the same.", tiles: T("6c E 6b E 6c 9d E"), count: 3, ok: allSame, done: "Three of the same. Some people call that a pung.", nudge: "All three have to be exactly alike." },
+      { kind: "tell", say: "A joker can be any tile, but only in a group of three or more. Here it's the third 7 dot.", tiles: [T("7d 7d J")], go: "Only three or more?" },
+      { kind: "choose", say: "You have one joker. Which of these can it finish?", options: [{ tiles: [T("9b"), T("J")], right: false, why: "That would be a pair. Never a joker in a pair: both tiles must be real." }, { tiles: [T("2d 2d 2d"), T("J")], right: true, why: "Yes. With the joker that's four 2 dots." }] },
+      { kind: "choose", say: "And here?", options: [{ tiles: [T("R"), T("J J")], right: true, why: "Yes! One real tile and two jokers is fine for a group of three." }, { tiles: [T("N E W"), T("J")], right: false, why: "North, East, West, South are four single tiles, not a group. No jokers there." }] },
+    ],
+  },
+  {
+    id: "little", name: "A little hand", about: "Draw, put down, win. No card yet.", stamp: 18, minutes: "3 minutes",
+    steps: [
+      { kind: "tell", say: "Your first hand, just you and the wall. Make four groups of three and one pair, any you like. That isn't a real card hand, only a first taste.", tiles: [T("2b 2b 2b"), T("E E E"), T("7d 7d J"), T("5c 5c 5c"), T("R R")], go: "Deal me in" },
+      { kind: "little", say: "Tap the wall for a tile. Then put down the one that helps you least." },
+      { kind: "tell", say: "That's the heart of the game: take one, put one down, get a little closer. At the table, three others do the same.", go: "On to the card" },
+    ],
+  },
+  {
+    id: "line", name: "Read one line", about: "The secret language of the card.", stamp: M.WHITE, minutes: "2 minutes",
+    steps: [
+      { kind: "choose", say: "This is one line: 14 tiles. What could FF be?", hand: "leapfrog", options: [{ tiles: [T("F F")], right: true, why: "F is a flower, so FF is two flowers." }, { tiles: [T("4b 4b")], right: false, why: "Numbers are written as numbers. F is for flower." }] },
+      { kind: "choose", say: "222 and 666 have the same line underneath. The same line means the same suit. Which fits?", hand: "leapfrog", options: [{ tiles: [T("2b 2b 2b"), T("6d 6d 6d")], right: false, why: "Bam and dot are different suits. These two must be the same." }, { tiles: [T("2c 2c 2c"), T("6c 6c 6c")], right: true, why: "Both crak. Bam and bam, or dot and dot, would be fine too." }] },
+      { kind: "choose", say: "444 and 888 have another line, so another suit. Your 2s and 6s are crak. Which 4s can you use?", hand: "leapfrog", options: [{ tiles: [T("4c 4c 4c")], right: false, why: "Crak is taken by the 2s and 6s. A different line needs a different suit." }, { tiles: [T("4d 4d 4d")], right: true, why: "Dots. Bams would work as well, if the 8s are bams too." }] },
+      { kind: "choose", say: "This line says “any 4 numbers in a row”. So the numbers are an example. Which would match?", hand: "first-steps", options: [{ tiles: [T("5d 5d 5d"), T("6d 6d 6d"), T("7d 7d 7d"), T("8d 8d 8d"), T("F F")], right: true, why: "5, 6, 7, 8 is four in a row, all in one suit." }, { tiles: [T("1d 1d 1d"), T("3d 3d 3d"), T("5d 5d 5d"), T("7d 7d 7d"), T("F F")], right: false, why: "1, 3, 5, 7 skips numbers. In a row means no gaps." }] },
+      { kind: "choose", say: "The X or C at the end tells you about calling. C means concealed. What do you think that is?", hand: "quiet-steps", options: [{ label: "Keep it hidden: call only the very last tile", right: true, why: "Right. With an X you may also take tiles others put down for your groups." }, { label: "You may call as often as you like", right: false, why: "That's closer to X. Concealed means hidden." }] },
+      { kind: "tell", say: "The number after it is what the hand is worth. And that's a whole line read. At the table, tap any line and it's explained.", hand: "leapfrog", go: "I can read!" },
+    ],
+  },
+  {
+    id: "pass", name: "The first pass", about: "Before the game, everybody trades tiles.", stamp: M.EAST, minutes: "2 minutes",
+    steps: [
+      { kind: "tell", say: "Before anyone draws, everybody passes three tiles to the right, then across, then left. It's called the Charleston, like the dance.", tiles: [T("9c N 2d")], go: "What do I pass?" },
+      {
+        kind: "sort", say: "Keep it, or let it go?", trays: ["Keep", "Go"], rack: PASS_RACK, done: "You kept what belongs together. That's all there is to it.",
+        items: [{ tile: M.JOKER, tray: 0, why: "Always keep a joker. The rules don't even let you pass one." }, { tile: M.NORTH, tray: 1, why: "A lonely wind with no friends in this hand." }, { tile: T("4b")[0]!, tray: 0, why: "A pair, right between your 3s and your 5. Keep it." }, { tile: T("9c")[0]!, tray: 1, why: "Your only crak. Nothing here goes with it." }, { tile: M.FLOWER, tray: 0, why: "Two flowers are in many hands. Keep them." }, { tile: T("2d")[0]!, tray: 1, why: "Your only dot, and nothing near it." }],
+      },
+      { kind: "pick", say: "Now pass three to the player on your right.", tiles: PASS_RACK, count: 3, ok: (t) => t.every((x) => T("9c N 2d G").includes(x)), done: "Three strangers gone. At the same moment, three new tiles come from your left.", nudge: "One of those has friends here: flowers, the joker, and bams 3 to 6 belong together." },
+      { kind: "tell", say: "Right, across, left. If everybody likes, three more passes. After that the game begins.", go: "I'm ready" },
+    ],
+  },
+  { id: "hand", name: "Your first real hand", about: "The real table, three gentle computers, and a coach.", stamp: M.RED, minutes: "10 minutes", steps: [{ kind: "table" }] },
+  {
+    id: "real", name: "Ready for a real card", about: "What stays the same, and what's new.", stamp: M.GREEN, minutes: "1 minute",
+    steps: [
+      { kind: "tell", say: "You know the game now. Our small card has 14 hands, our big one 50. They use the same signs, so try the big one when the small one feels easy.", go: "And the official game?" },
+      { kind: "tell", say: "Games with the National Mah Jongg League's rules use the League's own card. It's new every year, and everybody buys their own. The language is the same: F, D, numbers, X and C.", go: "What else is new?" },
+      { kind: "tell", say: "Nobody warns you there. A wrong “mah jongg” ends your hand, and you must say “jokerless” yourself. “Official rules” in this game plays exactly like that.", go: "Good to know" },
+    ],
+  },
+];
+export const lessonAfter = (id: string): Lesson | undefined => LESSONS[LESSONS.findIndex((l) => l.id === id) + 1];

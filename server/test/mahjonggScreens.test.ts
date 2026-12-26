@@ -154,7 +154,7 @@ describe("mah jongg, the table on the screen", () => {
 
   it("reads what a device remembers without trusting it", () => {
     assert.equal(parsePrefs("not json").coach, "guide");
-    assert.deepEqual(parsePrefs('{"words":false,"emblem":5,"floor":"up","told":[1,"dots"]}'), { words: false, coach: "guide", floor: "auto", calm: false, emblem: null, told: ["dots"], off: [], pins: {} });
+    assert.deepEqual(parsePrefs('{"words":false,"emblem":5,"floor":"up","told":[1,"dots"]}'), { words: false, coach: "guide", floor: "auto", calm: false, emblem: null, told: ["dots"], off: [], pins: {}, done: [] });
   });
 
   it("keeps at most two pins a card, and only real layers", () => {

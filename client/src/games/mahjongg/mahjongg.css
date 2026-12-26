@@ -433,3 +433,58 @@ body:has(.mj) .overlay-box button.primary { border-image-source:url(/games/mahjo
 /* A long question makes its paper grow, never spill. */
 .mj .tight .note { padding-top:6px;padding-bottom:7px }
 .mj .tight .note .ln button { min-height:21px }
+/* ---- lessons ---- */
+.mj .postcard { position:absolute;left:50%;top:50%;translate:-50% -50%;width:min(860px,calc(100% - 20px));max-height:calc(100% - 16px);display:flex;isolation:isolate;filter:drop-shadow(0 16px 24px #3b210c66) }
+.mj .postcard::before { content:"";position:absolute;inset:0;z-index:-1;border:52px solid transparent;border-image:url(/games/mahjongg/panel.webp) 100 fill/52px stretch }
+.mj .postcard h1 { font:italic 500 clamp(34px,6vmin,50px)/1.05 var(--display);color:var(--coraldeep);text-align:center }
+.mj .postcard .lead { text-align:center;margin-top:4px }
+.mj .postcard h2 { font:italic 500 27px/1.1 var(--display);margin:18px 0 6px;text-align:center }
+.mj .stamps { display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:0 26px;margin-top:10px }
+.mj .stamp { display:flex;align-items:center;gap:13px;text-align:left;min-height:62px;padding:7px 4px;border-bottom:1px solid #b98f4555;--w:32px }
+.mj .stamp>span:nth-child(2) { flex:1 }.mj .stamp b { display:block;font-weight:500 }.mj .stamp small { display:block;font-size:14px;line-height:1.25;color:#5b6a6c }
+.mj .stamp em { font-style:normal;font-size:14px;color:#5b6a6c;white-space:nowrap }
+.mj .stamp.got em { color:var(--coraldeep);font-weight:500;border:1.500px solid;border-radius:50%;width:50px;height:50px;display:grid;place-items:center;transform:rotate(-14deg);opacity:.85 }
+.mj .stamp.next b { color:var(--coraldeep) }
+.mj .lesson { position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;padding:16px 16px 14px;overflow-y:auto;scrollbar-width:none }
+.mj .lesson h1 { font:italic 500 clamp(28px,5vmin,44px)/1.1 var(--display);color:var(--coraldeep);text-align:center;padding:2px 50px;text-shadow:0 0 5px #fffaf0,0 0 16px #fffaf0,0 0 30px #fffaf0 }
+.mj .beads { display:flex;gap:9px;margin-top:8px }
+.mj .beads i { width:9px;height:9px;border-radius:50%;background:#fffaf0;box-shadow:0 0 0 1.500px #b98f45 }.mj .beads .been { background:#b98f45 }.mj .beads .now { background:var(--coral);box-shadow:0 0 0 1.500px #9c392c }
+.mj .board { flex:1 0 auto;width:min(760px,100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(10px,2.400vh,22px);padding:14px 0 }
+.mj .lesson .say { max-width:34em;font-size:19px;line-height:1.36;text-align:center;text-wrap:pretty;padding:10px 20px 11px;border:9px solid transparent;border-image:url(/games/mahjongg/plate.webp) 18 fill/9px stretch;filter:drop-shadow(0 6px 8px #5b3a2038) }
+.mj .tiles { display:flex;flex-wrap:wrap;justify-content:center;gap:12px 16px;--w:clamp(48px,7vmin,64px) }
+.mj .tiles.standing, .mj .tiles.tip { --w:clamp(40px,5.600vmin,60px) }.mj .tiles.standing { gap:8px 2px }
+.mj .tiles .grp { gap:2px }
+.mj .tiles.big { --w:clamp(62px,11vmin,92px) }.mj .tiles.small { --w:clamp(34px,5vmin,46px);gap:7px 3px }
+.mj .tiles .t.lit::after { content:"";position:absolute;inset:-3px;border-radius:9%/7%;box-shadow:0 0 0 2.500px var(--coral) }
+.mj .pickable { gap:12px 6px }.mj .pickable button { padding:2px 1px }.mj .pickable .up .t { transform:translateY(-14%) }
+.mj .pickable .up .t::after { content:"";position:absolute;inset:-1px;border-radius:9%/7.500%;box-shadow:0 0 0 1.500px #c9a14f,0 7px 14px #5b3a2060 }
+.mj .tip .t { animation:mj-tip .6s calc(.1s*var(--k,0)) cubic-bezier(.2,.75,.25,1) backwards;transform-origin:50% 100% }
+.mj .tip .grp:nth-child(2) { --k:1.500 }.mj .tip .grp:nth-child(3) { --k:3 }.mj .tip .grp:nth-child(4) { --k:4.500 }.mj .tip .grp:nth-child(5) { --k:6 }
+.mj .cardline { display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:2px 16px;padding:9px 20px;background:#fffaf0f0;border-radius:4px;box-shadow:0 0 0 1px #b98f4588,0 5px 12px #5b3a2033 }
+.mj .cardline .print { font-size:24px }.mj .cardline small { font-size:15px;color:#5b6a6c }.mj .cardline i { font-style:normal;font-weight:500 }
+.mj .mark .print>span { opacity:.45 }
+.mj .m0 .print>:nth-child(1), .mj .m1 .print>:nth-child(2), .mj .m2 .print>:nth-child(3), .mj .m3 .print>:nth-child(4), .mj .m4 .print>:nth-child(5), .mj .m5 .print>:nth-child(6), .mj .m6 .print>:nth-child(7) { opacity:1;outline:2.500px solid var(--coral);outline-offset:5px;border-radius:3px }
+.mj .answers { display:flex;flex-wrap:wrap;justify-content:center;gap:14px }
+.mj .answer { display:grid;justify-items:center;align-content:center;gap:8px;min-height:54px;padding:10px 20px 12px;font-size:18px;line-height:1.25;border:9px solid transparent;border-image:url(/games/mahjongg/plate.webp) 18 fill/9px stretch;filter:drop-shadow(0 5px 7px #5b3a2045);--w:44px;transition:opacity .3s;max-width:360px }
+.mj .answer .tiles { --w:clamp(32px,5vmin,44px);gap:8px 12px }
+.mj .answer.no { opacity:.42 }.mj .answer.right { box-shadow:0 0 0 2.500px var(--coral);border-radius:9px }.mj .answer:disabled { cursor:default }
+.mj .told { max-width:32em;min-height:48px;text-align:center;font-size:18px;line-height:1.35;padding:4px 16px;border-radius:14px;background:#fffaf0d9 }.mj .told.good { color:var(--coraldeep);font-weight:500 }
+.mj .trays { display:flex;flex-wrap:wrap;justify-content:center;gap:12px 18px }.mj .trays .btn { min-width:104px;height:48px }.mj .trays .btn::before { border-image-width:0 24px }
+.mj .lesson .foot { flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px 16px;min-height:52px }
+.mj .lesson .foot .lead { padding:2px 12px;border-radius:12px;background:#fffaf0cc }
+.mj .well { display:grid;place-items:center;min-height:118px }
+.mj .pile { display:grid;justify-items:center;gap:8px;font-weight:500;color:var(--coraldeep) }.mj .pile .tiles { gap:2px;animation:mj-breathe 2.600s ease-in-out infinite }
+.mj .rackrow { gap:6px 2px;--w:clamp(38px,5.600vmin,54px) }
+.mj .finished { justify-content:center;gap:18px }.mj .finished h1 { font-size:clamp(44px,9vmin,80px) }
+.mj .bigstamp { --w:clamp(74px,14vmin,120px);padding:16px;border-radius:50%;box-shadow:0 0 0 3px var(--coral),inset 0 0 0 1.500px var(--coral);transform:rotate(-7deg);animation:mj-stamp .5s cubic-bezier(.3,.8,.3,1) }
+.mj .bigstamp { aspect-ratio:1;display:grid;place-items:center;width:calc(var(--w)*1.9) }
+@keyframes mj-stamp {from{transform:rotate(6deg) scale(1.5);opacity:0}}
+@media(max-width:480px) { .mj .lesson { padding:12px 10px }.mj .lesson .say { font-size:17.500px;padding:7px 12px 8px }.mj .tiles { gap:10px 11px }.mj .answer { padding:7px 12px 9px }.mj .stamps { grid-template-columns:1fr }.mj .cardline .print { font-size:21px;gap:0 9px } }
+@media(max-height:560px) and (orientation:landscape) {
+.mj .lesson { padding:7px 12px }.mj .lesson h1 { font-size:24px }.mj .beads { margin-top:3px }.mj .board { gap:7px;padding:6px 0;width:min(790px,100%) }.mj .lesson .say { font-size:17px;padding:3px 14px 4px;max-width:44em }.mj .told { min-height:24px;font-size:16px;max-width:44em }
+.mj .tiles.big { --w:52px }.mj .well { min-height:70px }.mj .lesson .foot { min-height:44px }.mj .cardline { padding:4px 16px }.mj .trays .btn { height:42px }.mj .rackrow { --w:46px;flex-wrap:nowrap }.mj .pile .tiles { --w:36px }
+.mj .finished { gap:8px }.mj .finished h1 { font-size:40px }.mj .bigstamp { --w:46px }
+}
+.mj .terrace.on-school::after { background:linear-gradient(#fffaf0e0,#fffaf0b0 20%,#fffaf066 60%,#fffaf033) }
+@media(max-width:480px) { .mj .answer .tiles { --w:36px;gap:6px 9px }.mj .board { gap:10px }.mj .cardline { gap:0 12px;padding:6px 10px } }
+@media(orientation:portrait) and (max-height:600px) { .mj .lesson { padding:8px 8px }.mj .lesson .say { font-size:16.500px;line-height:1.28;padding:3px 9px 4px }.mj .told { font-size:16px;min-height:30px;line-height:1.28 }.mj .board { gap:7px;padding:6px 0 }.mj .answers { gap:8px }.mj .answer { padding:2px 9px 4px;min-height:48px }.mj .answer .tiles { --w:31px;gap:4px 7px }.mj .tiles { --w:44px }.mj .tiles.small { --w:32px }.mj .rackrow { --w:41px }.mj .well { min-height:92px }.mj .lesson .foot { min-height:46px } }
