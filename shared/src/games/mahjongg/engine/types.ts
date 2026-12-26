@@ -71,6 +71,8 @@ export type Action =
   | { type: "DRAW" }
   /** Learning tables: take back your discard while nobody has reacted to it. */
   | { type: "TAKE_BACK" }
+  /** Learning tables: let go of the tile you've just called, before you put one down. */
+  | { type: "UNCALL" }
   /**
    * On your turn, or on a discard. Name the hand (left out: the best one your tiles make).
    * At an Official table a hand without jokers only pays more if you say so.
@@ -205,6 +207,8 @@ export type GameEvent =
   | { type: "DISCARDED"; seat: Seat; tile: Tile }
   | { type: "WAITED"; seat: Seat }
   | { type: "TOOK_BACK"; seat: Seat; tile: Tile }
+  /** Let a called tile go after all: the group goes back into the rack, and the others may still have the tile. */
+  | { type: "UNCALLED"; seat: Seat; from: Seat; tile: Tile; exposure: number }
   | { type: "CALLED"; seat: Seat; from: Seat; tile: Tile; tiles: Tile[]; exposure: number }
   /** Wanted it too, but somebody else had the better right. */
   | { type: "OUTRANKED"; seat: Seat; by: Seat; why: "MAHJONGG" | "NEXT_IN_TURN" }
@@ -254,6 +258,8 @@ export interface CallWindow {
   waits: boolean[];
   /** The next player has already tapped the wall. Hidden: it would show they don't want the tile. */
   drawNext: boolean;
+  /** Somebody has let this tile go after calling it. That works once. */
+  undone: boolean;
 }
 
 export interface Turn {
@@ -268,6 +274,8 @@ export interface Turn {
   wasComplete: boolean;
   /** Has taken back a discard this turn. */
   tookBack: boolean;
+  /** Hidden. After a call at a Learning table: how things were, in case it was a slip. */
+  undo: { window: CallWindow; turn: Omit<Turn, "undo"> } | null;
 }
 
 export interface GameState {

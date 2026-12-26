@@ -148,6 +148,10 @@ function whyNotTurn(view: SeatView, action: Action): Reason | null {
       return no("NOT_NOW", "There's no discard to call right now.");
     case "DRAW":
       return no("NOT_NOW", "You already have 14 tiles. Discard one.");
+    case "UNCALL":
+      if (view.turn.via !== "CALL") return no("NOTHING_TO_CHANGE", "You haven't called a tile this turn.");
+      if (!view.options.safetyNet) return no("TOO_LATE", "At an Official table a call stands once your tiles are on show.");
+      return view.turn.gotJokers ? no("TOO_LATE", "You've swapped a joker since, so the call stands.") : null;
     case "TAKE_BACK":
       return no("TOO_LATE", "The others have already decided about it.");
     default:
@@ -211,7 +215,7 @@ export function exchangeOptions(view: SeatView): Extract<Action, { type: "EXCHAN
   );
 }
 
-const TYPES = ["PASS", "VOTE", "COURTESY", "DISCARD", "CALL", "SKIP", "WAIT", "DRAW", "TAKE_BACK", "MAHJONGG", "CHANGE", "EXCHANGE", "CHALLENGE", "READY"];
+const TYPES = ["PASS", "VOTE", "COURTESY", "DISCARD", "CALL", "SKIP", "WAIT", "DRAW", "TAKE_BACK", "UNCALL", "MAHJONGG", "CHANGE", "EXCHANGE", "CHALLENGE", "READY"];
 
 /** Rebuild an action from anything a client sent; null if it isn't one. */
 export function parseAction(raw: unknown): Action | null {

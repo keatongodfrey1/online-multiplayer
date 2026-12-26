@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { MahjonggEngine as M, seatViewOf } from "@backbone/shared";
-import { afterCall, aimed, breaksGoal, callFor, choices, goalOf, handsFor, rated, spares, switchTo } from "../../client/src/games/mahjongg/aim.js";
+import { afterCall, aimed, callFor, choices, goalOf, handsFor, rated, setsBack, spares, switchTo, usedUp } from "../../client/src/games/mahjongg/aim.js";
 import { adviceFrom, question as asks, switchAsk } from "../../client/src/games/mahjongg/coach.js";
 import { lendPins, parsePrefs, pinsOn, setAim } from "../../client/src/games/mahjongg/prefs.js";
 import { firstTime } from "../../client/src/games/mahjongg/firsts.js";
@@ -138,7 +138,7 @@ describe("mah jongg lessons", () => {
       lendPins(false);
       assert.deepEqual([s.result?.win?.seat, s.result?.win?.handId], [0, aim]);
       for (const a of ["PASS", "VOTE", "COURTESY", "DRAW", "DISCARD", "CALL", "EXCHANGE", "MAHJONGG"]) assert.ok(did.has(a), a);
-      if (!which) for (const t of ["pass", "blind", "vote", "courtesy", "draw", "down", "call", "called", "swap", "dots"]) assert.ok(told.has(t), t);
+      if (!which) for (const t of ["pass", "blind", "vote", "courtesy", "grid", "draw", "down", "call", "called", "swap", "dots"]) assert.ok(told.has(t), t);
     }
     assert.deepEqual([...pinsOn(M.STARTER_CARD)], [], "the lesson's pin ends with the lesson");
   });
@@ -216,7 +216,7 @@ describe("mah jongg lessons", () => {
     const s = M.createGame(["You", "Junie", "Mae", "Otis"], 1, { cardId: M.STARTER_CARD, hands: 1, safetyNet: true });
     const t = T("4b")[0]!;
     const table = (mae: string): M.GameState => ({
-      ...s, phase: "CALL", turn: { ...s.turn, seat: 3 }, discards: [{ seat: 3, tile: t, calledBy: -1 }], window: { from: 3, tile: t, asked: [0, 1, 2], answers: [null, null, null, null], waits: [false, false, false, false], drawNext: false },
+      ...s, phase: "CALL", turn: { ...s.turn, seat: 3 }, discards: [{ seat: 3, tile: t, calledBy: -1 }], window: { from: 3, tile: t, asked: [0, 1, 2], answers: [null, null, null, null], waits: [false, false, false, false], drawNext: false, undone: false },
       seats: s.seats.map((x, i) => ({ ...x, exposures: [], rack: i === 1 ? T("4b 4b F F 3b 3b 5b 5b 6b 9d N 2c 1c") : i === 2 ? T(mae) : x.rack })),
     });
     const by = (g: M.GameState, maeSays: M.Action): number => {
@@ -271,11 +271,60 @@ describe("mah jongg lessons", () => {
     s.seats[0]!.rack = T("3b 3b 3b 4b 4b 4b 5b 5b 5b 6b 6b F F 9d");
     const view = M.viewOf(s, 0);
     assert.deepEqual([goalOf(view)!.name, goalOf(view)!.away], ["First Steps", 1]);
-    assert.equal(breaksGoal(view, M.FLOWER), "First Steps");
-    assert.equal(breaksGoal(view, T("9d")[0]!), null);
-    assert.equal(breaksGoal(view, T("6b")[0]!), null, "a joker could stand in for that one");
+    // Before you've chosen, only the lessons ask; then any table with a coach does.
+    assert.equal(setsBack(view, M.FLOWER), null);
+    assert.match(setsBack(view, M.FLOWER, true)!, /^First Steps needs your flower\. Without it, you'd be two to go instead of one\. No joker can stand in/);
+    assert.equal(setsBack(view, T("9d")[0]!, true), null);
+    lendPins(true);
+    setAim(M.STARTER_CARD, "first-steps");
+    assert.match(setsBack(view, T("6b")[0]!)!, /two to go instead of one\. You may still/, "a joker could stand in for that one");
+    lendPins(false);
     s.seats[0]!.rack = T("3b 3b 3b 4b 4b 4b 5b 5b 5b 6b 6b 6b F");
     assert.equal(howClose(s), "You were one tile away from First Steps: you still needed a flower (for a pair or a single, so no joker).");
+  });
+
+  it("says why this spare tile goes first, with reasons that hold", () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed < 40; seed++) {
+      let s = M.createGame(["a", "b", "c", "d"], seed, { cardId: seed % 2 ? M.STARTER_CARD : M.FULL_CARD, hands: 1, safetyNet: true });
+      for (let i = 0; i < 260 && s.phase !== "HAND_OVER"; i++) {
+        if (M.canSettle(s)) {
+          s = M.settle(s);
+          continue;
+        }
+        const seat = M.waitingFor(s)[0]!;
+        const v = M.viewOf(s, seat);
+        let action = M.botAction(s, seat, "medium");
+        if (action.type === "PASS" || (action.type === "DISCARD" && i % 5 === 0)) {
+          const a = aimed(v, { action, why: "" });
+          assert.equal(M.whyNot(v, a.action), null);
+          assert.ok(a.why.length < 235, `${a.why.length} ${a.why}`);
+          if (a.action.type === "PASS") assert.ok(!M.getCard(v.options.cardId).hands.some((h) => a.why.includes(h.name)), "no hand by name before one is chosen");
+          const out = a.why.match(/(\w+) are out already/);
+          if (out && a.action.type === "DISCARD") assert.equal(v.discards.filter((d) => d.tile === (a.action as { tile: number }).tile && d.calledBy < 0).length, M.NUMBER_WORDS.indexOf(out[1]!.toLowerCase()));
+          const could = a.why.match(/Neither does (.+?), which could still use your (.+?)\./);
+          if (could && a.action.type === "DISCARD") {
+            const o = rated(v).find((x) => x.hand.name === could[1])!;
+            assert.ok(!spares(o, v.rack).some((t) => M.tileName(t) === could[2]) && spares(o, v.rack).includes(a.action.tile));
+          }
+          for (const [k, re] of Object.entries({ could: /Neither does/, out: /out already/, safer: /could help/, together: /belong together/, none: /None of your other/ })) if (re.test(a.why)) seen.add(k);
+          action = a.action;
+        }
+        const r = M.act(s, seat, action);
+        assert.ok(r.ok);
+        s = r.state;
+      }
+    }
+    assert.deepEqual([...seen].sort(), ["could", "none", "out", "safer", "together"]);
+  });
+
+  it("tells you when your hand gets harder through no fault of yours", () => {
+    const goal = goalOf(at("F F 3b 3b 3b 4b 4b 4b 5b 5b 6b 9d N 2c"))!;
+    assert.equal(usedUp(goal, goal.away), "");
+    assert.match(usedUp({ ...goal, away: 5 }, 4), /^First Steps is five to go now, not four: tiles you were hoping for are used up\.$/);
+    // Three 6 bams on the table: only jokers can fill that group now.
+    const dry = goalOf(at("F F 3b 3b 3b 4b 4b 4b 5b 5b 6b 9d N 2c", { discards: [1, 2, 3].map((seat) => ({ seat, tile: T("6b")[0]!, calledBy: -1 })) }))!;
+    if (dry.name === "First Steps") assert.match(usedUp(dry, dry.away), /^First Steps: only a joker can finish the 6 bams now\.$/);
   });
 
   it("practice and lessons keep their stamps apart", () => {

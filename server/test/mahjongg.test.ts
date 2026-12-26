@@ -159,6 +159,36 @@ describe("mah jongg room", function () {
     (room as any).afterChange();
   }
 
+  it("a called tile can be let go again at a learning table, and your own discard lies there longer", async () => {
+    const { room, people, refused } = await start(["Ann", "Ben", "Cat", "Dan"], { safetyNet: true });
+    const [ann, ben] = people;
+    const d9 = dot(9);
+    setTable(room, [[d9], [d9, d9]]);
+    act(ann, { type: "DISCARD", tile: d9 });
+    await until(() => see(ben).asked && see(ben).phase === "CALL");
+    act(ben, { type: "CALL", tiles: [d9, d9] });
+    await until(() => see(ben).phase === "TURN" && see(ben).seats[1]!.exposures.length === 1);
+    act(ben, { type: "UNCALL" });
+    await until(() => room.engine!.seats[1]!.exposures.length === 0);
+    await until(() => room.engine!.phase === "DRAW" && room.engine!.turn.seat === 1);
+    assert.equal(room.engine!.seats[1]!.rack.filter((t) => t === d9).length, 2);
+    assert.ok([...st(ann).events].some((e) => e.data.includes("UNCALLED")));
+    assert.deepEqual(refused[1], []);
+    for (const p of people) await p.leave();
+  });
+
+  it("nobody's own discard at a learning table goes on before there was time to take it back", async () => {
+    const { room, people } = await start(["Ann", "Ben", "Cat", "Dan"], { safetyNet: true });
+    const d9 = dot(9);
+    room.beatMs = 60;
+    setTable(room, [[d9]]);
+    const t0 = Date.now();
+    act(people[0], { type: "DISCARD", tile: d9 });
+    await until(() => room.engine!.phase === "DRAW");
+    assert.ok(Date.now() - t0 >= 60 * room.slipBeats - 15, `${Date.now() - t0} ms`);
+    for (const p of people) await p.leave();
+  });
+
   it("one person and three computers play a whole match; the browser sees exactly its own SeatView", async () => {
     const { room, people: [ann], refused } = await start(["Ann"], { hands: 4, cardId: "first-light", level: "medium" });
     assert.equal(st(ann).seats.length, 4);

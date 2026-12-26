@@ -5,11 +5,12 @@ import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import type { TitleScreenContext } from "../../framework/GameView.js";
 import { CardPaper, printed, turnTo, watchFolds } from "./cardPaper.js";
 import { type Choice, chooserHtml, wireReel } from "./chooser.js";
-import { row, terrace, topBar } from "./front.js";
+import { paper, row, terrace, topBar } from "./front.js";
 import { prefs, setPrefs } from "./prefs.js";
 import { School } from "./school.js";
 import { keptTable, keptTables, type Plan, planTable } from "./saves.js";
-import { btn, round } from "./scene.js";
+import { fetchAhead, upright } from "./people.js";
+import { ART, btn, round } from "./scene.js";
 import { helpSheet } from "./sheets.js";
 import { tileHtml } from "./tiles.js";
 
@@ -45,15 +46,15 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
   const alert = () => `<p class="oops" role="alert">${escapeHtml(error)}</p>`;
   const menu = (): Choice[] => [
     ...(kept ? [{ id: "open", name: "Your table is still set", text: escapeHtml(kept.label), art: row([28, 30, 29, 27]), go: "Sit down again" }] : []),
-    { id: "learn", name: "Teach me", text: prefs().done.length ? "Your postcard with the lessons, and little games to practise." : "Never played? Start here: short lessons, then a first hand with a coach.", art: row([0, 13, 22]), go: prefs().done.length ? "Go on learning" : "Teach me" },
-    { id: "table", name: "Set a table", text: "With friends, with three computers, or some of each.", art: row([34, 35, 32, 31]), go: "Set a table" },
-    { id: "join", name: "Join a friend", text: "They have a code of four letters.", art: row([27, 28, 29, 30], 42), go: "I have a code" },
+    { id: "learn", name: "Teach me", text: prefs().done.length ? "Your postcard with the lessons, and little games to practise." : "Never played? Start here: short lessons, then a first hand with a coach.", art: `<span class="stamped">${paper("postcard", 142, 100)}${tileHtml(33, { face: "p", quiet: true })}</span>`, go: prefs().done.length ? "Go on learning" : "Teach me" },
+    { id: "table", name: "Set a table", text: "With friends, with three computers, or some of each.", art: paper("place_card", 158, 105), go: "Set a table" },
+    { id: "join", name: "Join a friend", text: "They have a code of four letters.", art: paper("invitation", 104, 115), go: "I have a code" },
     { id: "card", name: "Look at the cards", text: "Every hand you can win with. Tap a line, and it's explained.", art: `<span class="lines3">${M.getCard(M.STARTER_CARD).hands.slice(0, 3).map((h) => printed(h)).join("")}</span>`, go: "Open the card" },
   ];
   const PAGES: Record<Page, () => string> = {
-    title: () => `<main class="hello"><h1>Mah Jongg</h1><div class="orn"></div>${row([33, 0, 34, 32, 31], 58)}${btn("in", "Sit down", "main")}${alert()}<p class="fine">Our own game and our own cards. Not affiliated with the National Mah Jongg League.</p></main>${topBar("Back to the arcade", false)}`,
+    title: () => `<main class="hello front1"><div class="name1"><h1>Mah Jongg</h1><div class="orn"></div></div>${row([33, 0, 34, 32, 31], 54)}${btn("in", "Sit down", "main")}${alert()}<p class="fine">Our own game and our own cards. Not affiliated with the National Mah Jongg League.</p></main>${topBar("Back to the arcade", false)}`,
     menu: () => `${chooserHtml("What brings you here?", menu(), "wish", `${alert()}<button type="button" class="iam" data-go="rename">${name ? `${prefs().emblem === null ? "" : tileHtml(prefs().emblem!, { face: "p", quiet: true })}<span>You are <b>${escapeHtml(name)}</b></span>` : "<span>Your name</span>"}</button>`)}${topBar("Back to the arcade")}`,
-    name: () => `<form class="paperform"><h1>Your place card</h1><label for="mj-name">Your name</label>
+    name: () => `<form class="paperform"><div class="namecard"><img src="${ART}/place_card.webp" alt="" width="246" height="163"><b>${escapeHtml(name)}</b></div><label for="mj-name">Your name</label>
         <input id="mj-name" name="name" maxlength="${NICKNAME_MAX_LENGTH}" autocomplete="off" value="${escapeAttr(name)}">
         <p id="mj-em">Your tile</p><div class="emblems" role="group" aria-labelledby="mj-em">${MAHJONGG_EMBLEMS.map((t) => `<button type="button" data-go="emblem" data-v="${t}" aria-pressed="${t === prefs().emblem}" aria-label="${M.tileName(t)}">${tileHtml(t, { face: "p", quiet: true })}</button>`).join("")}</div>
         ${alert()}<button type="submit" class="btn main">${wish ? "Go on" : "That's me"}</button></form>${topBar("Back")}`,
@@ -65,10 +66,10 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
 
   const show = (to: Page): void => {
     page = to;
-    const paper = (inner: string, broad = false) => `<div class="sheet ${broad ? "broad" : ""}"><div role="dialog" aria-modal="true" aria-label="Paper on the table"><div class="paper">${inner}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>`;
+    const sheetOf = (inner: string, broad = false) => `<div class="sheet ${broad ? "broad" : ""}"><div role="dialog" aria-modal="true" aria-label="Paper on the table"><div class="paper">${inner}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>`;
     const [top, side] = [el.querySelector(".paper")?.scrollTop ?? 0, el.querySelector(".folds")?.scrollLeft ?? 0];
     const which = `<nav class="tabs">${[M.STARTER_CARD, M.FULL_CARD].map((id) => `<button type="button" class="opt" data-go="whichcard" data-v="${id}" aria-pressed="${id === cardId}">${M.getCard(id).name.replace(/^The | Card$/g, "")}</button>`).join("")}</nav>`;
-    el.innerHTML = terrace(to) + PAGES[to]() + (cardId ? paper(which + card.html().replace(/^<h2>.*?<\/h2>/, ""), true) : "") + (help ? `<div class="sheet"><div role="dialog" aria-modal="true" aria-label="Quick help"><div class="paper">${helpSheet(help)}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>` : "");
+    el.innerHTML = terrace(to) + PAGES[to]() + (cardId ? sheetOf(which + card.html().replace(/^<h2>.*?<\/h2>/, ""), true) : "") + (help ? `<div class="sheet"><div role="dialog" aria-modal="true" aria-label="Quick help"><div class="paper">${helpSheet(help)}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>` : "");
     if (to === "menu") reel = wireReel(el, kept && !wish ? "open" : wish || lastWish());
     if (cardId) {
       el.querySelector(".paper")!.scrollTop = top;
@@ -172,7 +173,10 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
   el.addEventListener("input", (ev) => {
     const input = ev.target as HTMLInputElement;
     if (input.id === "mj-code") code = input.value = input.value.toUpperCase().replace(/[^A-Z]/g, "");
-    else name = input.value.trim();
+    else {
+      name = input.value.trim();
+      el.querySelector(".namecard b")!.textContent = name;
+    }
   });
   el.addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -195,6 +199,8 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
   };
   document.addEventListener("keydown", onKey);
   show(page);
+  // What comes next: the table from my chair, and who sits there.
+  fetchAhead("junie", "mae", "otis", "postcard", "invitation", "place_card", upright() ? "terrace_ipad" : "terrace_wide");
   return () => {
     closed = true;
     school?.close();

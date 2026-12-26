@@ -89,12 +89,14 @@ export function plan(W: number, H: number): Plan {
     const st = Math.max(38.5, mw * 1.25 + 11);
     const far = Math.min(66, 74 * k);
     const a = far - mw * 1.25 + 8;
+    // This painting's table starts at 25% of its height. Close enough that the used tiles all lie on the cloth, not over the plants.
+    const lowH = Math.max((H - far) / 0.75, (W * 1.78) / 2.2);
     const half = W * 0.49;
     const nh = 48;
     const ny = y - nh - 9;
     const fh = ny - far - 14;
     return {
-      ...base, gap: small ? 1.5 : 3, far, bg: { h: 440 * k, y: far - 74 * k }, w, rows: 1, rack: [0, y], mw,
+      ...base, gap: small ? 1.5 : 3, far, bg: { h: lowH, y: far - lowH * 0.25 }, w, rows: 1, rack: [0, y], mw,
       seats: { 2: { x: 12, y: a, at: "left" }, 3: { x: 12, y: a + st, at: "left" }, 1: { x: 12, y: a + st * 2, at: "left" } },
       floor: [half + 8, far + 6, W - half - 18, fh], fw: Math.min(23, fh / 4 / 1.42), mine: [16, a + st * 3 + 4], mineW: mw,
       note: [17, ny, W * 0.5 - 22, nh], acts: [W * 0.5 + 4, ny + 2, W * 0.5 - 16, 44], live: { x: half + (W - half) / 2, y: far + (ny - far) / 2, w: 58 },
