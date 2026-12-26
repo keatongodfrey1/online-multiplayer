@@ -24,10 +24,10 @@ export function settingsRows(ask: "all" | "helpful" | null, loosePossible: boole
     ${row("Calmer movement", yesNo("calm", p.calm))}`;
 }
 
-export function menuSheet(state: MahjonggState, me: MahjonggPlayer | undefined, loosePossible: boolean): string {
+export function menuSheet(state: MahjonggState, me: MahjonggPlayer | undefined, loosePossible: boolean, secretName = ""): string {
   const { hands, safetyNet, cardId } = state.config;
   const saves = me?.isHost && state.canSave ? btn("save", "Save this game") : "";
-  return `<h2>The table</h2><p>${escapeHtml(M.findCard(cardId)?.name ?? "")}, ${safetyNet ? "learning table" : "official rules"}, hand ${state.hand} of ${hands}. Code ${escapeHtml(state.roomCode)}.</p>
+  return `<h2>The table</h2><p>${escapeHtml(secretName || (M.findCard(cardId)?.name ?? ""))}, ${safetyNet ? "learning table" : "official rules"}, hand ${state.hand} of ${hands}. Code ${escapeHtml(state.roomCode)}.</p>
     ${settingsRows(me?.ask ?? null, loosePossible, !safetyNet)}
     <div class="row">${btn("pause", "Pause")}${saves}${btn("leave", "Leave the table")}</div>`;
 }

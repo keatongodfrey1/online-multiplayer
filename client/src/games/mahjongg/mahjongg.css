@@ -595,6 +595,24 @@ body:has(.mj) .ask-password .overlay-btns button { white-space:nowrap;min-width:
 .mj .namecard b { font-size:22px }
 .mj .stamped { position:relative;display:block;--w:30px }.mj .stamped>:last-child { position:absolute;right:15px;top:14px;rotate:4deg }
 @media(max-height:600px) { .mj .lesson { padding-top:3px;padding-bottom:3px } }
+
+/* ---- a League card: never its lines, only where to look ---- */
+.mj .league { gap:10px }.mj .league .fine { max-width:none }
+.mj a.link { display:inline-flex;align-items:center }
+.mj .where { display:flex;gap:18px;align-items:flex-start;margin-top:10px }.mj .where p { flex:1;margin:0!important }
+.mj .blank { flex:none;width:104px;padding:9px 10px 11px;display:grid;gap:6px;background:#fffdf6;box-shadow:0 0 0 1px #b98f4588,0 4px 9px #5b3a2033 }
+.mj .blank b { height:7px;width:56%;border-radius:2px;background:#b98f4566 }.mj .blank i { height:6px;border-radius:3px;background:#e9e0cd }.mj .blank .lit { background:var(--coral);box-shadow:0 0 0 2px #fffdf6,0 0 0 3.500px var(--coral) }
+.mj .sheet .told { background:#fffaf0;margin-top:8px }
+body:has(.mj) .overlay-box button { white-space:nowrap;min-width:96px;padding:0 14px 2px }
+body:has(.mj) .overlay-box input:focus-visible { outline:0;border-bottom:3px solid #c4513f }
+.mj .league { width:min(540px,calc(100% - 20px));padding:26px 0 30px;gap:0 }
+.mj .league .paper { flex:0 1 auto;margin:0;padding:10px 46px 12px;display:flex;flex-direction:column;align-items:center;gap:10px }
+.mj .league .paper>* { flex:none;max-width:100% }.mj .league .row { flex:none;margin:6px 20px 0 }
+@media(max-width:480px) { .mj .league .paper { padding:8px 36px 12px } }
+.mj .sheet .pickable { margin-top:14px;justify-content:flex-start }
+
+@media(max-height:560px) and (orientation:landscape) { .mj .league { width:min(680px,calc(100% - 130px));padding:20px 0 22px } }
+@media(max-height:560px) and (orientation:landscape) { .mj .league img { width:120px;height:81px } }
 /* ---- after the third reader ---- */
 .mj .t.lit { z-index:2 }
 /* What is said is a sheet of paper; what can be pressed has a brass edge. */
