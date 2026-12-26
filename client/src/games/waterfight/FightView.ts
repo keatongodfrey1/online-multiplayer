@@ -263,6 +263,8 @@ export class FightView implements GameView, Captions {
     this.room.send(kind === "move" ? WaterFightMsg.MOVE : WaterFightMsg.RESOLVE, payload);
   }
 
+  /** Clears "You got" and "You lost" out of the way of an event. */
+  private putAway: () => void = () => undefined;
   /** Cards only I can see: a peek, or what I just lost or got. */
   private onPeek(p: Peek): void {
     const key = `${p.kind}:${p.ofSeat}:${p.cards.map((c) => c.id).join()}`;
@@ -281,14 +283,23 @@ export class FightView implements GameView, Captions {
     const el = document.createElement("div");
     el.className = `wf-peek ${peek ? "hold hit" : ""} ${p.kind}`;
     el.innerHTML = `<h2 class="wf-ink">${title}</h2><div class="faces">${faces}</div>${peek ? `<p class="wf-strip">Only you can see this.</p>${btn("Got it", "unpeek", { cls: "big" })}` : ""}`;
-    this.el.querySelector(".wf-peek")?.remove();
+    if (peek) this.el.querySelector(".wf-peek")?.remove();
     // Once whatever caused it has been seen.
     const show = (): void => {
       if (!this.el.isConnected) return;
       // An event that costs or brings a card has the middle of the screen first.
-      if (this.over.querySelector(".wf-banner.event")) return void setTimeout(show, 100);
+      if (this.over.querySelector(".wf-banner.event") || (!peek && this.el.querySelector(".wf-peek"))) return void setTimeout(show, 100);
       this.el.appendChild(el);
-      if (!peek) setTimeout(() => el.remove(), 2600);
+      if (peek) return;
+      const since = Date.now();
+      const over = setTimeout(() => el.remove(), 2600);
+      this.putAway = () => {
+        if (!el.isConnected) return;
+        clearTimeout(over);
+        el.remove();
+        // Hardly seen yet: again, once the event is over.
+        if (Date.now() - since < 1500) setTimeout(show, 100);
+      };
     };
     setTimeout(show, peek ? 1500 : 700);
   }
@@ -315,8 +326,10 @@ export class FightView implements GameView, Captions {
     if (!x) return;
     // "Chip attacks You" reads wrong.
     const line = who.replace(/^You (\w+)s\b/, "You $1").replace(/ on You$/, " on you").replace(/attacks You$/, "attacks you").replace(/^You play/, "You play");
-    if (tone === "event")
-      return this.overlay("wf-banner event", `<div class="panel"><img src="${eventPainting(paintingName(kind))}" alt="" draggable="false"><div class="wf-strip"><small>${escapeHtml(line)} ${who === "You" ? "draw" : "draws"} an event</small><b>${escapeHtml(x.name)}</b></div></div><p class="wf-strip">${escapeHtml(x.desc)}</p>`, Math.max(seconds, 1.4));
+    if (tone === "event") {
+      this.putAway();
+      return this.overlay("wf-banner event", `<div class="panel"><img src="${eventPainting(paintingName(kind))}" alt="" draggable="false"></div><div class="wf-strip"><small>${escapeHtml(line)} ${who === "You" ? "draw" : "draws"} an event</small><b>${escapeHtml(x.name)}</b><span>${escapeHtml(x.desc)}</span></div>`, Math.max(seconds, 1.4));
+    }
     const pic = tone === "played" ? cardFace(kind, fighter) : "";
     this.overlay(`wf-banner ${tone}`, `${pic}<div class="wf-strip"><small>${escapeHtml(line)}</small>${tone === "move" ? "" : `<b>${escapeHtml(x.name)}</b>`}<span>${escapeHtml(x.desc)}</span>${more ? `<em>${escapeHtml(more)}</em>` : ""}</div>`, Math.max(seconds, 1.4));
   }

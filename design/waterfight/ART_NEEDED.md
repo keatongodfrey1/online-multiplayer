@@ -14,7 +14,7 @@ the wrong names, and sorts them out.
 | `card_dodge_<fighter>` | the same | That fighter's own Dodge card. Today the importer builds these from the `<fighter>_dodge` pose and the balloon in `dodge_a3_slide_under`. |
 | `card_back` | 5:7, 1024 x 1434 or larger, not transparent, with its own border | Any card seen from behind |
 | `splash_hit`, `splash_miss` | 1024 x 1024 or larger, transparent | The two faces of the splash card: pink for a hit, blue for a miss |
-| `event_<name>` | 3:2, 1536 x 1024 or larger, full scene | A big comic panel. The event's name covers the lower left corner, so keep that part quiet. |
+| `event_<name>` | 3:2, 1536 x 1024 or larger, full scene | A big comic panel. The caption only touches the bottom edge, or the right edge on a phone held sideways. |
 | `word_<name>` | 2048 wide or larger, transparent | Shouted over the fight |
 | `shop_background` | 3:2, 2048 x 1366 or larger, dark | Behind the shop: Defense left, Mischief middle, Attack right. Held upright, only the middle half is shown. |
 

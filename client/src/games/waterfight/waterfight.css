@@ -278,12 +278,18 @@ button.who::after { content: ""; position: absolute; inset: -8px 0; }
 .wf-banner .wf-strip { padding: 0.5em 1.3em 0.65em 1.6em; font-size: clamp(17px, 2.5vmin, 26px); }
 .wf-banner small { display: block; font-size: 1em; color: var(--cyan); } .wf-banner .wf-strip b { display: block; font: 400 1.7em / 1.05 var(--wf-brush); color: var(--yellow); } .wf-banner.note .wf-strip b { font: inherit; font-size: 1.15em; }
 .wf-banner em { display: block; color: var(--yellow); }
-/* An event is a comic panel: the whole painting, its name over the bottom edge, and what it does under it. */
-.wf-banner.event { --pw: min(94vw - 92px, 66vh); display: grid; justify-items: center; width: calc(var(--pw) + 40px); max-width: none; }
-.wf-banner.event .panel { position: relative; width: var(--pw); aspect-ratio: 3 / 2; rotate: -1.5deg; background: var(--ink); padding: 5px; box-sizing: border-box; clip-path: polygon(0 1.5%, 99% 0, 100% 98%, 1% 100%); }
+/* An event is a comic panel: the whole painting, and a caption that only touches its bottom edge. It is as big as
+   the room between the top of the screen and the hand allows. */
+.wf-banner.event { --pw: min(94vw - 92px, (100vh - var(--cw) * 1.4 - 9.4em - 30px) * 1.5, 62vw); font-size: clamp(16px, 2.5vmin, 26px); display: grid; justify-items: center; width: calc(var(--pw) + 60px); max-width: none; }
+.wf-banner.event .panel { width: var(--pw); aspect-ratio: 3 / 2; rotate: -1.5deg; background: var(--ink); padding: 5px; box-sizing: border-box; clip-path: polygon(0 1.5%, 99% 0, 100% 98%, 1% 100%); }
 .wf-banner.event img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.wf-banner.event .panel .wf-strip { position: absolute; left: 0; bottom: 4%; --sc: #5a17a8; padding: 0.15em 1.2em 0.3em 0.9em; }
-.wf-banner.event > .wf-strip { margin: -6px 0 0; padding: 0.35em 1.1em 0.5em; text-align: center; }
+.wf-banner.event .wf-strip { --sc: #5a17a8; margin-top: -0.7em; font-size: 1em; padding: 0.3em 1.4em 0.5em; text-align: center; } .wf-banner.event .wf-strip :is(small, span) { line-height: 1.15; }
+@media (orientation: portrait) { .wf-banner.event { --pw: min(100vw - 92px, 74vh); width: var(--pw); } }
+/* A phone on its side has no height to spare: the caption goes beside the painting. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .wf-over .wf-banner.event { --pw: min(50vw, (100vh - var(--cw) * 1.4 - 34px) * 1.5); left: auto; right: calc(var(--edge-r) + 62px); translate: 0; max-width: none; display: flex; align-items: center; width: max-content; }
+  .wf-banner.event .panel { flex: none; } .wf-banner.event .wf-strip { width: min-content; min-width: 10.6em; box-sizing: border-box; margin: 0 0 2em -0.5em; text-align: left; padding: 0.35em 1em 0.5em; }
+}
 @media (orientation: landscape) { .wf-banner { left: var(--edge-l); translate: 0; top: var(--edge-t); max-width: 46vw; } .wf-banner.event, .wf-banner.note { left: 50%; translate: -50% 0; max-width: 60vw; } }
 @media (orientation: portrait) { .wf-banner { top: var(--edge-t); left: 8px; translate: 0; max-width: calc(100vw - 84px); } }
 .wf-banner.move { top: auto; left: 50%; translate: -50% 0; bottom: calc(var(--edge-b) + var(--cw) * 1.4 + 70px); max-width: 94vw; text-align: center; } @media (orientation: portrait) { .wf-banner.move { bottom: calc(var(--edge-b) + var(--cw) * 1.4 + 140px); } }
@@ -345,8 +351,10 @@ button.who::after { content: ""; position: absolute; inset: -8px 0; }
 .wf-fight:is([data-cinema="1"], [data-cinema="2"]) .wf-tags, .wf-fight[data-cinema="2"] :is(.wf-dock, .wf-corner, .wf-over, .wf-peek:not(.hold)) { opacity: 0; }
 @media (max-height: 500px), (orientation: portrait) and (max-width: 500px) and (max-height: 760px) { .wf-tag:not(.me) .wf-dice { top: 6px; bottom: auto; } }
 /* An event takes the middle of the screen for two seconds. The names behind it step out and are back before any heart changes. */
-.wf-tag { transition: opacity 0.12s; } .wf-fight:has(.wf-banner.event) .wf-tag:not(.me) { opacity: 0; }
-@media (max-height: 500px) { .wf-banner.event { --pw: min(94vw - 92px, 78vh); } }
+.wf-tag { transition: opacity 0.12s; } .wf-fight:not(:has(.wf-dock.live)):has(.wf-banner.event) :is(.wf-tag:not(.me), .wf-say, .wf-acts) { opacity: 0; }
+/* The moment it is your move, the event goes and everything is back. */
+.wf-dock.live ~ .wf-over .wf-banner.event { display: none; }
+.wf-fight:has(.wf-over .wf-banner.event) .wf-dock:not(.live) .wf-hand .wf-card.sel { translate: none; scale: 1; }
 .wf-fight:has(.wf-end) :is(.wf-tags, .wf-dock) { visibility: hidden; }
 @media (orientation: portrait) and (max-width: 500px) {
   .wf-tag:not(.me) .tagbtn { padding-inline: 0.45em; gap: 0 0.4em; max-width: 7em; }
