@@ -5,8 +5,10 @@
  */
 import { MahjonggEngine as M } from "@backbone/shared";
 import { escapeHtml } from "../../framework/dom.js";
+import { choices, goalOf, rated } from "./aim.js";
 import { type Filter, FILTERS, fits, folds, readHand, tilesIn } from "./cardText.js";
 import { type CardLayer, pinsOn, prefs, setPin, setPrefs } from "./prefs.js";
+import { btn } from "./scene.js";
 import { tileHtml } from "./tiles.js";
 
 const LAYERS: readonly [CardLayer, string][] = [["names", "Hand names"], ["tiles", "Real tiles"], ["togo", "How many to go"], ["lines", "Lines under suits"]];
@@ -16,13 +18,16 @@ const INK = ["one", "two", "three"];
 export function printed(hand: Pick<M.HandDef, "printed">, version = 0): string {
   return `<span class="print">${hand.printed[version]!.map((g) => `<span>${g.map((x) => `<b class="${x.suit ? INK["abc".indexOf(x.suit)] : ""}">${x.text}</b>`).join("")}</span>`).join(" ")}</span>`;
 }
-/** Every hand that can still be made, best first. Remembered, because the table asks again with every movement. */
-let last: { key: string; list: M.HandOption[] } = { key: "", list: [] };
-export function rated(view: M.SeatView): M.HandOption[] {
-  const mine = view.seats.map((s) => s.exposures.map((e) => e.tiles.join(".")).join("/")).join("|");
-  const key = [view.options.cardId, view.seat, view.hand, view.rack.join("."), view.discards.length, view.phase === "CALL", mine].join("_");
-  if (key !== last.key) last = { key, list: M.bestHands(view, 99) };
-  return last.list;
+/** A hand with your tiles in it. The pale ones are still missing. */
+const tilesHtml = (o: M.HandOption): string => `<div class="grps mine1">${tilesIn(o).map((g) => `<span class="grp">${g.map((t) => tileHtml(t.tile, { lie: true, cls: t.have ? "" : "miss" })).join("")}</span>`).join("")}</div>`;
+/** After the passing: which hand will it be? */
+export function aimSheet(view: M.SeatView): string {
+  const list = choices(view);
+  const h2 = "<h2>Which hand will you aim for?</h2>";
+  if (!list.length) return `${h2}<p>No hand on the card can be finished with these tiles any more.</p>`;
+  return `${h2}<p>${list.length > 1 ? "These suit your tiles best." : "This one suits your tiles best."} The pale tiles are the ones you still need.</p>${list
+    .map(({ hand: o, why }, i) => `<section class="aim"><div class="aimtop"><h3>${escapeHtml(o.hand.name)}</h3>${btn("aim", "Aim for this one", i ? "" : "main", `data-v="${o.hand.id}" aria-label="Aim for this one: ${escapeHtml(o.hand.name)}"`)}</div>${tilesHtml(o)}<p>${escapeHtml(why)}</p></section>`)
+    .join("")}<p class="also">You may change your mind whenever you like, and nobody else knows.</p>`;
 }
 const toGo = (n: number) => (n ? `${n} to go` : "complete");
 const chip = (go: string, v: string, label: string, on: boolean) => `<button type="button" class="opt" data-go="${go}" data-v="${v}" aria-pressed="${on}">${label}</button>`;
@@ -107,8 +112,11 @@ export class CardPaper {
     const layerRow = this.drawer === "layers" ? `<div class="opts layers" role="group" aria-label="Card help">${LAYERS.filter(([l]) => l !== "togo" || options.length).map(([l, label]) => chip("layer", l, label, !off(l))).join("")}</div><p class="tiny">Take these off one by one, and you'll read any card.</p>` : "";
     if (near) {
       const list = options.filter((o) => fits(o.hand, this.filter, pins));
+      // The hand you chose stays on top: everything else here is measured against it.
+      const goal = goalOf(view!);
+      if (goal?.chosen && list.includes(goal.hand)) list.unshift(...list.splice(list.indexOf(goal.hand), 1));
       const shown = this.filter === "all" ? list.slice(0, 8) : list;
-      return `<h2>${escapeHtml(card.name)}</h2>${tabs}<div class="cardbar"><button type="button" class="link" data-go="filters" aria-expanded="${this.drawer === "filters"}">Show: ${FILTERS.find(([f]) => f === this.filter)![1]}</button>${layers}</div>${layerRow}${this.drawer === "filters" ? `<div class="opts filters" role="group" aria-label="Show">${FILTERS.filter(([f]) => f !== "pinned" || pins.length).map(([f, label]) => chip("filter", f, label, f === this.filter)).join("")}</div>` : ""}<p class="tiny">Best chances first. Tap any line and it's explained in plain words.</p>
+      return `<h2>${escapeHtml(card.name)}</h2>${tabs}<div class="cardbar"><button type="button" class="link" data-go="filters" aria-expanded="${this.drawer === "filters"}">Show: ${FILTERS.find(([f]) => f === this.filter)![1]}</button>${layers}</div>${layerRow}${this.drawer === "filters" ? `<div class="opts filters" role="group" aria-label="Show">${FILTERS.filter(([f]) => f !== "pinned" || pins.length).map(([f, label]) => chip("filter", f, label, f === this.filter)).join("")}</div>` : ""}<p class="tiny">${goal?.chosen ? "Your hand, then the best chances." : "Best chances first."} Tap any line and it's explained in plain words.</p>
         ${shown.map((o) => line(o.hand)).join("") || "<p>None of those can be made with your tiles now.</p>"}<p class="tiny">A hidden hand or one with many pairs stands lower, even with fewer tiles to go: you can't call for those.</p>`;
     }
     const panel = (sections: M.CardSection[]) => `<div class="fold">${sections.map((s) => `<section><h3>${escapeHtml(s.name)}</h3>${s.hands.map(line).join("")}</section>`).join("")}</div>`;
@@ -116,7 +124,7 @@ export class CardPaper {
   }
 
   private tiles(o: M.HandOption): string {
-    return `<div class="grps mine1">${tilesIn(o).map((g) => `<span class="grp">${g.map((t) => tileHtml(t.tile, { lie: true, cls: t.have ? "" : "miss" })).join("")}</span>`).join("")}</div>`;
+    return tilesHtml(o);
   }
   private example(h: M.HandDef): string {
     return `<div class="grps mine1">${h.ways[0]!.groups.map((g) => `<span class="grp">${tileHtml(g.tile, { lie: true }).repeat(g.count)}</span>`).join("")}</div>`;

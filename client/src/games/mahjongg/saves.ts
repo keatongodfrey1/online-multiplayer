@@ -26,7 +26,7 @@ export function keepTable(code: string, save: unknown): boolean {
 }
 
 /** Between the title and the lobby of the room it opens: what the host came for. */
-export type Plan = { do: "learn" } | { do: "table" } | { do: "open"; code: string };
+export type Plan = { do: "table" } | { do: "open"; code: string };
 let next: Plan | null = null;
 export function planTable(p: Plan | null): void {
   next = p;

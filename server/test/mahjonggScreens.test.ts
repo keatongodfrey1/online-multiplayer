@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { MahjonggEngine as M, type MahjonggState } from "@backbone/shared";
-import { adviceFrom, question } from "../../client/src/games/mahjongg/coach.js";
+import { aimed } from "../../client/src/games/mahjongg/aim.js";
+import { adviceFrom, goalIn, question } from "../../client/src/games/mahjongg/coach.js";
 import { CardPaper, pinsHtml } from "../../client/src/games/mahjongg/cardPaper.js";
 import { fits, FILTERS, folds, printedGroup, readHand, tilesIn } from "../../client/src/games/mahjongg/cardText.js";
 import { controlsFor, lineFor, passFrom, passTo } from "../../client/src/games/mahjongg/controls.js";
@@ -83,15 +84,18 @@ describe("mah jongg, the table on the screen", () => {
       for (const seat of M.waitingFor(s)) {
         const view = M.viewOf(s, seat);
         const win = !M.whyNot(view, { type: "MAHJONGG" });
-        const ask = question(view, win);
+        const ask = question(view, win, goalIn(view));
         if (!ask) continue;
         asked++;
         assert.ok(ask.length <= 100, `${ask.length}: ${ask}`);
         const help = M.help(view);
-        const a = adviceFrom(view, help, win);
+        const a = adviceFrom(view, help, win, M.callOptions(view));
         assert.ok(a?.show, view.phase);
         assert.ok(a.why);
-        if (help?.suggestion) assert.equal(M.whyNot(view, help.suggestion.action), null);
+        if (help?.suggestion) {
+          assert.equal(M.whyNot(view, help.suggestion.action), null);
+          assert.equal(M.whyNot(view, win ? help.suggestion.action : aimed(view, help.suggestion).action), null);
+        }
       }
     });
     assert.ok(asked > 20);
@@ -154,7 +158,7 @@ describe("mah jongg, the table on the screen", () => {
 
   it("reads what a device remembers without trusting it", () => {
     assert.equal(parsePrefs("not json").coach, "guide");
-    assert.deepEqual(parsePrefs('{"words":false,"emblem":5,"floor":"up","told":[1,"dots"]}'), { words: false, coach: "guide", floor: "auto", calm: false, emblem: null, told: ["dots"], off: [], pins: {} });
+    assert.deepEqual(parsePrefs('{"words":false,"emblem":5,"floor":"up","told":[1,"dots"]}'), { words: false, coach: "guide", floor: "auto", calm: false, emblem: null, told: ["dots"], off: [], pins: {}, done: [] });
   });
 
   it("keeps at most two pins a card, and only real layers", () => {

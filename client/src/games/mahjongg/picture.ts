@@ -156,3 +156,9 @@ export function seenTiles(p: Picture): number[] {
   for (const s of p.seats) for (const e of s.exposures) for (const t of e.tiles) seen[t]!++;
   return seen;
 }
+
+/** Two or more of one kind are used by now: time to explain the brass dots. */
+export function goneSoon(view: Pick<M.SeatView, "discards">): boolean {
+  const used = M.countTiles(view.discards.filter((d) => d.calledBy < 0).map((d) => d.tile));
+  return used.some((n) => n > 1);
+}

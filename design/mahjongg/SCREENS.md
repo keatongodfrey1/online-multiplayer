@@ -1,6 +1,6 @@
 # Mah Jongg: every screen, and the art it needs
 
-Status, Dec 25, 2026: the owner approved the Palm Terrace sample. **Steps 1 to 3 of "Building it" are built** (`client/src/games/mahjongg/`), with stand-ins for the second art run. The game stays out of the live arcade until steps 1 to 4 are done. Rules for how things look are in `DESIGN.md`; what the server offers is in `shared/src/games/mahjongg/index.ts` on the rules branch.
+Status, Dec 25, 2026: the owner approved the Palm Terrace sample. **Steps 1 to 4 of "Building it" are built** (`client/src/games/mahjongg/`), with stand-ins for the second art run. The game stays out of the live arcade until steps 1 to 4 are done. Rules for how things look are in `DESIGN.md`; what the server offers is in `shared/src/games/mahjongg/index.ts` on the rules branch.
 
 One idea holds it together: **an afternoon at the terrace.** You arrive, you're handed an invitation, you sit down with a place card in front of you, you play while the light changes, and you go home with your score card. Every menu is a piece of 1960s resort stationery lying on that table, never a panel on a page.
 
@@ -159,8 +159,10 @@ How the table works, for whoever continues: the server's events wait in a queue 
 
 The card is `cardPaper.ts` (what you see) and `cardText.ts` (reading a line in plain words, filters, folding; tested against every hand of both cards). Each person takes help off the card layer by layer, and can pin two hands to the top of the table. At official tables the card shows no counts and no "closest". Quick help is in `sheets.ts` and opens on the page for the moment.
 
+The lessons: `lessons.ts` holds everything that's said and what counts as right, `practice.ts` makes questions from real positions, `school.ts` draws them, and `localRoom.ts` runs the first real hand without a server, on the same table. `aim.ts` decides which hand everything is about: the one you pinned, or as long as you have not, the one your tiles suit best. The pin, the card, the coach and the choice after the passing all ask it, so they cannot contradict each other. `firsts.ts` holds the papers that explain something the first time it comes up. `server/test/mahjonggLessons.test.ts` checks every claim against the engine and plays the first hand by the coach's advice. That hand's deal was picked by trying thousands: after the passing two hands are equally close, and a learner who follows the coach wins with either, with a call and a joker swap on the way.
+
 Different from the plan above, on purpose:
-- "Teach me" opens a quiet learning table with the coach until the lessons exist (step 4).
+- Ten lessons and four practice games. "Taking a tile" (calling and joker swaps) became a lesson of its own, and the last one explains points: a first-time reader missed both.
 - A free chair says who will play there, and one choice sets how all of them play. A computer that already sits down can be set by itself.
 - A drawn tile lies in front of you for a moment and then goes on the rack by itself. A tap makes it go at once.
 - Leaving a table alone offers "Keep it for later"; pausing keeps a copy too. It waits first on the menu as "Your table is still set".

@@ -32,7 +32,7 @@ export const corners = (p: Plan): string => round("menu", "menu", "Menu", p.corn
 /** The small line on a place card: what matters most about this player now. */
 function standing(pic: Picture, seat: M.Seat, over: boolean): string {
   const s = pic.seats[seat]!;
-  if (over) return `${s.score < 0 ? `−${-s.score}` : s.score} points`;
+  if (over) return `${s.score < 0 ? `−${-s.score}` : s.score} pts`;
   if (s.dead) return "out";
   if (s.away) return "away";
   if (pic.phase === "CHARLESTON" || pic.phase === "COURTESY" || pic.phase === "VOTE") return s.choosing ? "choosing" : "ready";
@@ -135,7 +135,7 @@ export function floorHtml(p: Plan, pic: Picture, loose: boolean, canDraw: boolea
     const n = seen[t]!;
     return `<span class="ce ${COLOR(t)}" data-cell="${t}" role="img" aria-label="${M.tileName(t)}: ${n} used">${n ? `${tileHtml(t, { lie: true, quiet: true })}<s>${"<i></i>".repeat(Math.min(n, 8))}</s>` : `<u>${LETTER[t] ?? (t % 9) + 1}</u>`}</span>`;
   });
-  return `<div class="floor" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;--w:${p.fw}px;grid-auto-rows:${h / 4}px">${cells.join("")}${wall}</div>`;
+  return `<div class="floor" data-go="used" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;--w:${p.fw}px;grid-auto-rows:${h / 4}px">${cells.join("")}${wall}</div>`;
 }
 
 const slots = new Map<number, { i: number; a: number; b: number; c: number }[]>();

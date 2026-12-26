@@ -7,6 +7,7 @@ import { CardPaper, printed, turnTo, watchFolds } from "./cardPaper.js";
 import { type Choice, chooserHtml, wireReel } from "./chooser.js";
 import { row, terrace, topBar } from "./front.js";
 import { prefs, setPrefs } from "./prefs.js";
+import { School } from "./school.js";
 import { keptTable, keptTables, type Plan, planTable } from "./saves.js";
 import { btn, round } from "./scene.js";
 import { helpSheet } from "./sheets.js";
@@ -33,6 +34,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
   let help = "";
   /** Which card lies open here, to look through ("" = none). */
   let cardId = "";
+  let school: School | null = null;
   const card = new CardPaper(() => ({ cardId, view: null, helped: false }));
   const kept = (ctx.lostCode ? keptTable(ctx.lostCode) : undefined) ?? keptTables()[0];
 
@@ -43,7 +45,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
   const alert = () => `<p class="oops" role="alert">${escapeHtml(error)}</p>`;
   const menu = (): Choice[] => [
     ...(kept ? [{ id: "open", name: "Your table is still set", text: escapeHtml(kept.label), art: row([28, 30, 29, 27]), go: "Sit down again" }] : []),
-    { id: "learn", name: "Teach me", text: "Never played? Start here. A quiet table with a small card, and a coach who explains as you go.", art: row([0, 13, 22]), go: "Teach me" },
+    { id: "learn", name: "Teach me", text: prefs().done.length ? "Your postcard with the lessons, and little games to practise." : "Never played? Start here: short lessons, then a first hand with a coach.", art: row([0, 13, 22]), go: prefs().done.length ? "Go on learning" : "Teach me" },
     { id: "table", name: "Set a table", text: "With friends, with three computers, or some of each.", art: row([34, 35, 32, 31]), go: "Set a table" },
     { id: "join", name: "Join a friend", text: "They have a code of four letters.", art: row([27, 28, 29, 30], 42), go: "I have a code" },
     { id: "card", name: "Look at the cards", text: "Every hand you can win with. Tap a line, and it's explained.", art: `<span class="lines3">${M.getCard(M.STARTER_CARD).hands.slice(0, 3).map((h) => printed(h)).join("")}</span>`, go: "Open the card" },
@@ -90,7 +92,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
     if (joining && code.length !== 4) return go("code");
     show("opening");
     try {
-      const p: Plan = wish === "open" && kept ? { do: "open", code: kept.id } : wish === "learn" ? { do: "learn" } : { do: "table" };
+      const p: Plan = wish === "open" && kept ? { do: "open", code: kept.id } : { do: "table" };
       planTable(joining ? null : p);
       await (joining ? ctx.join(code, name) : ctx.create(name));
     } catch (e) {
@@ -123,11 +125,21 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
         }
         wish = v;
         try {
-          if (v !== "open") localStorage.setItem(LAST, v === "learn" ? "table" : v);
+          if (v !== "open") localStorage.setItem(LAST, v);
         } catch {
           // it opens on "Teach me" again
         }
-        if (v === "learn") setPrefs({ coach: "guide" });
+        if (v === "learn") {
+          el.style.display = "none";
+          const back = (to: () => void) => () => {
+            school?.close();
+            school = null;
+            el.style.display = "";
+            to();
+          };
+          school = new School(root, name, back(() => show("menu")), back(() => ((wish = "table"), void enter())));
+          return;
+        }
         return void enter();
       case "rename":
         wish = "";
@@ -177,6 +189,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
     void enter();
   });
   const onKey = (ev: KeyboardEvent): void => {
+    if (school) return;
     if (ev.key === "Escape") press({ go: help || cardId ? "close" : "back" });
     else if (page === "menu" && !help && !cardId && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) reel.move(ev.key === "ArrowRight" ? 1 : -1);
   };
@@ -184,6 +197,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
   show(page);
   return () => {
     closed = true;
+    school?.close();
     document.removeEventListener("keydown", onKey);
     el.remove();
   };

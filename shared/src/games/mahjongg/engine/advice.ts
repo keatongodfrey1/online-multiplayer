@@ -350,7 +350,7 @@ export function suggestPass(view: SeatView): Suggestion {
   const pass = tiles.slice(0, n);
   const names = listWords(pass.map((t) => countName(t, 1)));
   const why =
-    n === 3 ? `Your best hands need ${names} the least.`
+    n === 3 ? `${names[0]!.toUpperCase()}${names.slice(1)} fit your best hands least.`
     : n === 0 ? "Everything you have is useful. Pass blind: send the arriving tiles straight on."
     : `Your other tiles all help you. Pass ${names} and let ${n === 2 ? "one arriving tile" : "two arriving tiles"} go on unseen.`;
   return { action: { type: "PASS", tiles: pass }, why };

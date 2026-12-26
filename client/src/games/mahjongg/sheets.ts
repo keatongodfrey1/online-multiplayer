@@ -56,8 +56,8 @@ export function swapsSheet(view: M.SeatView): string {
 }
 
 /** Which tiles go with the one you call. */
-export function groupsSheet(title: string, text: string, called: M.Tile, options: readonly M.Tile[][], go: "callwith" | "changeto"): string {
-  return `<h2>${title}</h2><p>${text}</p><div class="stackup">${options.map((o) => `<button type="button" class="choice" data-go="${go}" data-v="${o.join()}" aria-label="${M.NUMBER_WORDS[o.length + 1]}: ${[called, ...o].map(M.tileName).join(", ")}"><span class="grps" style="--w:36px">${group(groupTiles([called, ...o]))}</span></button>`).join("")}</div>`;
+export function groupsSheet(title: string, text: string, called: M.Tile, options: readonly M.Tile[][], go: "callwith" | "changeto", use: (o: readonly M.Tile[]) => string = () => ""): string {
+  return `<h2>${title}</h2><p>${text}</p><div class="stackup">${options.map((o) => `<button type="button" class="choice" data-go="${go}" data-v="${o.join()}" aria-label="${M.NUMBER_WORDS[o.length + 1]}: ${[called, ...o].map(M.tileName).join(", ")}"><span class="grps" style="--w:36px">${group(groupTiles([called, ...o]))}</span><small>${escapeHtml([use(o), o.includes(M.JOKER) ? "uses a joker" : ""].filter(Boolean).join(", "))}</small></button>`).join("")}</div>${options.some((o) => o.includes(M.JOKER)) && options.some((o) => !o.includes(M.JOKER)) ? '<p class="also">Real tiles first: a joker you keep can help somewhere else.</p>' : ""}`;
 }
 
 /** Every sensible way to change the group I called this turn. */
@@ -77,6 +77,14 @@ export function changeOptions(view: M.SeatView): M.Tile[][] {
   return all;
 }
 
+/** What a blind pass does, before it happens. */
+export function blindSheet(own: number): string {
+  const text = own
+    ? `You pass ${M.NUMBER_WORDS[own]} of your own. ${own === 2 ? "One of the new tiles goes" : "Two of the new tiles go"} straight on, and you don't get to see ${own === 2 ? "it" : "them"}.`
+    : "You keep all of your own tiles. The three new ones go straight on to the next player, and you don't get to see them. If you'd rather pass your own, go back and tap them.";
+  return sureSheet("A blind pass?", text, "blindsure", own ? `Pass ${M.NUMBER_WORDS[own]}` : "Send them on");
+}
+
 export function sureSheet(title: string, text: string, go: string, label: string, more = ""): string {
   return `<h2>${title}</h2><p>${text}</p>${more}<div class="row">${btn(go, label, "main")}</div>`;
 }
@@ -94,7 +102,7 @@ export const HELP: Record<string, [string, () => string]> = {
   jokers: ["Jokers", () => `<p><b>Yes:</b> in any group of three or more of the same tile.</p>${t("24 24 35")}<p><b>No:</b> never in a pair, and never for a single tile.</p><p><b>Swap:</b> on your turn, after you take a tile, trade the real tile for a joker showing on any rack, even your own.</p>`],
   card: ["Reading the card", () => `<p>Every winning hand is a line on the card. Yours must match one of them exactly, with all 14 tiles.</p><dl><dt>${ink("222", "one")} ${ink("444", "two")}</dt><dd>Three 2s and three 4s. A different line underneath means a different suit, and you choose which suits.</dd><dt>${ink("111", "one")} ${ink("222", "one")} ${ink("333", "one")}</dt><dd>With “any 3 numbers in a row”, the numbers are only an example: 4, 5, 6 is fine too.</dd><dt>F, D, 0, NEWS</dt><dd>A flower, a dragon, a soap used as zero, and one of each wind.</dd><dt>X and C</dt><dd>X: you may call tiles for its groups, and any last tile for mah jongg. C: keep it hidden, and call only the very last tile.</dd><dt>25, 30, 35</dt><dd>What the hand is worth.</dd></dl><p>Open the card and tap any line: it's explained in plain words.</p>`],
   tiles: ["Tiles", () => `<p><b>Bam</b> has sticks, <b>crak</b> has Chinese writing, <b>dot</b> has rings. Each runs 1 to 9, four of each.</p>${t("0 4 . 9 13 . 18 22")}<p>1 bam is a bird. Each suit has its own dragon: green with bam, red with crak, soap with dot. Soap is also zero.</p>${t("31 32 33 . 34 35")}<p>All 8 flowers are the same. There are 8 jokers, and four of each wind.</p>`],
-  used: ["Used tiles", () => `<p><b>Brass dots</b> beside a used tile show how many of it everyone can see, groups on racks included. Four dots means that tile is gone.</p><p>Look here before you wait for a tile, and before you put one down late in the hand: a tile that's already out is safer.</p>`],
+  used: ["Used tiles", () => `<p><b>Brass dots</b> beside a used tile show how many of it everyone can see, groups on racks included. Four dots means that tile is gone. Flowers and jokers have eight.</p><p>Look here before you wait for a tile, and before you put one down late in the hand: a tile that's already out is safer.</p>`],
   points: ["Points", () => `<ul><li><b>You win on a tile someone put down:</b> that player pays double, the others pay once.</li><li><b>You take the winning tile yourself:</b> everyone pays double.</li><li><b>No jokers in your winning hand:</b> everyone pays double again. With official rules you must say “jokerless”. Hands made only of singles and pairs don't get this.</li><li><b>Nobody wins:</b> nobody pays.</li></ul><p>Points only, never money.</p>`],
   words: ["Table talk", () => `<dl>${[["“Two bam”", "2 bam. Say every tile you put down."], ["“Soap”", "The white dragon."], ["The wall", "The face-down tiles nobody has yet."], ["“Wait”", "Give me a second to think. It isn't a promise."], ["Pung, kong, quint", "Three, four or five of the same tile."], ["Exposure", "A group you called, showing on your rack."], ["Hot tile", "A tile someone probably wants."], ["Wall game", "The tiles ran out and nobody won."]].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl>`],
 };
