@@ -80,8 +80,6 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
   public botDelayMs = 1100;
   /** Every discard lies on the table this long before anything happens to it. */
   public beatMs = 1300;
-  /** A person's own discard at a learning table lies there this many beats, so there's time to take it back. */
-  public slipBeats = 3.2;
   /** How long the table waits for somebody whose connection dropped before playing for them. */
   public awayWaitMs = 15_000;
   /** How long one "wait" holds a discard open. */
@@ -421,16 +419,15 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
     return Math.max(this.askedAt + seconds * 1000, (this.backAt.get(this.seatOrder[seat]!) ?? -Infinity) + this.awayWaitMs);
   }
 
-  /** How long the discard on the table lies there at least. The same whoever could use it, so it tells nothing. */
-  private discardMs(): number {
-    const e = this.engine!;
-    const slip = e.options.safetyNet && e.window && !e.window.undone && !e.turn.tookBack && !this.isComputer(e.window.from);
-    return this.beatMs * (slip ? this.slipBeats : 1);
+  /** A person may still take back the tile they've just put down: a computer draws a little later then. */
+  private mayTakeBack(): boolean {
+    const before = this.engine!.turn.undo?.turn;
+    return !!before && !before.tookBack && !this.isComputer(before.seat);
   }
 
   /** When the game stops waiting for this seat and plays for it, in table time. */
   private actsAt(seat: number): number {
-    const beat = this.engine!.phase === "CALL" ? this.discardMs() : this.engine!.phase === "DRAW" ? this.botDelayMs * 0.4 : this.botDelayMs;
+    const beat = this.engine!.phase === "CALL" ? this.beatMs : this.engine!.phase === "DRAW" ? this.botDelayMs * (this.mayTakeBack() ? 1.2 : 0.4) : this.botDelayMs;
     if (this.isComputer(seat)) {
       // Computers choosing at the same time don't all finish at once.
       const together = this.engine!.phase === "CHARLESTON" || this.engine!.phase === "COURTESY" || this.engine!.phase === "VOTE";
@@ -448,7 +445,7 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
     this.updateStopped();
     if (!this.playing() || this.stoppedAt) return;
     const e = this.engine!;
-    let at = M.canSettle(e) ? this.askedAt + this.discardMs() : Infinity;
+    let at = M.canSettle(e) ? this.askedAt + this.beatMs : Infinity;
     if (at === Infinity) for (const seat of M.waitingFor(e)) at = Math.min(at, this.actsAt(seat));
     if (at < Infinity) this.timer = this.clock.setTimeout(() => this.tick(), Math.max(0, at - this.tableTime()));
   }
@@ -463,7 +460,7 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
     if (this.engine!.phase === "CALL") {
       // All in one go, and nobody hears about it: an answer that shows would tell who can use the tile.
       for (; seat !== undefined; seat = due()) this.playFor(seat);
-      if (!M.canSettle(this.engine!) || now < this.askedAt + this.discardMs()) return this.afterAnswer();
+      if (!M.canSettle(this.engine!) || now < this.askedAt + this.beatMs) return this.afterAnswer();
       this.engine = M.settle(this.engine!);
     } else if (seat !== undefined) this.playFor(seat);
     else return this.schedule();

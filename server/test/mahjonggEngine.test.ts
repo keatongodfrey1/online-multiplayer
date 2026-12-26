@@ -746,11 +746,21 @@ describe("mah jongg drawing, waiting and taking back", () => {
     assert.ok(M.canSettle(s));
   });
 
-  it("a Learning table lets you take back a discard once, before anybody reacts", () => {
+  it("a Learning table lets you take back a discard once, until somebody calls it or the next player draws", () => {
     let s = ok(table([[bam(9)], many(bam(9), 2)]), 0, { type: "DISCARD", tile: bam(9) });
     no(s, 1, { type: "TAKE_BACK" }, "NOT_NOW");
     no(ok(s, 3, { type: "WAIT" }), 0, { type: "TAKE_BACK" }, "TOO_LATE");
-    no(ok(s, 1, { type: "SKIP" }), 0, { type: "TAKE_BACK" }, "TOO_LATE");
+    no(ok(s, 1, { type: "CALL", tiles: many(bam(9), 2) }), 0, { type: "TAKE_BACK" }, "TOO_LATE");
+    // Nobody wanted it, and the next player hasn't drawn yet.
+    const waiting = settle(ok(s, 1, { type: "SKIP" }));
+    assert.deepEqual([waiting.phase, waiting.turn.seat], ["DRAW", 1]);
+    no(waiting, 1, { type: "TAKE_BACK" }, "NOT_NOW");
+    const back = ok(waiting, 0, { type: "TAKE_BACK" });
+    M.assertInvariants(back);
+    assert.deepEqual([back.phase, back.turn.seat, back.turn.via, back.discards.length], ["TURN", 0, "DEAL", 0]);
+    const twice = settle(ok(ok(back, 0, { type: "DISCARD", tile: bam(9) }), 1, { type: "SKIP" }));
+    no(twice, 0, { type: "TAKE_BACK" }, "TOO_LATE");
+    no(ok(waiting, 1, { type: "DRAW" }), 0, { type: "TAKE_BACK" }, "NOT_YOUR_TURN");
     s = ok(s, 0, { type: "TAKE_BACK" });
     assert.deepEqual([s.phase, s.turn.seat, s.discards.length], ["TURN", 0, 0]);
     s = ok(s, 0, { type: "DISCARD", tile: bam(9) });
@@ -931,7 +941,8 @@ describe("mah jongg whole games", () => {
         for (let i = 0; s.phase !== "MATCH_OVER"; i++) {
           assert.ok(i < 6000, "the match never ends");
           const from = s.window?.from ?? -1;
-          if (from >= 0 && M.rand(rng) < 0.05 && !M.actInPlace(s, from, { type: "TAKE_BACK" })) M.assertInvariants(s);
+          const slip = s.phase === "DRAW" ? (s.discards.at(-1)?.seat ?? -1) : from;
+          if (slip >= 0 && M.rand(rng) < 0.05 && !M.actInPlace(s, slip, { type: "TAKE_BACK" })) M.assertInvariants(s);
           else if (s.phase === "TURN" && s.turn.via === "CALL" && M.rand(rng) < 0.1 && !M.actInPlace(s, s.turn.seat, { type: "UNCALL" })) M.assertInvariants(s);
           else if (M.canSettle(s)) M.settleInPlace(s);
           else {

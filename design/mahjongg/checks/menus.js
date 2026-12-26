@@ -11,6 +11,7 @@ await p.evaluate(async()=>{const T=await import('/src/games/mahjongg/titleScreen
  window.PAGES={title:title('title'),menu:title('menu'),error:title('menu',null,'You were removed from the game by the host.'),name:title('menu',()=>click('[data-go=rename]')),help:title('menu',()=>click('[data-go=help]')),code:title('menu',()=>click('.pick[data-id=join] .btn')),
   school:title('menu',()=>click('.pick[data-id=learn] .btn')),look:title('menu',()=>click('.pick[data-id=card] .btn')),look2:title('menu',()=>{click('.pick[data-id=card] .btn');click('[data-v=lantern]');document.querySelectorAll('.linebtn')[2].click()}),
   card:lobby({},page('card')),rules:lobby({},page('rules')),length:lobby({},page('length')),league:lobby({league:true}),alone:lobby({}),four:lobby({people:four}),bots:lobby({people:four,bots:true}),guest:lobby({people:four.slice(0,2),guest:true}),saved:lobby({people:four.slice(0,2),save:'Resuming a saved game (turn 2). Players needed: '+four.join(', ')}),chair:lobby({},()=>click('[data-go=chair]')),bot:lobby({people:four,bots:true},()=>document.querySelectorAll('.mj .place')[1].click()),me:lobby({},()=>click('.s0')),
+  cardbots:()=>{const v=new R.ResultsScreen();v.mount(root,room({people:['Ann','Junie','Mae','Otis'],bots:true,hands:16}),{mySessionId:'p0',leave(){}});return ()=>v.unmount()},
   score:()=>{const v=new R.ResultsScreen();v.mount(root,room({people:four,hands:16}),{mySessionId:'p0',leave(){}});return ()=>v.unmount()}};
  window.show=k=>{close();close=PAGES[k]()}});
 const pages=await p.evaluate(()=>Object.keys(PAGES));
@@ -22,6 +23,7 @@ for(const tag of ALL.filter((_,i)=>i%of===part)){const [w,h]=tag.split('x').map(
    for(const e of seen){const a=R(e);if(a.l<-1||a.t<-1||a.r>innerWidth+1||a.b>innerHeight+1)out.push('OFF '+name(e)+[a.l,a.t,a.r,a.b].map(Math.round))}
    for(let i=0;i<seen.length;i++)for(let j=i+1;j<seen.length;j++){const [x,y]=[seen[i],seen[j]];if(x.contains(y)||y.contains(x))continue;const a=R(x),c=R(y),ox=Math.min(a.r,c.r)-Math.max(a.l,c.l),oy=Math.min(a.b,c.b)-Math.max(a.t,c.t);if(ox>2&&oy>2&&(x.tagName==='BUTTON'||y.tagName==='BUTTON'||y.className.includes?.('place')))out.push(name(x)+' / '+name(y)+' '+Math.round(ox)+'x'+Math.round(oy))}
    for(const e of root.querySelectorAll('.ask,.paperform,.settable,.hello'))if(e.scrollHeight>e.clientHeight+2)out.push('TOO TALL '+e.className+' '+e.scrollHeight+'>'+e.clientHeight);
+   for(const e of root.querySelectorAll('.totals .face'))if(e.offsetHeight>60)out.push('HUGE portrait '+e.offsetHeight);
    for(const e of root.querySelectorAll('.btn'))if(e.offsetParent&&e.offsetHeight<36)out.push('SQUASHED '+name(e));
    for(const e of root.querySelectorAll('.paper'))if(e.scrollWidth>e.clientWidth+1)out.push('TOO WIDE paper');
    return out});

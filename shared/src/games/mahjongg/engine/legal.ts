@@ -37,6 +37,10 @@ export function whyNot(view: SeatView, action: Action): Reason | null {
     case "CALL":
       return whyNotAnswer(view, action);
     case "DRAW":
+      if (action.type === "TAKE_BACK") {
+        if (view.discards[view.discards.length - 1]?.seat !== view.seat || view.turn.seat === view.seat) return no("NOT_NOW", "That isn't your discard.");
+        return view.options.safetyNet ? null : no("TOO_LATE", "At an Official table a tile that's down stays down.");
+      }
       if (action.type !== "DRAW") return no("NOT_NOW", view.turn.seat === view.seat ? "Draw a tile first." : `Wait for ${view.seats[view.turn.seat]!.name} to draw.`);
       return view.turn.seat === view.seat ? null : no("NOT_YOUR_TURN", `It's ${view.seats[view.turn.seat]!.name}'s turn to draw.`);
     case "TURN":

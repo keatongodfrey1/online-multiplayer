@@ -667,6 +667,7 @@ export class TableView implements GameView {
     const tiles = [e.tile, ...e.tiles.slice(1)];
     const start = [this.spot(this.at.live.querySelector(".t")), ...(own ? this.placesOf(tiles.slice(1)).map((i) => this.spot(this.rackTile(i))) : tiles.slice(1).map(() => this.seatSpot(e.seat)))];
     this.speak(e.seat, "I want that");
+    this.set("acts", "");
     await this.motion.wait(own ? 200 : 800);
     this.picked = [];
     this.fresh.clear();
@@ -699,7 +700,8 @@ export class TableView implements GameView {
   private async takeBack(e: Extract<M.GameEvent, { type: "TOOK_BACK" }>): Promise<void> {
     const own = e.seat === this.shown!.me;
     if (own) this.tookBackIn = this.turnKey();
-    const from = this.spot(this.at.live.querySelector(".t"));
+    // It may be among the used tiles already.
+    const from = this.spot(this.at.live.querySelector(".t") ?? this.at.floor.querySelector(`[data-cell="${e.tile}"] .t`));
     this.words = null;
     this.advance(e);
     const place = own ? this.rackTile(this.placesOf([e.tile])[0]!) : null;
@@ -868,10 +870,17 @@ export class TableView implements GameView {
     return rackHtml(this.P, tiles, { picked: this.picked, can: !!this.controls?.pick, words: prefs().words, ribbons });
   }
 
+  /** Is the last tile on the table mine, and can I still have it back? */
+  private maySlip(): boolean {
+    const pic = this.shown!;
+    return this.playing && !pic.official && (pic.phase === "CALL" || pic.phase === "DRAW") && pic.discards.at(-1)?.seat === pic.me && pic.discards.at(-1)!.calledBy < 0 && this.tookBackIn !== this.turnKey();
+  }
+
   private paintActs(): void {
     const c = this.controls;
     const { P } = this;
-    if (!c) return this.set("acts", "");
+    // A slip can be taken back from the moment the tile leaves your hand, also while things still move.
+    if (!c) return this.set("acts", this.maySlip() ? `<div class="acts" ${at(P.acts)}><span class="hint"></span>${btn("takeback", "Take it back")}</div>` : "");
     const pic = this.shown!;
     let hint = c.hint;
     if (pic.live) {
@@ -1145,12 +1154,13 @@ export class TableView implements GameView {
     const b = target.closest<HTMLElement>("[data-go],[data-i],[data-seat]");
     if (this.sheet && !target.closest(".sheet > div")) return this.closeSheet();
     const always = b?.dataset.go && ["menu", "help", "card", "pinned", "cardpage", "line", "filter", "filters", "layers", "layer", "pin", "fold", "used", "idea", "further", "fewer", "keepit", "checkit", "pinplace", "helppage", "close", "pause", "goon", "leave", "leavenow", "keepandleave", "save", "words", "coach", "ask", "floor", "sound", "calm"].includes(b.dataset.go);
+    if (this.playing && b?.dataset.go === "takeback") return this.room.send(MahjonggMsg.ACT, { type: "TAKE_BACK" });
     if (this.playing && !always) {
       this.motion.rush = true;
       this.motion.finish();
       return;
     }
-    if (b?.closest(".acts") && performance.now() - this.newButtons < 500) return;
+    if (b?.closest(".acts") && b.dataset.go !== "takeback" && performance.now() - this.newButtons < 500) return;
     if (b) this.press(b.dataset);
   };
 
