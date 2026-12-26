@@ -28,6 +28,7 @@ export const MARQUEE = { x: 76, y: 80, w: 505, h: 240 };
 export const CABINETS: Cabinet[] = [
   { gameType: "spacechase2", name: "Space Chase", players: "2-6", art: "cabinet_space_chase", attract: "attract_space_chase", clip: true },
   { gameType: "waterfight", name: "Water Fight", players: "2-5", art: "cabinet_water_fight", attract: "attract_water_fight" },
+  { gameType: "mahjongg", name: "Mah Jongg", players: "1-4", art: "cabinet_mahjongg", attract: "attract_mahjongg" },
   { gameType: "perfectpalace", name: "The Perfect Palace", players: "2-6", art: "cabinet_perfect_palace", attract: "attract_perfect_palace" },
   { gameType: "paperio", name: "Paper.io", players: "2-8", art: "cabinet_paper_io", attract: "attract_paper_io" },
   { gameType: "catan", name: "Catan", players: "2-4", art: "cabinet_catan", attract: "attract_catan" },
