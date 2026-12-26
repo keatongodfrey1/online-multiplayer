@@ -600,6 +600,80 @@ body:has(.arc) {
   }
 }
 
+/* ---- the password question, when a friend's code leads to a game that asks for one ----
+   The framework draws the box (framework/password.ts). On the arcade floor it's made of the same
+   painted metal. A game that has its own look (mah jongg) dresses it itself. */
+body:has(.arc):not(:has(.mj)) .ask-password {
+  background: rgba(7, 5, 18, 0.88);
+}
+body:has(.arc):not(:has(.mj)) .ask-password .overlay-box {
+  width: min(92vw, 440px);
+  max-width: none;
+  border: 22px solid transparent;
+  border-image: url("/arcade/plate.png") 34 fill / 22px stretch;
+  border-radius: 0;
+  background: none;
+  padding: 10px 12px 8px;
+  font: 400 21px/1.25 "SC2 Text", system-ui, sans-serif;
+  color: #dbe5f5;
+}
+body:has(.arc):not(:has(.mj)) .ask-password input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 54px;
+  margin-bottom: 14px;
+  border: 2px solid #ffb13d66;
+  border-radius: 4px;
+  background: #06050d;
+  color: #ffb13d;
+  font: 400 26px/1 "SC2 Title", system-ui, sans-serif;
+  text-align: center;
+  caret-color: #ffb13d;
+}
+body:has(.arc):not(:has(.mj)) .ask-password input:focus-visible {
+  outline: 0;
+  border-color: #ffb13d;
+  box-shadow: 0 0 12px rgba(255, 177, 61, 0.45);
+}
+body:has(.arc):not(:has(.mj)) .ask-password button {
+  flex: 0 1 180px;
+  min-width: 0;
+  min-height: 54px;
+  border: 18px solid transparent;
+  border-image: url("/arcade/btn_blank.webp") 46 fill / 18px stretch;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0 4px;
+  font: 400 23px/1 "SC2 Title", system-ui, sans-serif;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #fff;
+  text-shadow: 2px 0 0 #0d2b45, -2px 0 0 #0d2b45, 0 2px 0 #0d2b45, 0 -2px 0 #0d2b45;
+}
+body:has(.arc):not(:has(.mj)) .ask-password button.subtle {
+  border-image-source: url("/arcade/plate.png");
+  border-image-slice: 34 fill;
+  color: #dbe5f5;
+  text-shadow: none;
+}
+body:has(.arc):not(:has(.mj)) .ask-password button:active {
+  transform: translateY(2px);
+}
+body:has(.arc):not(:has(.mj)) .ask-password button:focus-visible {
+  outline: 3px solid #ffb13d;
+  outline-offset: 2px;
+}
+
+@media (max-width: 360px) {
+  body:has(.arc):not(:has(.mj)) .ask-password button {
+    border-width: 14px;
+    border-image-width: 14px;
+    padding: 0;
+    font-size: 20px;
+  }
+}
+
 /* The moment before we know whether a game is still going. */
 .boot {
   position: fixed;

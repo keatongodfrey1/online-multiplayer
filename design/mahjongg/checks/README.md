@@ -11,6 +11,7 @@ Start the game with `npm run dev`, then run these with Node (they need Playwrigh
 - `node weight.js`: how much a device fetches for the title and the menu, and whether anything shifts while pictures are slow.
 - `PAINTED=1` before `full.js` or `wins.js` uses the computers' names, so their portraits are there.
 - `node league.js`: two people at a table with the made-up card (see the first lines of the file for how to start the server). It also listens to everything the server sends and fails to find any line of the card in it.
+- `node sounds.js`: the table is silent before the first tap and when switched off, and closes its sound when you leave.
 - `node slip.js 1900`: takes a discard back after that many milliseconds, on the real server (without a password).
 - `node two.js 1180x820 390x664`: two people on the real server. Set a table, join by code, play, refresh in the middle, lose the network, pause.
 
