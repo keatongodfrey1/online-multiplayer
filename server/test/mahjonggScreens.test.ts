@@ -170,7 +170,9 @@ describe("mah jongg, the table on the screen", () => {
         const why = `${h.name}: ${JSON.stringify(all)}`;
         // How many suits: count them in every way the hand can be made.
         const suits = Math.max(...h.ways.map((w) => Object.keys(w.suits).length));
-        assert.match(say("suits") || "none", { 0: /none/, 1: /one suit/, 2: /^Two different/, 3: /^Three different/ }[suits]!, why);
+        const numbered = h.ways[0]!.groups.some((g) => g.tile < 27);
+        if (!numbered) assert.equal(say("suits"), "", why);
+        else assert.match(say("suits") || "none", { 0: /none/, 1: /one suit/, 2: /^Two different/, 3: /^Three different/ }[suits]!, why);
         // Do the numbers slide?
         const numbers = (w: M.Way) => w.groups.flatMap((g) => (M.tileInfo(g.tile).type === "number" ? [(g.tile % 9) + 1] : [])).join();
         const kinds = new Set(h.ways.map(numbers));
@@ -184,6 +186,12 @@ describe("mah jongg, the table on the screen", () => {
         // "It belongs to the numbers with the same line": then every dragon there matches a suit in the hand.
         if (/belongs to the numbers/.test(say("dragons"))) assert.ok(h.ways.every((w) => w.groups.some((g) => M.DRAGONS.includes(g.tile) && w.groups.some((o) => o.tile < 27 && M.dragonOf(M.SUITS[Math.floor(o.tile / 9)]!) === g.tile))), why);
         if (/another suit's dragon/.test(say("dragons"))) assert.ok(h.ways.every((w) => w.groups.every((g) => !M.DRAGONS.includes(g.tile) || !w.groups.some((o) => o.tile < 27 && M.dragonOf(M.SUITS[Math.floor(o.tile / 9)]!) === g.tile))), why);
+        if (/either of the two dragons/.test(say("dragons")))
+          assert.ok(h.ways.every((w) => { const d = w.groups.filter((g) => M.DRAGONS.includes(g.tile)).map((g) => w.groups.some((o) => o.tile < 27 && M.dragonOf(M.SUITS[Math.floor(o.tile / 9)]!) === g.tile)); return d.length === 2 && d.includes(true) && d.includes(false); }), why);
+        // Five of a tile there aren't five of.
+        const most = Math.max(...h.ways[0]!.groups.map((g) => g.count - M.copies(g.tile)));
+        assert.equal(/at least one joker/.test(say("jokers")), most === 1, why);
+        assert.equal(/at least two jokers/.test(say("jokers")), most === 2, why);
         // Jokers: exactly the groups under three are named.
         const small = h.printed[0]!.map(printedGroup).filter((g) => !/^(.)\1{2,}$/.test(g));
         if (h.noJokers) assert.match(say("jokers"), /can't help/, why);

@@ -20,7 +20,7 @@ const SHARED = {
   twoDragons: { id: "two-dragons", name: "Two Dragons", groups: "3:na 3:nb 4:Da 4:Db", points: 30, tip: "One number in two suits, each with the dragon of its own suit." },
   leapfrog: { id: "leapfrog", name: "Leapfrog", groups: "2:F 3:2a 3:4b 3:6a 3:8b", points: 25, tip: "2, 4, 6, 8, hopping between two suits." },
   evenSplit: { id: "even-split", name: "Even Split", groups: "3:2a 3:4a 3:6b 3:8b 2:Dc", points: 30, tip: "2 and 4 in one suit, 6 and 8 in another, and the third suit's dragons." },
-  oddEnds: { id: "odd-ends", name: "Odd Ends", groups: "3:1a 3:3a 2:5c 3:7b 3:9b", points: 30, tip: "Low odds in one suit, high odds in another, and a pair of 5s in the third." },
+  oddEnds: { id: "odd-ends", name: "Odd Ends", groups: "3:1a 3:3a 2:5c 3:7b 3:9b", points: 30, tip: "1s and 3s in one suit, 7s and 9s in another, and a pair of 5s in the third." },
   threeSixNine: { id: "tea-for-three", name: "Tea for Three", groups: "3:3a 4:6b 3:9c 4:F", points: 25, tip: "3, 6 and 9, each in its own suit, with four flowers." },
   crosswind: { id: "crosswind", name: "Crosswind", groups: "4:E 4:W 3:na 3:nb", points: 30, tip: "East and West, with one number in two suits." },
 } satisfies Record<string, HandLine>;

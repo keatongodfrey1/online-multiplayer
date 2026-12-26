@@ -426,3 +426,10 @@ body:has(.mj) .overlay-box button.primary { border-image-source:url(/games/mahjo
 }
 @media(max-width:350px) { .mj .totals li span { display:none } .mj .totals b { flex:1;overflow:hidden;text-overflow:ellipsis } }
 .mj .scorecard .orn { max-width:100% }
+.mj .cardbar { display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 22px }
+.mj .turn .opt { text-decoration:none!important;color:#4d5c60 }.mj .turn .opt[aria-pressed=true] { color:var(--coraldeep) }
+.mj .turn { border:0!important }
+@media(max-width:480px) { .mj .paper h2 { font-size:27px;margin-bottom:0 }.mj .paper .tabs { margin-bottom:0 }.mj .cardbar .link { font-size:16px }.mj .turn { gap:0 13px }.mj .tiny { margin-top:4px } }
+/* A long question makes its paper grow, never spill. */
+.mj .tight .note { padding-top:6px;padding-bottom:7px }
+.mj .tight .note .ln button { min-height:21px }

@@ -14,8 +14,10 @@ export function readHand(h: M.HandDef): { about: "suits" | "numbers" | "dragons"
   const out: ReturnType<typeof readHand> = [];
   const line = h.printed[0]!;
   const suits = suitsOf(h);
-  if (suits === 1) out.push({ about: "suits", text: "Everything with a line under it is one suit: bam, crak or dot, as you like." });
-  if (suits > 1) out.push({ about: "suits", text: `${suits === 2 ? "Two" : "Three"} different suits, any you like. The same line underneath means the same suit.` });
+  const numbered = has(h, "number", "run", "other", "oneOf");
+  // Only dragons have suits here: then the dragons' own sentence says it all.
+  if (numbered && suits === 1) out.push({ about: "suits", text: "Everything with a line under it is one suit: bam, crak or dot, as you like." });
+  if (numbered && suits > 1) out.push({ about: "suits", text: `${suits === 2 ? "Two" : "Three"} different suits, any you like. The same line underneath means the same suit.` });
 
   const steps = Math.max(0, ...h.groups.map((g) => (g.tile.type === "run" ? g.tile.plus : 0)));
   if (has(h, "run") && !steps) out.push({ about: "numbers", text: "1 stands for any number. Pick one, and use it everywhere in the hand." });
@@ -27,9 +29,17 @@ export function readHand(h: M.HandDef): { about: "suits" | "numbers" | "dragons"
   if (has(h, "zero")) out.push({ about: "numbers", text: "0 is a soap, the white dragon." });
 
   if (has(h, "dragon")) {
-    const own = h.groups.some((g) => g.tile.type === "dragon" && h.groups.some((o) => o.tile.type !== "dragon" && "suit" in o.tile && o.tile.suit === (g.tile as { suit: string }).suit));
-    const numbers = has(h, "number", "run", "other", "oneOf");
-    out.push({ about: "dragons", text: `D is a dragon. ${numbers ? (own ? "It belongs to the numbers with the same line: " : "Its line isn't the numbers' line, so take another suit's dragon: ") : "Different lines mean different dragons: "}green goes with bam, red with crak, soap with dot.` });
+    const dragons = h.groups.flatMap((g) => (g.tile.type === "dragon" ? [g.tile.suit] : []));
+    const own = dragons.filter((suit) => h.groups.some((o) => o.tile.type !== "dragon" && "suit" in o.tile && o.tile.suit === suit));
+    const goes = "green goes with bam, red with crak, soap with dot.";
+    const text = !numbered
+      ? "D is a dragon: green, red or soap. Different lines mean different dragons."
+      : !own.length
+        ? `D is a dragon. Its line isn't the numbers' line, so take another suit's dragon: ${goes}`
+        : own.length < dragons.length
+          ? `D is a dragon. One has the numbers' line, so it's their own dragon: ${goes} The other is either of the two dragons that are left.`
+          : `D is a dragon. It belongs to the numbers with the same line: ${goes}`;
+    out.push({ about: "dragons", text });
   }
   if (has(h, "anyWind")) out.push({ about: "dragons", text: "The wind is only an example. Any one wind will do." });
   if (["N", "E", "W", "S"].every((w) => h.groups.some((g) => g.count === 1 && g.tile.type === "wind" && g.tile.wind === w))) out.push({ about: "dragons", text: "NEWS is one of each wind." });
@@ -39,7 +49,10 @@ export function readHand(h: M.HandDef): { about: "suits" | "numbers" | "dragons"
   else if (small.length) out.push({ about: "jokers", text: `Jokers fit in every group of three or more, but not in ${listed(small)}.` });
   else out.push({ about: "jokers", text: "Jokers fit in every group." });
 
-  out.push(h.concealed ? { about: "calling", text: "C means concealed: keep it hidden. The only tile you may call is the last one." } : { about: "calling", text: h.noJokers ? "X means you may call, but a pair or a single can only be called for the last tile." : "X means you may call tiles for its groups of three or more." });
+  const most = Math.max(0, ...h.groups.map((g) => (g.tile.type === "flower" ? 0 : g.count)));
+  if (most > 4) out.push({ about: "jokers", text: `There are only four of each tile, so ${M.NUMBER_WORDS[most]} of one always need${most === 5 ? "s at least one joker" : "s at least two jokers"}.` });
+
+  out.push(h.concealed ? { about: "calling", text: "C means concealed: keep it hidden. The only tile you may call is the last one." } : { about: "calling", text: h.noJokers ? "X means you may call, but a pair or a single can only be called for the last tile." : "X means you may call tiles for its groups of three or more, and any last tile for mah jongg." });
   out.push({ about: "points", text: `${capital(String(h.points))} points.` });
   return out;
 }

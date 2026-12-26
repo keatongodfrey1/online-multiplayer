@@ -6,6 +6,7 @@ Start the game with `npm run dev`, then run these with Node (they need Playwrigh
 - `node full.js 0 4` (then 1, 2 and 3): the fullest table, more than a real game allows, at 24 screen sizes. Nothing may overlap or leave the screen. Known and accepted: a few pixels between place cards at 320 and 360 wide and at 375x553.
 - `node menus.js 0 4` (then 1, 2 and 3): every menu, lobby and score card screen at the same sizes, with 13-letter names. No button may lie on another, leave the screen or be squashed. Add `bad` at the end for pictures of the ones that fail.
 - `node wins.js 0 3` (then 1 and 2): each player wins while the others show four groups, at 21 sizes. The winning hand, the words and the button stay clear of everything.
+- `node coach.js`: the ten longest questions and the ten longest reasons the coach can give, at nine sizes. The words stay inside their paper.
 - `node two.js 1180x820 390x664`: two people on the real server. Set a table, join by code, play, refresh in the middle, lose the network, pause.
 
 `fuzz.js` and `full.js` use `fake.js`: the real screens and the real rules engine in one page, without a server.

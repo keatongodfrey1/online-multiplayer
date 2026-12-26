@@ -32,7 +32,8 @@ export class CardPaper {
   page: "near" | "whole" = "near";
   private open = "";
   private filter: Filter = "all";
-  private setting = false;
+  /** Which row of choices is open. */
+  private drawer: "" | "layers" | "filters" = "";
 
   /** `view` when somebody holds tiles; `helped` when this table helps with them. */
   constructor(private at: () => { cardId: string; view: M.SeatView | null; helped: boolean }) {}
@@ -54,11 +55,15 @@ export class CardPaper {
       case "line":
         this.open = this.open === v ? "" : v;
         return true;
+      case "filters":
+        this.drawer = this.drawer === "filters" ? "" : "filters";
+        return true;
       case "filter":
         this.filter = v as Filter;
+        this.drawer = "";
         return true;
       case "layers":
-        this.setting = !this.setting;
+        this.drawer = this.drawer === "layers" ? "" : "layers";
         return true;
       case "layer": {
         const layer = v as CardLayer;
@@ -98,15 +103,16 @@ export class CardPaper {
     };
 
     const tabs = options.length ? `<nav class="tabs">${chip("cardpage", "near", "Closest to my tiles", near)}${chip("cardpage", "whole", "The whole card", !near)}</nav>` : "";
-    const layers = `<button type="button" class="link" data-go="layers" aria-expanded="${this.setting}">Help on this card</button>${this.setting ? `<div class="opts layers" role="group" aria-label="Help on this card">${LAYERS.filter(([l]) => l !== "togo" || options.length).map(([l, label]) => chip("layer", l, label, !off(l))).join("")}</div><p class="tiny">Take these off one by one, and you'll read any card.</p>` : ""}`;
+    const layers = `<button type="button" class="link" data-go="layers" aria-expanded="${this.drawer === "layers"}">Card help</button>`;
+    const layerRow = this.drawer === "layers" ? `<div class="opts layers" role="group" aria-label="Card help">${LAYERS.filter(([l]) => l !== "togo" || options.length).map(([l, label]) => chip("layer", l, label, !off(l))).join("")}</div><p class="tiny">Take these off one by one, and you'll read any card.</p>` : "";
     if (near) {
       const list = options.filter((o) => fits(o.hand, this.filter, pins));
       const shown = this.filter === "all" ? list.slice(0, 8) : list;
-      return `<h2>${escapeHtml(card.name)}</h2>${tabs}${layers}<div class="opts filters" role="group" aria-label="Show">${FILTERS.filter(([f]) => f !== "pinned" || pins.length).map(([f, label]) => chip("filter", f, label, f === this.filter)).join("")}</div><p class="tiny">Tap any line and it's explained in plain words.</p>
-        ${shown.map((o) => line(o.hand)).join("") || "<p>None of those can be made with your tiles now.</p>"}<p class="tiny">Easier hands first. Hidden hands and pairs count as harder, because you can't call for them.</p>`;
+      return `<h2>${escapeHtml(card.name)}</h2>${tabs}<div class="cardbar"><button type="button" class="link" data-go="filters" aria-expanded="${this.drawer === "filters"}">Show: ${FILTERS.find(([f]) => f === this.filter)![1]}</button>${layers}</div>${layerRow}${this.drawer === "filters" ? `<div class="opts filters" role="group" aria-label="Show">${FILTERS.filter(([f]) => f !== "pinned" || pins.length).map(([f, label]) => chip("filter", f, label, f === this.filter)).join("")}</div>` : ""}<p class="tiny">Best chances first. Tap any line and it's explained in plain words.</p>
+        ${shown.map((o) => line(o.hand)).join("") || "<p>None of those can be made with your tiles now.</p>"}<p class="tiny">A hidden hand or one with many pairs stands lower, even with fewer tiles to go: you can't call for those.</p>`;
     }
     const panel = (sections: M.CardSection[]) => `<div class="fold">${sections.map((s) => `<section><h3>${escapeHtml(s.name)}</h3>${s.hands.map(line).join("")}</section>`).join("")}</div>`;
-    return `<h2>${escapeHtml(card.name)}</h2>${tabs}<div class="cardbar">${layers}<nav class="opts turn" aria-label="The card is folded in three">${["Left page", "Middle page", "Right page"].map((n, i) => `<button type="button" class="opt" data-go="fold" data-v="${i}">${n}</button>`).join("")}</nav></div><p class="tiny">Tap any line and it's explained in plain words.${options.length ? " Pale lines can't be made any more with your tiles." : ""}</p><div class="folds ${off("lines") ? "nolines" : ""}">${folds(card).map(panel).join("")}</div>`;
+    return `<h2>${escapeHtml(card.name)}</h2>${tabs}<div class="cardbar"><nav class="opts turn" aria-label="Pages of the card">${["Left", "Middle", "Right"].map((n, i) => `<button type="button" class="opt" data-go="fold" data-v="${i}" aria-label="${n} page" aria-pressed="${i === 0}">${n}</button>`).join("")}</nav>${layers}</div>${layerRow}<p class="tiny">Tap any line and it's explained in plain words.${options.length ? " Pale lines can't be made any more with your tiles." : ""}</p><div class="folds ${off("lines") ? "nolines" : ""}">${folds(card).map(panel).join("")}</div>`;
   }
 
   private tiles(o: M.HandOption): string {
@@ -120,6 +126,17 @@ export class CardPaper {
   }
 }
 
+/** Keep "Left, Middle, Right" in step with the page that's showing, however it got there. */
+export function watchFolds(root: HTMLElement): void {
+  const folds = root.querySelector<HTMLElement>(".folds");
+  if (!folds) return;
+  const mark = () => {
+    const at = Math.round(folds.scrollLeft / Math.max(1, folds.clientWidth));
+    root.querySelectorAll('[data-go="fold"]').forEach((b, i) => b.setAttribute("aria-pressed", String(i === at)));
+  };
+  folds.addEventListener("scroll", mark, { passive: true });
+  mark();
+}
 /** On a small screen the card shows one page at a time. */
 export function turnTo(root: HTMLElement, page: string): void {
   const folds = root.querySelector<HTMLElement>(".folds");

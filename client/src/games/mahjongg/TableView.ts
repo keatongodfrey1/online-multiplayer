@@ -19,7 +19,7 @@ import { Motion, type Place } from "./motion.js";
 import { after, fromMe, keepsLive, type Picture, pictureOf, seenTiles, settled } from "./picture.js";
 import { type CoachLevel, isCalm, prefs, setPrefs, tellOnce } from "./prefs.js";
 import { at, backdrop, btn, corners, floorHtml, mineHtml, overHtml, rackHtml, round, seatHtml } from "./scene.js";
-import { CardPaper, pinsHtml, turnTo } from "./cardPaper.js";
+import { CardPaper, pinsHtml, turnTo, watchFolds } from "./cardPaper.js";
 import { changeOptions, groupsSheet, helpPage, helpSheet, leaveSheet, menuSheet, seatSheet, sureSheet, swapsSheet } from "./sheets.js";
 import { BACK, capital, inOrder, spoken, tileHtml } from "./tiles.js";
 import { keepTable } from "./saves.js";
@@ -916,6 +916,7 @@ export class TableView implements GameView {
     if (paper) paper.scrollTop = scroll;
     const folds = paper?.querySelector(".folds");
     if (folds) folds.scrollLeft = fold;
+    watchFolds(this.at.sheet);
   }
 
   /** Does this table count and suggest for me? Not with official rules, and not between hands. */
@@ -996,7 +997,7 @@ export class TableView implements GameView {
     }
     const b = target.closest<HTMLElement>("[data-go],[data-i],[data-seat]");
     if (this.sheet && !target.closest(".sheet > div")) return this.closeSheet();
-    const always = b?.dataset.go && ["menu", "help", "card", "pinned", "cardpage", "line", "filter", "layers", "layer", "pin", "fold", "helppage", "close", "pause", "goon", "leave", "leavenow", "keepandleave", "save", "words", "coach", "ask", "floor", "sound", "calm"].includes(b.dataset.go);
+    const always = b?.dataset.go && ["menu", "help", "card", "pinned", "cardpage", "line", "filter", "filters", "layers", "layer", "pin", "fold", "helppage", "close", "pause", "goon", "leave", "leavenow", "keepandleave", "save", "words", "coach", "ask", "floor", "sound", "calm"].includes(b.dataset.go);
     if (this.playing && !always) {
       this.motion.rush = true;
       this.motion.finish();
