@@ -121,7 +121,7 @@ export class LocalRoom {
     const others = M.waitingFor(s).filter((x) => x > 0);
     if (s.phase === "HAND_OVER" && !others.length) return;
     if (!others.length && !M.canSettle(s)) return;
-    this.timer = setTimeout(() => this.move(), s.phase === "CALL" ? BEAT_MS : s.phase === "DRAW" ? THINK_MS * 0.4 : THINK_MS);
+    this.timer = setTimeout(() => this.move(), s.phase === "CALL" ? BEAT_MS : s.phase === "DRAW" ? THINK_MS * (s.turn.undo?.turn.seat === 0 && !s.turn.undo.turn.tookBack ? 1 : 0.4) : THINK_MS);
   }
   private move(): void {
     let s = this.engine;

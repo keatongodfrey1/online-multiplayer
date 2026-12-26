@@ -106,6 +106,7 @@ export function after(p: Picture, e: M.GameEvent, end: Picture): Picture {
       seats[e.seat]!.count++;
       next.discards = p.discards.slice(0, -1);
       next.live = null;
+      next.turn = e.seat;
       next.phase = "TURN";
       if (e.seat === p.me) next.rack = [...end.rack];
       return next;
@@ -118,6 +119,17 @@ export function after(p: Picture, e: M.GameEvent, end: Picture): Picture {
       next.phase = "TURN";
       if (e.seat === p.me) next.rack = M.without(p.rack, e.tiles.slice(1)) ?? [...end.rack];
       return next;
+    case "UNCALLED": {
+      const back = seats[e.seat]!.exposures.at(-1)?.tiles.length ?? 1;
+      seats[e.seat]!.exposures = seats[e.seat]!.exposures.slice(0, -1);
+      seats[e.seat]!.count += back - 1;
+      next.discards = p.discards.map((d, i) => (i === p.discards.length - 1 ? { ...d, calledBy: -1 } : d));
+      next.live = { from: e.from, tile: e.tile, waits: [false, false, false, false] };
+      next.turn = e.from;
+      next.phase = "CALL";
+      if (e.seat === p.me) next.rack = [...end.rack];
+      return next;
+    }
     case "CHANGED": {
       const seat = seats[e.seat]!;
       const before = seat.exposures[e.exposure]?.tiles.length ?? e.tiles.length;

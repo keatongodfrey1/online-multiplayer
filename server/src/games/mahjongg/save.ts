@@ -110,6 +110,12 @@ export function checkSave(raw: unknown): ParsedSave {
   return { engine, seats, config };
 }
 
+const checkTurn = (turn: Record<string, unknown>) => ({ seat: seat(turn.seat), via: oneOf(turn.via, ["DEAL", "DRAW", "CALL"] as const), drawn: int(turn.drawn, -1, M.KINDS - 1), gotJokers: int(turn.gotJokers, 0, 8), wasComplete: bool(turn.wasComplete), tookBack: bool(turn.tookBack) });
+const checkWindow = (x: unknown): M.CallWindow => {
+  const w = obj(x);
+  return { from: seat(w.from), tile: tile(w.tile), asked: list(w.asked, seat, 3), answers: four(w.answers, (a) => orNull(a, checkAnswer)), waits: four(w.waits, bool), drawNext: bool(w.drawNext), undone: bool(w.undone ?? false) };
+};
+
 function checkEngine(e: Raw, options: M.GameOptions): M.GameState {
   if (e.version !== M.ENGINE_VERSION) bad("version");
   const given = obj(e.options);
@@ -136,11 +142,8 @@ function checkEngine(e: Raw, options: M.GameOptions): M.GameState {
       const d = obj(x);
       return { seat: seat(d.seat), tile: tile(d.tile), calledBy: noSeat(d.calledBy) };
     }, M.TOTAL_TILES),
-    turn: { seat: seat(turn.seat), via: oneOf(turn.via, ["DEAL", "DRAW", "CALL"] as const), drawn: int(turn.drawn, -1, M.KINDS - 1), gotJokers: int(turn.gotJokers, 0, 8), wasComplete: bool(turn.wasComplete), tookBack: bool(turn.tookBack) },
-    window: orNull(e.window, (x) => {
-      const w = obj(x);
-      return { from: seat(w.from), tile: tile(w.tile), asked: list(w.asked, seat, 3), answers: four(w.answers, (a) => orNull(a, checkAnswer)), waits: four(w.waits, bool), drawNext: bool(w.drawNext) };
-    }),
+    turn: { ...checkTurn(turn), undo: orNull(turn.undo ?? null, (x) => ({ window: orNull(obj(x).window, checkWindow), turn: checkTurn(obj(obj(x).turn)) })) },
+    window: orNull(e.window, checkWindow),
     ready: four(e.ready, bool),
     startScores: four(e.startScores, score),
     result: orNull(e.result, checkResult),

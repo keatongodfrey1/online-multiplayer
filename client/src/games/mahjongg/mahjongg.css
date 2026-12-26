@@ -542,3 +542,85 @@ body:has(.mj) .ask-password .overlay-btns button { white-space:nowrap;min-width:
 @media(max-height:560px) and (orientation:landscape) { .mj .answers.lines small { display:none }.mj .answers.lines .cardline, .mj .answers.lines .cardline>span:last-child { flex-direction:row;padding:0 }.mj .answers.lines .answer { gap:2px } }
 @media(max-height:600px) { .mj .lesson { padding-top:3px;padding-bottom:3px } }
 @media(min-width:760px) and (min-height:700px) and (max-height:860px) { .mj .board { gap:12px;padding:6px 0 }.mj .tiles.big { --w:84px }.mj .lesson .say { font-size:22px;padding:8px 22px 10px }.mj .told { font-size:20px }.mj .answer { padding:8px 20px 10px;min-height:50px } }
+
+/* ---- the second art run ---- */
+.mj .face { display:block;flex:none;width:var(--f,52px);aspect-ratio:300/380;background-size:400% 100%;background-repeat:no-repeat }
+.mj .bg.evening { animation:mj-dawn 2.400s ease-out }.mj .bg.evening.set { animation:none }.mj .evening~.edge { filter:saturate(1.15) brightness(.97) }
+.mj .nm.painted { --f:46px;padding-left:46px;min-height:40px }
+.mj .nm.painted .face { position:absolute;left:-4px;bottom:-5px;transition:background-position 0s }
+.mj .words.painted { --f:42px;padding-left:56px }.mj .words .face { position:absolute;left:8px;bottom:0 }
+.mj .words img { display:inline-block;width:30px;height:31px;vertical-align:-7px;margin-right:9px }
+.mj .tale.painted { --f:92px;display:flex;align-items:center;gap:16px;text-align:left;max-width:520px }.mj .tight .tale.painted { --f:66px;gap:10px }
+.mj .petal { width:calc(var(--s)*2);height:calc(var(--s)*2);border-radius:0;background:url(/games/mahjongg/petals.webp) calc(var(--p)*25%) 0/500% 100%;opacity:.95 }
+.mj .die { width:var(--die,46px);height:auto;aspect-ratio:110/122;padding:0;border-radius:0;background:url(/games/mahjongg/dice.webp) 0 0/700% 100%;box-shadow:none;filter:drop-shadow(0 5px 5px #5b3a2055) }
+.mj .rollers { --die:54px }.mj .tight .rollers { --die:42px }.mj .broke { --die:58px }
+.mj .marker { display:grid;place-items:center;width:74px;height:54px;padding-bottom:9px;background:url(/games/mahjongg/marker.webp) 0 0/100% 100%;font:italic 500 19px/1 var(--display);color:var(--coraldeep) }
+.mj .place .face { --f:42px;margin:-9px -4px -6px -2px }
+.mj .totals li .face { flex:none;display:block;width:32px;margin:-5px -2px -3px -4px }
+.mj .who1 { display:flex;align-items:flex-end;gap:14px;--f:84px;margin-bottom:8px }.mj .who1 h2 { flex:1 }
+.mj .pick .art img, .mj .league img { display:block;filter:drop-shadow(0 6px 7px #5b3a2030) }
+.mj .namecard { position:relative }.mj .namecard img { display:block;filter:drop-shadow(0 6px 8px #5b3a2038) }
+.mj .namecard b { position:absolute;left:24%;right:6%;top:46%;translate:0 -50%;rotate:-11deg;font:italic 500 25px/1.1 var(--display);color:var(--coraldeep);text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+/* arriving: the terrace from the garden steps */
+.mj .on-title, .mj .on-menu, .mj .on-name, .mj .on-code, .mj .on-opening { inset:0;background:linear-gradient(#a9c9e8,#d5e6f3) }
+.mj .on-title::before, .mj .on-menu::before, .mj .on-name::before, .mj .on-code::before, .mj .on-opening::before { content:"";position:absolute;left:50%;top:0;translate:-50% 0;width:max(100%,calc(100vh*1.7778));aspect-ratio:16/9;background:url(/games/mahjongg/arrive_wide.webp) 0 0/100% 100% }
+.mj .on-title::after { background:none!important }.mj .on-menu::after, .mj .on-name::after, .mj .on-code::after, .mj .on-opening::after { background:radial-gradient(70% 60% at 50% 55%,#fffaf0c7,#fffaf066 60%,#fffaf000)!important }
+@media(orientation:portrait) { .mj .on-title::before, .mj .on-menu::before, .mj .on-name::before, .mj .on-code::before, .mj .on-opening::before { width:max(100%,calc(100vh*.5625));aspect-ratio:9/16;background-image:url(/games/mahjongg/arrive_tall.webp);top:auto;bottom:0 } }
+.mj .on-results { background-image:url(/games/mahjongg/evening_wide.webp) }
+@media(orientation:portrait) { .mj .on-results { background-image:url(/games/mahjongg/evening_ipad.webp) } }
+.mj.evening .terrace::before { content:none }
+@media(max-height:560px) and (orientation:landscape) { .mj .namecard { display:none } }
+/* The name in the sky, the tiles and the way in down by the steps. */
+.mj .front1 { justify-content:flex-end;gap:14px;padding:3vh 16px 4vh!important }
+.mj .name1 { margin-bottom:auto;display:grid;justify-items:center;gap:6px }
+.mj .front1 h1 { font-size:clamp(64px,17vmin,138px);text-shadow:0 0 6px #fffaf0,0 0 22px #fffaf0cc }
+.mj .front1 .fine { padding:5px 16px 6px;border-radius:16px;background:#fffaf0d9;color:var(--ink) }
+@media(orientation:portrait) { .mj .front1 { padding-top:11vh!important } }
+@media(max-height:560px) and (orientation:landscape) {
+.mj .front1 { gap:6px;padding:8px 16px!important }.mj .name1 { padding:2px 26px 8px;border:9px solid transparent;border-image:url(/games/mahjongg/plate.webp) 18 fill/9px stretch;filter:drop-shadow(0 6px 8px #5b3a2045) }.mj .name1 .orn { display:none }.mj .front1 h1 { font-size:54px;text-shadow:none }
+.mj .front1 .fine { max-width:none;padding:2px 14px 3px }
+}
+.mj .big .rollers { --die:48px;gap:6px 14px }.mj .big .roller { min-height:80px;gap:4px }
+@media(orientation:portrait) { .mj .on-title::before, .mj .on-menu::before, .mj .on-name::before, .mj .on-code::before, .mj .on-opening::before { bottom:min(0px,calc((100vh - 177.800vw)*.55)) } }
+@media(max-width:340px) { .mj .front1 h1 { font-size:54px }.mj .place.s2 { max-width:194px } }
+@media(max-height:600px) { .mj .namecard { display:none } }
+/* A pencil on the score card, a bow on a finished lesson. */
+.mj .pencil { position:absolute;right:-104px;bottom:120px;rotate:-68deg;filter:drop-shadow(5px 6px 5px #5b3a2045) }
+@media(max-width:900px),(max-height:560px) { .mj .pencil { display:none } }
+.mj .bigstamp { position:relative }.mj .bow { position:absolute;left:50%;top:-24px;translate:-50% 0;z-index:1;filter:drop-shadow(0 3px 3px #5b3a2033) }
+@media(max-height:560px) { .mj .bow { width:64px;height:36px;top:-16px } }
+/* room under a shown tile, so it never touches the answers */
+@media(min-height:660px) { .mj .board .tiles.big+.answers { margin-top:12px } }
+.mj .bigstamp { margin-top:20px }@media(max-height:660px) { .mj .bigstamp { margin-top:8px } }
+.mj .namecard b { font-size:22px }
+.mj .stamped { position:relative;display:block;--w:30px }.mj .stamped>:last-child { position:absolute;right:15px;top:14px;rotate:4deg }
+@media(max-height:600px) { .mj .lesson { padding-top:3px;padding-bottom:3px } }
+/* ---- after the third reader ---- */
+.mj .t.lit { z-index:2 }
+/* What is said is a sheet of paper; what can be pressed has a brass edge. */
+.mj .lesson .say { border:0;background:#fffaf0;border-radius:3px;box-shadow:0 1px 0 #b98f4566,0 8px 18px #5b3a2030;filter:none;padding:12px 24px 14px }
+@media(max-width:480px) { .mj .lesson .say { padding:9px 16px 10px }.mj .answers.lines small { display:block;font-size:13px;line-height:1.2 }.mj .answers.lines .cardline>span:last-child { flex-direction:row;gap:0 8px }.mj .answers.lines .cardline { flex-direction:column } }
+@media(max-height:600px) { .mj .lesson .say { padding:5px 14px 6px }.mj .answers.lines small { display:none } }
+.mj .tight .note.long { padding-top:1px;padding-bottom:2px }.mj .tight .note.long p { font-size:14.500px;line-height:1.17 }
+@media(max-width:380px),(max-width:700px) and (orientation:landscape) { .mj .acts:has(.btn+.btn) .hint { display:none } }
+/* ---- a closer look at the paintings ---- */
+/* The palm's shadow falls on the floor and the table, never on the sky. */
+.mj .on-title+.frond, .mj .on-menu+.frond, .mj .on-name+.frond, .mj .on-code+.frond, .mj .on-opening+.frond { display:none }
+.mj .frond { top:20%;-webkit-mask:linear-gradient(#0000,#000 45%);mask:linear-gradient(#0000,#000 45%) }
+@media(orientation:landscape) { .mj .frond { top:36% } }
+/* On a wide screen the name stands in the painted sky, between the roof and the palm. */
+@media(orientation:landscape) and (min-height:561px) {
+.mj .front1 { --ph:max(100vh,56.250vw);padding-top:calc(var(--ph)*.02)!important }
+.mj .front1 h1 { font-size:calc(var(--ph)*.122);line-height:1 }.mj .name1 .orn { display:none }
+}
+.mj .place .part i { font-style:normal }
+@media(max-width:480px) { .mj .place .part { display:block }.mj .place .part i { display:none } }
+/* Where there's room, you see who you're playing with. */
+@media(min-width:760px) and (min-height:700px) {
+.mj .place:has(.face) { padding-left:88px;min-height:74px }.mj .place .em:has(.face) { position:absolute;left:0;bottom:-9px }
+.mj .place .face { --f:84px;margin:0 }.mj .settable { row-gap:34px }
+.mj .big .tale.painted { --f:138px;gap:24px;max-width:620px }
+}
+@media(max-width:480px),(orientation:portrait) and (max-width:900px) { .mj .place .part { display:block }.mj .place .part i { display:none } }
+@media(orientation:portrait) and (min-width:700px) { .mj .front1 h1 { font-size:14.500vmin } }
+.mj .place.empty { opacity:1 }.mj .place.empty .who { opacity:.78 }

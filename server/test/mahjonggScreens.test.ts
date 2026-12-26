@@ -68,7 +68,7 @@ describe("mah jongg, the table on the screen", () => {
       match(5, { safetyNet, cardId: M.FULL_CARD, hands: 1 }, (s) => {
         for (const seat of [0, 1, 2, 3]) {
           const view = M.viewOf(s, seat);
-          const c = controlsFor(view, { picked: [], calls: safetyNet ? M.callOptions(view) : [], win: safetyNet && !M.whyNot(view, { type: "MAHJONGG" }), choosing: M.waitingFor(s), tookBack: false, paused: false });
+          const c = controlsFor(view, { picked: [], calls: safetyNet ? M.callOptions(view) : [], win: safetyNet && !M.whyNot(view, { type: "MAHJONGG" }), choosing: M.waitingFor(s), tookBack: false, uncalled: false, paused: false });
           if (view.phase === "HAND_OVER" || view.phase === "MATCH_OVER") continue;
           assert.equal(c.mine, view.asked && !view.seats[seat]!.dead, view.phase);
           if (c.mine) assert.ok(c.buttons.length, view.phase);

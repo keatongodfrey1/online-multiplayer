@@ -9,6 +9,7 @@ import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { type Choice, chooserHtml, wireReel } from "./chooser.js";
 import { listed } from "./controls.js";
 import { placeCard, row, terrace, topBar } from "./front.js";
+import { face } from "./people.js";
 import { prefs, setPrefs } from "./prefs.js";
 import { forgetTable, keepTable, keptTable, takePlan } from "./saves.js";
 import { btn, round } from "./scene.js";
@@ -22,6 +23,9 @@ const ORDER: readonly Page[] = ["card", "rules", "length", "table"];
 const COMPUTERS = Object.keys(MAHJONGG_COMPUTERS);
 /** How the free chairs play, as the host picks it. */
 const PLAY: [MahjonggComputers, string][] = [["easy", "All gently"], ["themselves", "As themselves"], ["hard", "All sharply"]];
+
+/** On a narrow screen every computer's card has it on two lines, not only the ones where it doesn't fit. */
+const plays = (level: MahjonggLevel): string => `<span class="part">computer<i>, </i></span><span class="part">${LEVEL_WORDS[level][1]}</span>`;
 
 export class LobbyScreen implements GameView {
   private room!: Room<any, MahjonggState>;
@@ -143,11 +147,11 @@ export class LobbyScreen implements GameView {
       if (!p) {
         const name = fill[i - all.length];
         if (!name) return placeCard({ name: "Free", line: "nobody yet", emblem: null, cls: `${cls} empty` });
-        return placeCard({ name, line: `computer, ${LEVEL_WORDS[computerLevel(name, s.config.level)][1]}`, emblem: MAHJONGG_COMPUTERS[name]!.emblem, cls: `${cls} empty`, ...(host ? { go: "chair", v: name } : {}) });
+        return placeCard({ name, line: plays(computerLevel(name, s.config.level)), emblem: MAHJONGG_COMPUTERS[name]!.emblem, face: face(name), cls: `${cls} empty`, ...(host ? { go: "chair", v: name } : {}) });
       }
-      const line = p.isBot ? `computer, ${LEVEL_WORDS[p.level][1]}` : [p.sessionId === this.ctx.mySessionId ? "you" : p.connected ? "here" : "away", p.isHost ? "host" : ""].filter(Boolean).join(", ");
+      const line = p.isBot ? plays(p.level) : [p.sessionId === this.ctx.mySessionId ? "you" : p.connected ? "here" : "away", p.isHost ? "host" : ""].filter(Boolean).join(", ");
       const mine = p.sessionId === this.ctx.mySessionId;
-      return placeCard({ name: p.nickname, line, emblem: p.emblem, cls, ...(mine || host ? { go: "who", v: p.sessionId } : {}) });
+      return placeCard({ name: p.nickname, line, emblem: p.emblem, face: p.isBot ? face(p.nickname) : "", cls, ...(mine || host ? { go: "who", v: p.sessionId } : {}) });
     };
     const missing = this.missing();
     const hostName = all.find((p) => p.isHost)?.nickname ?? "the host";
@@ -167,12 +171,12 @@ export class LobbyScreen implements GameView {
     let inner = "";
     if (kind === "help") inner = helpSheet(v);
     if (kind === "leave") inner = `<h2>Leave the table?</h2><p>${this.isHost() ? "Somebody else who is here becomes the host." : "You can come back with the same code."}</p><div class="row">${btn("leavenow", "Leave")}</div>`;
-    if (kind === "chair") inner = `<h2>${v}'s chair</h2><p>A friend can sit here until you start. Otherwise ${v} plays, a computer. How should the computers on free chairs play?</p><div class="opts">${PLAY.map(([id, label]) => `<button type="button" class="opt" data-go="fill" data-v="${id}" aria-pressed="${id === this.state.config.level}">${label}</button>`).join("")}</div><p class="also">As themselves: Junie plays gently, Mae steadily, Otis sharply.</p>`;
+    if (kind === "chair") inner = `<div class="who1">${face(v)}<h2>${v}'s chair</h2></div><p>A friend can sit here until you start. Otherwise ${v} plays, a computer. How should the computers on free chairs play?</p><div class="opts">${PLAY.map(([id, label]) => `<button type="button" class="opt" data-go="fill" data-v="${id}" aria-pressed="${id === this.state.config.level}">${label}</button>`).join("")}</div><p class="also">As themselves: Junie plays gently, Mae steadily, Otis sharply.</p>`;
     if (kind === "who") {
       const p = this.state.players.get(v) as MahjonggPlayer | undefined;
       if (!p) return "";
       if (p.sessionId === this.ctx.mySessionId) inner = `<h2>Your tile</h2><p>It stands for you at the table.</p><div class="emblems">${MAHJONGG_EMBLEMS.map((t) => `<button type="button" data-go="emblem" data-v="${t}" aria-pressed="${t === p.emblem}" aria-label="${M.tileName(t)}">${tileHtml(t, { face: "p", quiet: true })}</button>`).join("")}</div>`;
-      else if (p.isBot) inner = `<h2>${escapeHtml(p.nickname)}</h2><p>A computer. It sees only its own tiles, and never the wall or yours. How should it play?</p>${levels("level", p.level)}<div class="row">${btn("kick", "Free this chair", "", `data-v="${p.sessionId}"`)}</div>`;
+      else if (p.isBot) inner = `<div class="who1">${face(p.nickname)}<h2>${escapeHtml(p.nickname)}</h2></div><p>A computer. It sees only its own tiles, and never the wall or yours. How should it play?</p>${levels("level", p.level)}<div class="row">${btn("kick", "Free this chair", "", `data-v="${p.sessionId}"`)}</div>`;
       else inner = `<h2>${escapeHtml(p.nickname)}</h2><div class="row">${btn("kick", "Ask them to leave", "", `data-v="${p.sessionId}"`)}</div>`;
     }
     return `<div class="sheet"><div role="dialog" aria-modal="true"><div class="paper">${inner}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>`;

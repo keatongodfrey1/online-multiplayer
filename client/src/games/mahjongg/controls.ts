@@ -32,6 +32,8 @@ export interface Around {
   choosing: readonly M.Seat[];
   /** Taking a discard back works once a turn. */
   tookBack: boolean;
+  /** So does letting go of a called tile. */
+  uncalled: boolean;
   paused: boolean;
 }
 
@@ -66,7 +68,7 @@ export function controlsFor(view: M.SeatView, a: Around): Controls {
       else {
         c.hint = blind ? `Up to three for ${name(passTo(me, view.charlestonStep))}` : `Choose three for ${name(passTo(me, view.charlestonStep))}`;
         const label = blind && n < 3 ? (n ? `Pass ${n} and ${3 - n} unseen` : "Pass three unseen") : `Pass ${n} of 3`;
-        c.buttons.push(n === 3 ? { go: "pass", label: "Pass three", look: "main" } : { go: blind ? "askblind" : "needthree", label, look: "notyet" });
+        c.buttons.push(n === 3 ? { go: "pass", label: "Pass three", look: "main" } : blind ? { go: "askblind", label } : { go: "needthree", label, look: "notyet" });
       }
       if (a.win || (official && me === view.east && view.charlestonStep === 0 && !view.passes.length && view.rack.length === 14)) c.buttons.unshift({ go: "mahjongg", label: "Mah jongg" });
       return c;
@@ -85,7 +87,10 @@ export function controlsFor(view: M.SeatView, a: Around): Controls {
       return c;
     }
     case "DRAW":
-      if (view.turn.seat !== me) return { ...c, hint: `${name(view.turn.seat)} draws` };
+      if (view.turn.seat !== me) {
+        const mine = !official && !a.tookBack && view.discards.at(-1)?.seat === me;
+        return { ...c, hint: `${name(view.turn.seat)} draws`, buttons: mine ? [{ go: "takeback", label: "Take it back" }] : [] };
+      }
       return { ...c, hint: "Your turn", wall: true, mine: true, buttons: [{ go: "draw", label: "Draw a tile", look: "main" }] };
     case "TURN": {
       if (view.turn.seat !== me) return { ...c, hint: `${name(view.turn.seat)} is thinking` };
@@ -94,6 +99,7 @@ export function controlsFor(view: M.SeatView, a: Around): Controls {
       c.hint = view.turn.via === "CALL" ? "Now put one down" : "Your turn";
       if (a.win || official) c.buttons.push({ go: "mahjongg", label: "Mah jongg", ...(a.win && !n ? { look: "main" as const } : {}) });
       if (!official && M.exchangeOptions(view).length) c.buttons.push({ go: "swaps", label: "Swap a joker" });
+      if (!official && view.turn.via === "CALL" && !view.turn.gotJokers && !a.uncalled) c.buttons.push({ go: "uncall", label: "Undo the call" });
       c.buttons.push({ go: "discard", label: "Put it down", ...(n ? { look: "main" as const } : {}) });
       return c;
     }
@@ -138,6 +144,8 @@ export function lineFor(e: M.GameEvent, name: (seat: M.Seat) => string, me: M.Se
       return e.count ? `You traded ${M.NUMBER_WORDS[e.count]} with ${name(e.a === me ? e.b : e.a)}.` : `No trade with ${name(e.a === me ? e.b : e.a)} this time.`;
     case "EXCHANGED":
       return `${capital(who(e.seat))} gave the real ${M.tileName(e.tile)} and took the joker that stood for it. On your turn, you may do that on any rack.`;
+    case "UNCALLED":
+      return e.seat === me ? "Your tiles are back in your rack." : `${name(e.seat)} let the ${M.tileName(e.tile)} go after all.`;
     case "FALSE_MAHJONGG":
       return `${capital(who(e.seat))} said mah jongg, but the tiles don't match a hand on the card.`;
     case "DIED":

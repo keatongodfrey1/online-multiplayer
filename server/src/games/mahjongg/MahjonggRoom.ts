@@ -419,9 +419,15 @@ export class MahjonggRoom extends BaseGameRoom<MahjonggState> {
     return Math.max(this.askedAt + seconds * 1000, (this.backAt.get(this.seatOrder[seat]!) ?? -Infinity) + this.awayWaitMs);
   }
 
+  /** A person may still take back the tile they've just put down: a computer draws a little later then. */
+  private mayTakeBack(): boolean {
+    const before = this.engine!.turn.undo?.turn;
+    return !!before && !before.tookBack && !this.isComputer(before.seat);
+  }
+
   /** When the game stops waiting for this seat and plays for it, in table time. */
   private actsAt(seat: number): number {
-    const beat = this.engine!.phase === "CALL" ? this.beatMs : this.engine!.phase === "DRAW" ? this.botDelayMs * 0.4 : this.botDelayMs;
+    const beat = this.engine!.phase === "CALL" ? this.beatMs : this.engine!.phase === "DRAW" ? this.botDelayMs * (this.mayTakeBack() ? 1.2 : 0.4) : this.botDelayMs;
     if (this.isComputer(seat)) {
       // Computers choosing at the same time don't all finish at once.
       const together = this.engine!.phase === "CHARLESTON" || this.engine!.phase === "COURTESY" || this.engine!.phase === "VOTE";

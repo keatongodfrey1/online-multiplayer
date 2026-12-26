@@ -159,6 +159,37 @@ describe("mah jongg room", function () {
     (room as any).afterChange();
   }
 
+  it("a called tile can be let go again at a learning table", async () => {
+    const { room, people, refused } = await start(["Ann", "Ben", "Cat", "Dan"], { safetyNet: true });
+    const [ann, ben] = people;
+    const d9 = dot(9);
+    setTable(room, [[d9], [d9, d9]]);
+    act(ann, { type: "DISCARD", tile: d9 });
+    await until(() => see(ben).asked && see(ben).phase === "CALL");
+    act(ben, { type: "CALL", tiles: [d9, d9] });
+    await until(() => see(ben).phase === "TURN" && see(ben).seats[1]!.exposures.length === 1);
+    act(ben, { type: "UNCALL" });
+    await until(() => room.engine!.seats[1]!.exposures.length === 0);
+    await until(() => room.engine!.phase === "DRAW" && room.engine!.turn.seat === 1);
+    assert.equal(room.engine!.seats[1]!.rack.filter((t) => t === d9).length, 2);
+    assert.ok([...st(ann).events].some((e) => e.data.includes("UNCALLED")));
+    assert.deepEqual(refused[1], []);
+    for (const p of people) await p.leave();
+  });
+
+  it("a discard can be taken back until the next person draws, and a computer gives you a moment", async () => {
+    const { room, people, refused } = await start(["Ann", "Ben", "Cat", "Dan"], { safetyNet: true });
+    const d9 = dot(9);
+    setTable(room, [[d9]]);
+    act(people[0], { type: "DISCARD", tile: d9 });
+    await until(() => room.engine!.phase === "DRAW");
+    await sleep(60); // a person is next: no hurry
+    act(people[0], { type: "TAKE_BACK" });
+    await until(() => room.engine!.phase === "TURN" && room.engine!.turn.seat === 0 && !room.engine!.discards.length);
+    assert.deepEqual(refused[0], []);
+    for (const p of people) await p.leave();
+  });
+
   it("one person and three computers play a whole match; the browser sees exactly its own SeatView", async () => {
     const { room, people: [ann], refused } = await start(["Ann"], { hands: 4, cardId: "first-light", level: "medium" });
     assert.equal(st(ann).seats.length, 4);

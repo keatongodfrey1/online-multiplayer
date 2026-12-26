@@ -4,6 +4,7 @@ import { escapeHtml } from "../../framework/dom.js";
 import { listed } from "./controls.js";
 import type { Box, Plan, Spot } from "./layout.js";
 import { fromMe, type Picture, seenTiles, WHERE } from "./picture.js";
+import { face, type Mood } from "./people.js";
 import { BACK, capital, groupTiles, inOrder, tileHtml } from "./tiles.js";
 
 export const ART = "/games/mahjongg";
@@ -12,10 +13,12 @@ export const btn = (go: string, label: string, look = "", data = ""): string => 
 /** "+25", "−50". */
 export const signed = (n: number): string => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
 
-export function backdrop(p: Plan): string {
-  const name = p.shape;
-  const place = p.shape === "wide" ? `auto ${p.bg.h}px;background-position:50% ${p.bg.y}px` : `100% auto;background-position:0 ${p.bg.y}px`;
-  return `<div class="bg" style="background-image:url(${ART}/terrace_${name}.webp);background-size:${place};background-color:#efe6d7;background-repeat:no-repeat"></div>
+const place = (p: Plan, picture: string): string =>
+  `background-image:url(${ART}/${picture}.webp);background-size:${p.shape === "wide" || p.shape === "low" ? `auto ${p.bg.h}px;background-position:50% ${p.bg.y}px` : `100% auto;background-position:0 ${p.bg.y}px`}`;
+/** The terrace. After a win the light turns golden: the same view, painted in the evening, comes up over it. */
+export function backdrop(p: Plan, evening: "" | "coming" | "here" = ""): string {
+  const gold = !evening ? "" : p.shape === "low" ? `<div class="dusk ${evening === "here" ? "set" : ""}"></div>` : `<div class="bg evening ${evening === "here" ? "set" : ""}" style="${place(p, `evening_${p.shape}`)}"></div>`;
+  return `<div class="bg" style="${place(p, `terrace_${p.shape}`)}"></div>${gold}
     <img class="frond" src="${ART}/fronds.webp" alt="">${p.shape === "ipad" ? `<div class="edge" style="top:${p.rack[1] + p.w * 0.62}px;height:${p.w * 2}px"></div>` : ""}`;
 }
 
@@ -28,6 +31,13 @@ const ICON = {
 export const round = (go: string, icon: keyof typeof ICON, label: string, spot?: Spot): string =>
   `<button type="button" class="round" data-go="${go}" aria-label="${label}" ${spot ? at(spot) : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg></button>`;
 export const corners = (p: Plan): string => round("menu", "menu", "Menu", p.corners.menu) + round("card", "card", "The card", p.corners.card) + round("help", "help", "Quick help", p.corners.help);
+
+/** How a computer player looks right now. */
+export function moodOf(pic: Picture, seat: M.Seat, over: boolean): Mood {
+  if (over) return pic.result?.win ? (pic.result.win.seat === seat ? "delighted" : "rueful") : "calm";
+  if (pic.seats[seat]!.dead) return "rueful";
+  return !pic.live && pic.phase === "TURN" && pic.turn === seat ? "thinking" : "calm";
+}
 
 /** The small line on a place card: what matters most about this player now. */
 function standing(pic: Picture, seat: M.Seat, over: boolean): string {
@@ -47,7 +57,8 @@ export function seatHtml(p: Plan, pic: Picture, seat: M.Seat, over: boolean): st
   const on = !over && (pic.live ? pic.live.from === seat : (pic.phase === "TURN" || pic.phase === "DRAW") && pic.turn === seat);
   const groups = s.exposures.map((e) => groupTiles(e.tiles));
   const label = `${escapeHtml(s.name)}, ${WHERE[rel]}, ${standing(pic, seat, over)}. ${groups.length ? `Showing ${groups.map((g) => g.map(M.tileName).join(", ")).join("; ")}` : "Nothing showing"}`;
-  const name = `<span class="nm ${on ? "on" : ""}" style="max-width:${p.shape === "tall" ? Math.max(70, p.W - 14.9 * p.mw - 34) : p.shape === "low" ? 80 : 130}px"><b>${escapeHtml(s.name)}</b>${pic.east === seat ? '<em aria-label="East">E</em>' : ""}<small>${standing(pic, seat, over)}</small></span>`;
+  const portrait = p.walls && s.computer ? face(s.name, moodOf(pic, seat, over)) : "";
+  const name = `<span class="nm ${on ? "on" : ""} ${portrait ? "painted" : ""}" style="max-width:${p.shape === "tall" ? Math.max(70, p.W - 14.9 * p.mw - 34) : p.shape === "low" ? 80 : portrait ? 172 : 130}px">${portrait}<b>${escapeHtml(s.name)}</b>${pic.east === seat ? '<em aria-label="East">E</em>' : ""}<small>${standing(pic, seat, over)}</small></span>`;
   const back = tileHtml(BACK).repeat(Math.max(0, s.count));
   if (side === "side") {
     const right = rel === 1;
@@ -217,12 +228,13 @@ export function overHtml(p: Plan, pic: Picture, fresh: boolean, buttons: string,
   const tw = shape === "tall" ? Math.min(46, (p.W - 46) / 7.5, ((p.H - top - big - 240) / 3 - 12) / 1.25) : shape === "low" ? Math.min(48, (p.W - 60) / 16) : shape === "ipad" ? Math.min(72, (p.W - 90) / 7.6) : Math.min(64, (p.W * 0.68) / 15.5, p.H * 0.085);
   let i = 0;
   const hand = w.groups.map((g) => `<span class="grp">${Array.from({ length: g.count }, (_, k) => tileHtml(k < g.count - g.jokers ? g.tile : M.JOKER, { face: "p", lie: true, style: `--i:${i++}` })).join("")}</span>`).join("");
-  const petals = Array.from({ length: 12 }, (_, k) => `<i class="petal" style="left:${(k * 37 + 9) % 100}%;--s:${9 + ((k * 5) % 8)}px;--d:${(9 + ((k * 1.7) % 6)).toFixed(1)}s;--l:${((k * 1.9) % 9).toFixed(1)}s;--x:${(k % 2 ? -1 : 1) * (40 + ((k * 13) % 70))}px"></i>`).join("");
+  const petals = Array.from({ length: 12 }, (_, k) => `<i class="petal" style="--p:${k % 5};left:${(k * 37 + 9) % 100}%;--s:${9 + ((k * 5) % 8)}px;--d:${(9 + ((k * 1.7) % 6)).toFixed(1)}s;--l:${((k * 1.9) % 9).toFixed(1)}s;--x:${(k % 2 ? -1 : 1) * (40 + ((k * 13) % 70))}px"></i>`).join("");
+  const portrait = pic.seats[w.seat]!.computer ? face(names[w.seat]!, "delighted") : "";
   const mine = w.seat === pic.me;
   const extra = w.jokerless ? " No jokers, so it counts double." : w.forgotJokerless && mine ? " It had no jokers, but nobody said so, so it doesn't count double." : "";
   return `<div class="petals" aria-hidden="true">${petals}</div><div class="win ${fresh ? "" : "still"}" style="--w:${tw}px;--big:${big}px;top:${top}px;bottom:${bottom}px"><h1>Mah Jongg</h1><div class="orn"></div>
     <div class="hand">${hand}</div>
-    <div class="tale"><b>${mine ? "You win" : `${escapeHtml(names[w.seat]!)} wins`}: ${escapeHtml(w.handName)}</b>${w.points} points.${extra} ${escapeHtml(whoPays(r, names, pic.me))}${note ? `<br>${note}` : ""}</div><div class="go">${buttons}</div></div>`;
+    <div class="tale ${portrait ? "painted" : ""}">${portrait}<span><b>${mine ? "You win" : `${escapeHtml(names[w.seat]!)} wins`}: ${escapeHtml(w.handName)}</b>${w.points} points.${extra} ${escapeHtml(whoPays(r, names, pic.me))}${note ? `<br>${note}` : ""}</span></div><div class="go">${buttons}</div></div>`;
 }
 
 export { inOrder };
