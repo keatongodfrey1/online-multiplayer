@@ -398,6 +398,8 @@ re-derive them.
   **never re-seed the PRNG from its own output**. Re-seeding traps a short cycle
   and **biases dice** (the die formula isn't the bug — PR #20). Bump
   `ENGINE_VERSION` if you change a shuffle.
+  **If the game hides cards or tiles, mulberry32 is too weak**: see "Hidden tiles or
+  cards need a strong shuffle" below.
 - **Transport heartbeat** keeps the socket warm both directions (~4s) — handled
   by the framework (`GameClient` `ConnectionMsg.HEARTBEAT` + `BaseGameRoom`
   keepalive). Production proxies idle-close quiet sockets in ~5–15s (PR #3/#4).
@@ -504,6 +506,49 @@ re-derive them.
   `server/src/games/waterfight/WaterFightRoom.ts`. (Turns were passed in under a second,
   and a winner could see "Fight over!" because the loser left.)
 
+#### Added after American mah jongg (PRs #81 to #88)
+
+- **One module decides the player's plan** - when a coach, a counter and a card all talk
+  about what the player is going for, they must all ask the same function. Copy from
+  `goalOf` in `client/src/games/mahjongg/aim.ts`. (The coach judged a move by every hand
+  still possible and the counter by the pinned one, so "this brings you closer" appeared
+  while the number went up, PR #84.)
+- **Fresh buttons ignore the first half second** - when a new question replaces the
+  buttons under a finger, a tap meant for the old ones must not press a new one. Copy from
+  `newButtons` in `client/src/games/mahjongg/TableView.ts`. (A fast second tap called a tile
+  nobody wanted and ruined the hand, PR #85.)
+- **Undo until somebody else acts, not a fixed pause** - keep a slip undoable until the
+  next player moves, instead of holding everybody up after every move. Copy from
+  `TAKE_BACK` and `UNCALL` in `shared/src/games/mahjongg/engine/engine.ts`. (A pause of about
+  four seconds after each discard made a five-minute game last eight, PR #85.)
+- **Try the teaching on a reader who knows nothing** - they see only the screen, play the
+  lessons, and answer a short quiz afterwards. Do it again after each round of fixes. A
+  fresh AI agent works, but isn't a human beginner; say so. (Three readers found about 45
+  confusions that no test had, PRs #84 and #85.)
+- **Check screens with the real extremes** - the longest names, computer players with
+  their portraits, full racks and the smallest phone, all in one script that measures
+  overlaps. Copy from `design/mahjongg/checks/menus.js` and `full.js`. (Portraits on the score
+  card were several times too big; the check had only used people's names, PR #85.)
+- **Look at paintings with the contrast turned up** - equalize a screenshot before you
+  call a picture finished. Faint shadow edges, seams and fog hide from a normal look.
+  (A palm shadow ended in a hard line across the sky, PR #85.)
+- **Saved ids need their own names** - put a prefix on each kind of thing you store in one
+  list. Copy from `practice:` in `client/src/games/mahjongg/school.ts`. (A lesson and a
+  practice game were both saved as "call", so finishing one stamped the other, PR #84.)
+- **Hidden tiles or cards need a strong shuffle** - mulberry32 has one 32-bit seed, so a
+  player can try every seed until one gives what they've already seen, and then knows every
+  other hand and the deck. Use ChaCha20 with a 256-bit key made by the server
+  (`randomBytes`), and never send or log the key. Copy from `roll` in
+  `shared/src/games/mahjongg/engine/rng.ts`. (Found while building the rules, PR #82.)
+- **Test secrecy on the bytes** - record every message the server sends while a client
+  plays and asks for things it shouldn't get, then search the recording for the secrets.
+  Reading the code isn't enough. Copy from `design/mahjongg/checks/league.js`. Do it once more
+  against a production build. (That's how the League table was checked, PR #87.)
+- **Refusals before joining need a code from 400 to 599** - an error thrown in a static
+  `onAuth` travels as an HTTP status. With any other code the browser sees a plain 500 and
+  the player only a vague message. Copy from `JoinError.PASSWORD_NEEDED` in
+  `shared/src/protocol.ts` and `server/src/games/mahjongg/password.ts`.
+
 ---
 
 <a id="6-copy-from-reference-table"></a>
@@ -540,6 +585,10 @@ selector name is the durable anchor.
 | Pure engine + saves UI | `shared/src/games/splendor/` & `catan/` (engine reference); client `framework/saveSlots.ts`, `turnAlert.ts`, `wakeUp.ts` | Port rules as a pure engine first; room is a thin adapter. |
 | Engine safety nets | `engine/invariants.ts` (`assertInvariants`, phase-aware) + `validateData.ts` + version-gated `parseSave` + fuzz block; `BaseGameRoom.onUncaughtException`. Docs: `ARCHITECTURE.md:252-280`, `ADDING_A_GAME.md:219-231` | Required for engine-backed games. Don't inline phase-aware checks in `parseSave` (PR #32). |
 | Seeded RNG (unbiased) | `shared/src/games/*/engine/rng.ts` (mulberry32, full 32-bit `rngState`) | Never re-seed the PRNG from its own output (biases dice — PR #20). Save-resumable; bump `ENGINE_VERSION` on change. |
+| Strong shuffle for hidden tiles | `shared/src/games/mahjongg/engine/rng.ts` `roll` (ChaCha20, 256-bit key in `GameState`) | For any game with secret hands or a secret deck. The key never leaves the server; saves are locked (`server/src/games/mahjongg/save.ts`). |
+| One plan for coach, counter and card | `client/src/games/mahjongg/aim.ts` `goalOf` / `aimed` | Everything that comments on the player's plan asks here. No DOM, tested against the engine. |
+| Password in front of a game | `server/src/games/mahjongg/password.ts` + static `onAuth` in `MahjonggRoom.ts`; box in `client/src/framework/password.ts` | Codes 400-599 only. Each look dresses the box from its own stylesheet. |
+| Browser checks at many sizes | `design/mahjongg/checks/` (`README.md` first) | Menus, full tables, wins, wild tapping, two people, and a search of everything the server sent. |
 | Audio gesture-unlock | `turnAlert.ts` `turnChime` (first pointerdown/keydown/touchstart unlocks `AudioContext`) | Never play/`resume()` from a network callback or before the first gesture (PR #30/#34). |
 | Real-time input throttle | `client/src/games/arena/ArenaView.ts` `sendInput` (throttle to tick rate, leading+trailing) | Real-time only: a phone `touchmove` flood trips `maxMessagesPerSecond` → force-disconnect (PR #7). `ARCHITECTURE.md:176`. |
 | Transport heartbeat | `GameClient` `ConnectionMsg.HEARTBEAT` + `BaseGameRoom` keepalive (~4s both ways) | Framework-handled; proxies idle-close quiet sockets in 5–15s (PR #3/#4). Don't disable. |
