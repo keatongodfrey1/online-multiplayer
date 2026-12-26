@@ -120,20 +120,17 @@ export const games: GameDefinition[] = [
     ownScreens: { lobby: () => new LobbyScreen(), results: () => new WaterFightResults() },
     createView: () => new FightView(),
   },
-  // Not for players yet: only on development servers, until the lessons and the card are done.
-  ...(import.meta.env.DEV
-    ? [{
-        gameType: MAHJONGG,
-        displayName: "Mah Jongg",
-        description: "American mah jongg, 1-4 players",
-        openTitleScreen: openMahjonggTitle,
-        hasCopy: (code: string) => !!keptTable(code),
-        goneNotice: "The server no longer has that table. You can set a new one.",
-        ownScreens: { lobby: () => new MahjonggLobby(), results: () => new MahjonggResults() },
-        createView: () => new TableView(),
-        drawSeatRequest: drawMahjonggSeatRequest,
-      }]
-    : []),
+  {
+    gameType: MAHJONGG,
+    displayName: "Mah Jongg",
+    description: "American mah jongg, 1-4 players",
+    openTitleScreen: openMahjonggTitle,
+    hasCopy: (code) => !!keptTable(code),
+    goneNotice: "The server no longer has that table. You can set a new one.",
+    ownScreens: { lobby: () => new MahjonggLobby(), results: () => new MahjonggResults() },
+    createView: () => new TableView(),
+    drawSeatRequest: drawMahjonggSeatRequest,
+  },
 ];
 
 export function getGame(gameType: string): GameDefinition | undefined {

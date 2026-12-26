@@ -20,7 +20,7 @@ export async function checkPassword(given: unknown, address: string): Promise<vo
   const right = process.env.MAHJONGG_PASSWORD;
   if (!right) {
     if (process.env.NODE_ENV !== "production") return;
-    throw new ServerError(JoinError.NOT_SET_UP, "Mah jongg isn't set up on this site yet. Its password still has to be chosen.");
+    throw new ServerError(JoinError.NOT_SET_UP, "Mah jongg isn't set up here yet: its password still has to be chosen. The lessons are open.");
   }
   if (given === undefined || given === null || given === "") throw new ServerError(JoinError.PASSWORD_NEEDED, "Mah jongg needs the family password.");
   if (typeof given === "string" && timingSafeEqual(hash(given), hash(right))) return;

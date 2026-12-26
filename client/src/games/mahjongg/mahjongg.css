@@ -642,3 +642,5 @@ body:has(.mj) .overlay-box input:focus-visible { outline:0;border-bottom:3px sol
 @media(max-width:480px),(orientation:portrait) and (max-width:900px) { .mj .place .part { display:block }.mj .place .part i { display:none } }
 @media(orientation:portrait) and (min-width:700px) { .mj .front1 h1 { font-size:14.500vmin } }
 .mj .place.empty { opacity:1 }.mj .place.empty .who { opacity:.78 }
+.mj .oops:not(:empty) { flex:none;max-width:min(34em,calc(100% - 28px));margin-inline:auto;padding:6px 18px 8px;border-radius:14px;background:#fffaf0ee;line-height:1.3;text-wrap:balance }
+@media(max-width:480px) { .mj .oops:not(:empty) { font-size:15px;padding:3px 14px 5px;line-height:1.22 } }
