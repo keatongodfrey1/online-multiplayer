@@ -19,7 +19,8 @@ import { Motion, type Place } from "./motion.js";
 import { after, fromMe, keepsLive, type Picture, pictureOf, seenTiles, settled } from "./picture.js";
 import { type CoachLevel, isCalm, prefs, setPrefs, tellOnce } from "./prefs.js";
 import { at, backdrop, btn, corners, floorHtml, mineHtml, overHtml, rackHtml, round, seatHtml } from "./scene.js";
-import { cardSheet, changeOptions, groupsSheet, helpPage, helpSheet, leaveSheet, menuSheet, seatSheet, sureSheet, swapsSheet } from "./sheets.js";
+import { CardPaper, pinsHtml, turnTo, watchFolds } from "./cardPaper.js";
+import { changeOptions, groupsSheet, helpPage, helpSheet, leaveSheet, menuSheet, seatSheet, sureSheet, swapsSheet } from "./sheets.js";
 import { BACK, capital, inOrder, spoken, tileHtml } from "./tiles.js";
 import { keepTable } from "./saves.js";
 import { stacks, wallsHtml } from "./walls.js";
@@ -27,9 +28,9 @@ import { stacks, wallsHtml } from "./walls.js";
 /** More events than this waiting: skip ahead instead of showing them all. */
 const TOO_FAR_BEHIND = 9;
 const OPENED = "mahjongg:opened";
-const REGIONS = ["back", "walls", "seats", "floor", "mine", "note", "acts", "rack", "live", "drawn", "over", "fx", "words", "corners", "pause", "sheet"] as const;
+const REGIONS = ["back", "walls", "seats", "floor", "mine", "note", "acts", "rack", "live", "drawn", "over", "fx", "words", "corners", "pins", "pause", "sheet"] as const;
 type Region = (typeof REGIONS)[number];
-type SheetKind = "" | "menu" | "card" | "wholecard" | "help" | "seat" | "swaps" | "call" | "change" | "leave" | "sure";
+type SheetKind = "" | "menu" | "card" | "help" | "seat" | "swaps" | "call" | "change" | "leave" | "sure";
 
 export class TableView implements GameView {
   private room!: Room<any, MahjonggState>;
@@ -78,6 +79,7 @@ export class TableView implements GameView {
   private sheet: SheetKind = "";
   private sheetArg = "";
   private jokerless = false;
+  private card = new CardPaper(() => ({ cardId: this.state.config.cardId, view: this.view(), helped: this.helped() }));
   /** Leaving as soon as the table is kept. */
   private leaving = false;
   private returnTo: string | null = null;
@@ -724,12 +726,13 @@ export class TableView implements GameView {
       this.picked = [];
       this.stageOfCoach = 0;
       this.advice = null;
-      if (came && this.sheet && !["menu", "leave", "help", "card", "wholecard"].includes(this.sheet)) this.closeSheet();
+      if (came && this.sheet && !["menu", "leave", "help", "card"].includes(this.sheet)) this.closeSheet();
       if (c.hint) return this.paint(); // the picked tiles belonged to the last question
     }
 
     this.set("back", backdrop(P) + (over && pic.result?.win ? `<div class="dusk ${this.overIsNew ? "" : "set"}"></div>` : ""));
     this.set("corners", corners(P));
+    this.set("pins", over || this.rolling ? "" : pinsHtml(this.state.config.cardId, this.view(), this.helped(), P.pins));
     this.set("walls", over || !this.wallsIn ? "" : this.walls().html);
     const counted = this.dealt < 0 ? pic : { ...pic, seats: pic.seats.map((s) => ({ ...s, count: Math.min(s.count, this.dealt) })) };
     this.set("seats", this.rolling || (over && P.shape === "low") ? "" : [2, 3, 1].map((k) => seatHtml(P, counted, (pic.me + k) % 4, over)).join(""));
@@ -885,8 +888,7 @@ export class TableView implements GameView {
         case "leave":
           return leaveSheet([...this.state.players.values()].filter((p) => !p.isBot).length < 2, !!this.me()?.isHost && this.state.canSave);
         case "card":
-        case "wholecard":
-          return cardSheet(view, view.options.cardId, view.options.safetyNet && this.coach() !== "off" && !this.isOver() ? this.helpNow(view) : null, { spread: this.sheet === "wholecard" });
+          return this.card.html();
         case "help":
           return helpSheet(this.sheetArg);
         case "seat":
@@ -908,9 +910,18 @@ export class TableView implements GameView {
       }
     };
     const scroll = this.at.sheet.querySelector(".paper")?.scrollTop ?? 0;
-    this.set("sheet", `<div class="sheet"><div role="dialog" aria-modal="true" aria-label="Paper on the table"><div class="paper">${inner()}</div>${round("close", "back", "Back to the table").replace('class="round"', 'class="round close"')}</div></div>`);
+    const fold = this.at.sheet.querySelector(".folds")?.scrollLeft ?? 0;
+    this.set("sheet", `<div class="sheet ${this.sheet === "card" ? "broad" : ""}"><div role="dialog" aria-modal="true" aria-label="Paper on the table"><div class="paper">${inner()}</div>${round("close", "back", "Back to the table").replace('class="round"', 'class="round close"')}</div></div>`);
     const paper = this.at.sheet.querySelector(".paper");
     if (paper) paper.scrollTop = scroll;
+    const folds = paper?.querySelector(".folds");
+    if (folds) folds.scrollLeft = fold;
+    watchFolds(this.at.sheet);
+  }
+
+  /** Does this table count and suggest for me? Not with official rules, and not between hands. */
+  private helped(): boolean {
+    return this.state.config.safetyNet && !!this.shown && !this.isOver() && !this.shown.seats[this.shown.me]!.dead;
   }
 
   /** A line in the coach's place, for a moment. */
@@ -986,7 +997,7 @@ export class TableView implements GameView {
     }
     const b = target.closest<HTMLElement>("[data-go],[data-i],[data-seat]");
     if (this.sheet && !target.closest(".sheet > div")) return this.closeSheet();
-    const always = b?.dataset.go && ["menu", "help", "card", "wholecard", "helppage", "close", "pause", "goon", "leave", "leavenow", "keepandleave", "save", "words", "coach", "ask", "floor", "sound", "calm"].includes(b.dataset.go);
+    const always = b?.dataset.go && ["menu", "help", "card", "pinned", "cardpage", "line", "filter", "filters", "layers", "layer", "pin", "fold", "helppage", "close", "pause", "goon", "leave", "leavenow", "keepandleave", "save", "words", "coach", "ask", "floor", "sound", "calm"].includes(b.dataset.go);
     if (this.playing && !always) {
       this.motion.rush = true;
       this.motion.finish();
@@ -1006,6 +1017,7 @@ export class TableView implements GameView {
       this.paint();
       if (this.sheet) this.paintSheet();
     };
+    if (go && this.card.press(go, v)) return again();
     switch (go) {
       // The table
       case "needthree":
@@ -1078,10 +1090,14 @@ export class TableView implements GameView {
       // Papers
       case "menu":
       case "card":
-      case "wholecard":
         return this.openSheet(go);
+      case "fold":
+        return turnTo(this.at.sheet, v);
+      case "pinned":
+        this.card.show(v);
+        return this.openSheet("card");
       case "help":
-        return this.openSheet("help", helpPage(this.state.step));
+        return this.openSheet("help", helpPage(view));
       case "helppage":
         this.sheetArg = v;
         return this.paintSheet();

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { MahjonggEngine as M, type MahjonggState } from "@backbone/shared";
 import { adviceFrom, question } from "../../client/src/games/mahjongg/coach.js";
+import { CardPaper, pinsHtml } from "../../client/src/games/mahjongg/cardPaper.js";
+import { fits, FILTERS, folds, printedGroup, readHand, tilesIn } from "../../client/src/games/mahjongg/cardText.js";
 import { controlsFor, lineFor, passFrom, passTo } from "../../client/src/games/mahjongg/controls.js";
 import { pair } from "../../client/src/games/mahjongg/dice.js";
 import { type Plan, plan } from "../../client/src/games/mahjongg/layout.js";
 import { neededFrom, tableLine } from "../../client/src/games/mahjongg/words.js";
 import { after, keepsLive, type Picture, pictureOf, seenTiles, settled } from "../../client/src/games/mahjongg/picture.js";
-import { parsePrefs } from "../../client/src/games/mahjongg/prefs.js";
+import { parsePrefs, setPin } from "../../client/src/games/mahjongg/prefs.js";
 import { whoPays } from "../../client/src/games/mahjongg/scene.js";
 import { seatQuestion } from "../../client/src/games/mahjongg/seatAsk.js";
 import { inOrder } from "../../client/src/games/mahjongg/tiles.js";
@@ -152,7 +154,88 @@ describe("mah jongg, the table on the screen", () => {
 
   it("reads what a device remembers without trusting it", () => {
     assert.equal(parsePrefs("not json").coach, "guide");
-    assert.deepEqual(parsePrefs('{"words":false,"emblem":5,"floor":"up","told":[1,"dots"]}'), { words: false, coach: "guide", floor: "auto", calm: false, emblem: null, told: ["dots"] });
+    assert.deepEqual(parsePrefs('{"words":false,"emblem":5,"floor":"up","told":[1,"dots"]}'), { words: false, coach: "guide", floor: "auto", calm: false, emblem: null, told: ["dots"], off: [], pins: {} });
+  });
+
+  it("keeps at most two pins a card, and only real layers", () => {
+    const p = parsePrefs('{"off":["names","x"],"pins":{"lantern":["a","b","c"],"first-light":"no"}}');
+    assert.deepEqual([p.off, p.pins], [["names"], { lantern: ["a", "b"] }]);
+  });
+
+  it("reads every line of both cards truthfully", () => {
+    for (const card of M.CARDS)
+      for (const h of card.hands) {
+        const all = readHand(h);
+        const say = (about: string) => all.filter((r) => r.about === about).map((r) => r.text).join(" ");
+        const why = `${h.name}: ${JSON.stringify(all)}`;
+        // How many suits: count them in every way the hand can be made.
+        const suits = Math.max(...h.ways.map((w) => Object.keys(w.suits).length));
+        const numbered = h.ways[0]!.groups.some((g) => g.tile < 27);
+        if (!numbered) assert.equal(say("suits"), "", why);
+        else assert.match(say("suits") || "none", { 0: /none/, 1: /one suit/, 2: /^Two different/, 3: /^Three different/ }[suits]!, why);
+        // Do the numbers slide?
+        const numbers = (w: M.Way) => w.groups.flatMap((g) => (M.tileInfo(g.tile).type === "number" ? [(g.tile % 9) + 1] : [])).join();
+        const kinds = new Set(h.ways.map(numbers));
+        const exact = /exact numbers/.test(say("numbers"));
+        if (numbers(h.ways[0]!)) assert.equal(exact, kinds.size === 1, why);
+        if (/may as well be/.test(say("numbers"))) {
+          const other = say("numbers").match(/be ([\d, ]+)\./)![1]!.split(", ").map(Number);
+          assert.ok(other.at(-1)! <= 9, why);
+          assert.ok(h.ways.some((w) => other.every((n) => numbers(w).includes(String(n)))), why);
+        }
+        // "It belongs to the numbers with the same line": then every dragon there matches a suit in the hand.
+        if (/belongs to the numbers/.test(say("dragons"))) assert.ok(h.ways.every((w) => w.groups.some((g) => M.DRAGONS.includes(g.tile) && w.groups.some((o) => o.tile < 27 && M.dragonOf(M.SUITS[Math.floor(o.tile / 9)]!) === g.tile))), why);
+        if (/another suit's dragon/.test(say("dragons"))) assert.ok(h.ways.every((w) => w.groups.every((g) => !M.DRAGONS.includes(g.tile) || !w.groups.some((o) => o.tile < 27 && M.dragonOf(M.SUITS[Math.floor(o.tile / 9)]!) === g.tile))), why);
+        if (/either of the two dragons/.test(say("dragons")))
+          assert.ok(h.ways.every((w) => { const d = w.groups.filter((g) => M.DRAGONS.includes(g.tile)).map((g) => w.groups.some((o) => o.tile < 27 && M.dragonOf(M.SUITS[Math.floor(o.tile / 9)]!) === g.tile)); return d.length === 2 && d.includes(true) && d.includes(false); }), why);
+        // Five of a tile there aren't five of.
+        const most = Math.max(...h.ways[0]!.groups.map((g) => g.count - M.copies(g.tile)));
+        assert.equal(/at least one joker/.test(say("jokers")), most === 1, why);
+        assert.equal(/at least two jokers/.test(say("jokers")), most === 2, why);
+        // Jokers: exactly the groups under three are named.
+        const small = h.printed[0]!.map(printedGroup).filter((g) => !/^(.)\1{2,}$/.test(g));
+        if (h.noJokers) assert.match(say("jokers"), /can't help/, why);
+        else for (const g of small) assert.ok(say("jokers").includes(g), why);
+        assert.equal(h.groups.every((g) => g.count < 3), h.noJokers, why);
+        assert.match(say("calling"), h.concealed ? /^C / : /^X /, why);
+        assert.match(say("points"), new RegExp(`^${h.points} points`));
+      }
+  });
+
+  it("never shows anything of a secret card, even if the browser had it", () => {
+    const secret = M.buildCard({ id: "made-up", name: "Made-up", about: "", sections: [{ id: "p", name: "Part One", about: "", hands: [{ id: "h", name: "Hidden Name", groups: "4:F 4:1a 4:2a 2:3a", points: 35, tip: "A hidden tip" }] }] }, true);
+    M.addSecretCard(secret);
+    try {
+      const s = M.createGame(NAMES, 3, { cardId: "made-up", hands: 1, safetyNet: true });
+      const view = M.viewOf(s, 0);
+      for (const [page, open] of [["near", ""], ["whole", ""], ["whole", "h"]] as const) {
+        const paper = new CardPaper(() => ({ cardId: "made-up", view, helped: true }));
+        paper.press("cardpage", page);
+        if (open) paper.press("line", open);
+        assert.equal(paper.html(), "<h2>The card</h2><p>This table plays with a card you hold in your own hand.</p>");
+      }
+      setPin("made-up", "h");
+      assert.equal(pinsHtml("made-up", view, true, { x: 0, y: 0, w: 100 }), "");
+    } finally {
+      M.removeSecretCards();
+    }
+  });
+
+  it("folds each card in three and loses nothing; every filter finds something", () => {
+    for (const card of M.CARDS) {
+      const three = folds(card);
+      assert.equal(three.length, 3);
+      assert.ok(three.every((p) => p.length));
+      assert.deepEqual(three.flat().flatMap((s) => s.hands.map((h) => h.id)), card.hands.map((h) => h.id));
+      for (const [f] of FILTERS) assert.ok(card.hands.some((h) => fits(h, f, [card.hands[3]!.id])), f);
+    }
+  });
+
+  it("shows as many missing tiles as it says there are to go", () => {
+    match(8, { hands: 1, cardId: M.FULL_CARD }, (s) => {
+      if (s.phase !== "TURN" || s.discards.length % 9) return;
+      for (const o of M.bestHands(M.viewOf(s, 0), 99)) assert.equal(tilesIn(o).flat().filter((t) => !t.have).length, o.distance, o.hand.name);
+    });
   });
 
   it("the lobby says what will be played and who is still to come", () => {

@@ -386,3 +386,50 @@ body:has(.mj) .overlay-box button.primary { border-image-source:url(/games/mahjo
 .mj .over:not(.big) .nm em { display:none }
 .mj .over:not(.big) .nm:has(em) { padding-right:5px }
 .mj .totals li span { white-space:nowrap }
+/* ---- the card ---- */
+.mj .sheet.broad>div { max-width:560px }
+.mj .hand1 { display:block;padding:0;border-bottom:1px solid #b98f4544 }
+.mj .linebtn { display:flex;width:100%;justify-content:space-between;align-items:flex-start;gap:12px;text-align:left;padding:8px 0 3px;min-height:44px }
+.mj .linebtn .lt { flex:1 }.mj .linebtn .rt { display:grid;justify-items:end;gap:1px;flex:none }
+.mj .hand1 .rt i { font-style:normal;font-weight:500;white-space:nowrap }
+.mj .togo { font-style:normal;font-size:14px;color:#5b6a6c;white-space:nowrap }.mj .togo.almost { color:var(--coraldeep);font-weight:500 }
+.mj .hand1.gone .linebtn .lt { opacity:.5 }
+.mj .hname { display:block;font:italic 500 17px/1.2 var(--display);color:#43525a;padding-bottom:7px }
+.mj .hand1 small { font-size:14px;line-height:1.3;color:#5b6a6c;display:block }
+.mj .or { font-size:14px;color:#5b6a6c }
+.mj .hand1 .mine1 { --w:25px;margin:2px 0 9px;gap:7px 8px }
+.mj .hand1.open { background:linear-gradient(90deg,#fff7,#fffaf0,#fff7) }
+.mj .reading { padding:0 0 10px;font-size:16px;line-height:1.35 }.mj .reading b { font-weight:500 }
+.mj .reading ul { margin-top:5px }
+.mj .tiny { font-size:14px;line-height:1.35;color:#5b6a6c;margin-top:10px }
+.mj .filters { margin:0 0 2px;gap:0 14px;font-size:15px }.mj .layers { font-size:16px }
+.mj .folds { display:flex;gap:26px }
+.mj .fold { flex:1 1 0 }
+.mj .fold section+section { margin-top:8px }
+.mj .folds.nolines .print b, .mj .nolines .print b { border-bottom-color:transparent }
+@media(min-width:1000px) and (min-height:561px) { .mj .sheet.broad:has(.folds)>div { max-width:min(1160px,calc(100vw - 60px)) }.mj .broad .fold+.fold { border-left:1px solid #b98f4566;padding-left:24px }.mj .folds { gap:24px }.mj .broad .folds .print { font-size:17px;gap:0 8px } }
+@media(max-width:999px), (max-height:560px) { .mj .folds { overflow-x:auto;scroll-snap-type:x mandatory;gap:20px;scrollbar-width:none }.mj .fold { flex:0 0 100%;scroll-snap-align:start }.mj .folds::-webkit-scrollbar { display:none } }
+.mj .pins { position:absolute;z-index:4;display:flex;justify-content:center;gap:8px;pointer-events:none }
+.mj .pinned { pointer-events:auto;position:relative;display:flex;align-items:center;gap:8px;height:34px;max-width:220px;border:6px solid transparent!important;border-image:url(/games/mahjongg/plate.webp) 16 fill/6px stretch!important;padding:0 4px 1px 7px!important;font-size:15px!important;filter:drop-shadow(0 3px 4px #3b210c55) }
+.mj .pinned::after { content:"";position:absolute;inset:-11px -4px }
+.mj .pinned span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.mj .pinned em { flex:none;display:grid;place-items:center;min-width:20px;height:20px;border-radius:10px;font:500 14px/1 var(--text);color:#fff8ea;background:var(--coraldeep) }
+.mj .ways { display:flex;gap:26px;margin:8px 0 12px }.mj .ways span { display:grid;justify-items:center;font-size:15px }
+.mj .ways svg { width:38px;height:38px;fill:none;stroke:var(--coral);stroke-width:1.700;stroke-linecap:round;stroke-linejoin:round }
+.mj .sheet dt .print { display:inline-flex }
+.mj .turn { display:none }
+@media(max-width:999px), (max-height:560px) { .mj .turn { display:flex;border-bottom:1px solid #b98f4555 }.mj .turn .opt { color:var(--coraldeep);text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px } }
+@media(max-width:480px) { .mj .hand1 .print { font-size:17.500px;gap:0 7px;letter-spacing:.02em } }
+@media(max-height:560px) and (orientation:landscape) {
+.mj .cardbar { display:flex;gap:0 26px;flex-wrap:wrap;border-bottom:1px solid #b98f4555 }.mj .cardbar .turn { border:0 }
+.mj .sheet h2 { font-size:25px;margin-bottom:2px }.mj .tabs { margin-bottom:4px }.mj .tiny { margin-top:4px }
+}
+@media(max-width:350px) { .mj .totals li span { display:none } .mj .totals b { flex:1;overflow:hidden;text-overflow:ellipsis } }
+.mj .scorecard .orn { max-width:100% }
+.mj .cardbar { display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 22px }
+.mj .turn .opt { text-decoration:none!important;color:#4d5c60 }.mj .turn .opt[aria-pressed=true] { color:var(--coraldeep) }
+.mj .turn { border:0!important }
+@media(max-width:480px) { .mj .paper h2 { font-size:27px;margin-bottom:0 }.mj .paper .tabs { margin-bottom:0 }.mj .cardbar .link { font-size:16px }.mj .turn { gap:0 13px }.mj .tiny { margin-top:4px } }
+/* A long question makes its paper grow, never spill. */
+.mj .tight .note { padding-top:6px;padding-bottom:7px }
+.mj .tight .note .ln button { min-height:21px }

@@ -1,6 +1,6 @@
 # Mah Jongg: every screen, and the art it needs
 
-Status, Dec 25, 2026: the owner approved the Palm Terrace sample. **Steps 1 and 2 of "Building it" are built** (`client/src/games/mahjongg/`), with stand-ins for the second art run. The game stays out of the live arcade until steps 1 to 4 are done. Rules for how things look are in `DESIGN.md`; what the server offers is in `shared/src/games/mahjongg/index.ts` on the rules branch.
+Status, Dec 25, 2026: the owner approved the Palm Terrace sample. **Steps 1 to 3 of "Building it" are built** (`client/src/games/mahjongg/`), with stand-ins for the second art run. The game stays out of the live arcade until steps 1 to 4 are done. Rules for how things look are in `DESIGN.md`; what the server offers is in `shared/src/games/mahjongg/index.ts` on the rules branch.
 
 One idea holds it together: **an afternoon at the terrace.** You arrive, you're handed an invitation, you sit down with a place card in front of you, you play while the light changes, and you go home with your score card. Every menu is a piece of 1960s resort stationery lying on that table, never a panel on a page.
 
@@ -156,6 +156,8 @@ Tile on cloth, tile on rack, a soft shuffle, dice on wood, a small bell for Wait
 # Building it
 
 How the table works, for whoever continues: the server's events wait in a queue and `TableView.ts` plays them one by one. `picture.ts` holds what is on the screen, and after the last event it is made equal to the state. `layout.ts` says where everything lies for each kind of screen, `controls.ts` what I may do now, `coach.ts` what the coach says, `scene.ts` and `sheets.ts` draw. All but the last two and `TableView.ts` are tested without a screen in `server/test/mahjonggScreens.test.ts`.
+
+The card is `cardPaper.ts` (what you see) and `cardText.ts` (reading a line in plain words, filters, folding; tested against every hand of both cards). Each person takes help off the card layer by layer, and can pin two hands to the top of the table. At official tables the card shows no counts and no "closest". Quick help is in `sheets.ts` and opens on the page for the moment.
 
 Different from the plan above, on purpose:
 - "Teach me" opens a quiet learning table with the coach until the lessons exist (step 4).

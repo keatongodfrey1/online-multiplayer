@@ -2,6 +2,12 @@
 import { MAHJONGG_EMBLEMS, type MahjonggEngine as M } from "@backbone/shared";
 
 export type CoachLevel = "guide" | "hints" | "off";
+/** Help printed over the card's plain lines. */
+export type CardLayer = "names" | "tiles" | "togo" | "lines";
+const LAYERS: readonly CardLayer[] = ["names", "tiles", "togo", "lines"];
+/** You can watch two hands at a time. More would only be the card again. */
+const MOST_PINS = 2;
+
 export interface Prefs {
   words: boolean;
   coach: CoachLevel;
@@ -12,10 +18,14 @@ export interface Prefs {
   emblem: M.Tile | null;
   /** Small explanations that have been given once. */
   told: string[];
+  /** Layers of the card somebody has taken off. */
+  off: CardLayer[];
+  /** Pinned hands, by card. */
+  pins: Record<string, string[]>;
 }
 
 const KEY = "mahjongg:prefs";
-const FRESH: Prefs = { words: true, coach: "guide", floor: "auto", calm: false, emblem: null, told: [] };
+const FRESH: Prefs = { words: true, coach: "guide", floor: "auto", calm: false, emblem: null, told: [], off: [], pins: {} };
 
 export function parsePrefs(raw: string | null): Prefs {
   try {
@@ -27,10 +37,24 @@ export function parsePrefs(raw: string | null): Prefs {
       calm: x.calm === true,
       emblem: MAHJONGG_EMBLEMS.includes(x.emblem as number) ? (x.emblem as number) : FRESH.emblem,
       told: Array.isArray(x.told) ? x.told.filter((t): t is string => typeof t === "string").slice(0, 60) : [],
+      off: Array.isArray(x.off) ? LAYERS.filter((l) => x.off!.includes(l)) : [],
+      pins: readPins(x.pins),
     };
   } catch {
-    return { ...FRESH, told: [] };
+    return { ...FRESH, told: [], off: [], pins: {} };
   }
+}
+
+function readPins(raw: unknown): Record<string, string[]> {
+  if (typeof raw !== "object" || raw === null) return {};
+  return Object.fromEntries(Object.entries(raw).flatMap(([card, ids]) => (Array.isArray(ids) ? [[card, ids.filter((i): i is string => typeof i === "string").slice(0, MOST_PINS)]] : [])));
+}
+export const pinsOn = (cardId: string): readonly string[] => prefs().pins[cardId] ?? [];
+/** Pin a hand, or take its pin off. A third one takes the place of the oldest. */
+export function setPin(cardId: string, handId: string): void {
+  const had = pinsOn(cardId);
+  const pins = had.includes(handId) ? had.filter((x) => x !== handId) : [...had, handId].slice(-MOST_PINS);
+  setPrefs({ pins: { ...prefs().pins, [cardId]: pins } });
 }
 
 let now: Prefs | undefined;

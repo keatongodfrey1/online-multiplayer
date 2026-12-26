@@ -3,6 +3,7 @@ import "./mahjongg.css";
 import { MAHJONGG_EMBLEMS, MahjonggEngine as M, NICKNAME_MAX_LENGTH } from "@backbone/shared";
 import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import type { TitleScreenContext } from "../../framework/GameView.js";
+import { CardPaper, printed, turnTo, watchFolds } from "./cardPaper.js";
 import { type Choice, chooserHtml, wireReel } from "./chooser.js";
 import { row, terrace, topBar } from "./front.js";
 import { prefs, setPrefs } from "./prefs.js";
@@ -30,6 +31,9 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
   let wish = "";
   let reel = { move: (_: number) => undefined as void };
   let help = "";
+  /** Which card lies open here, to look through ("" = none). */
+  let cardId = "";
+  const card = new CardPaper(() => ({ cardId, view: null, helped: false }));
   const kept = (ctx.lostCode ? keptTable(ctx.lostCode) : undefined) ?? keptTables()[0];
 
   const el = document.createElement("div");
@@ -42,6 +46,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
     { id: "learn", name: "Teach me", text: "Never played? Start here. A quiet table with a small card, and a coach who explains as you go.", art: row([0, 13, 22]), go: "Teach me" },
     { id: "table", name: "Set a table", text: "With friends, with three computers, or some of each.", art: row([34, 35, 32, 31]), go: "Set a table" },
     { id: "join", name: "Join a friend", text: "They have a code of four letters.", art: row([27, 28, 29, 30], 42), go: "I have a code" },
+    { id: "card", name: "Look at the cards", text: "Every hand you can win with. Tap a line, and it's explained.", art: `<span class="lines3">${M.getCard(M.STARTER_CARD).hands.slice(0, 3).map((h) => printed(h)).join("")}</span>`, go: "Open the card" },
   ];
   const PAGES: Record<Page, () => string> = {
     title: () => `<main class="hello"><h1>Mah Jongg</h1><div class="orn"></div>${row([33, 0, 34, 32, 31], 58)}${btn("in", "Sit down", "main")}${alert()}<p class="fine">Our own game and our own cards. Not affiliated with the National Mah Jongg League.</p></main>${topBar("Back to the arcade", false)}`,
@@ -58,8 +63,16 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
 
   const show = (to: Page): void => {
     page = to;
-    el.innerHTML = terrace(to) + PAGES[to]() + (help ? `<div class="sheet"><div role="dialog" aria-modal="true" aria-label="Quick help"><div class="paper">${helpSheet(help)}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>` : "");
+    const paper = (inner: string, broad = false) => `<div class="sheet ${broad ? "broad" : ""}"><div role="dialog" aria-modal="true" aria-label="Paper on the table"><div class="paper">${inner}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>`;
+    const [top, side] = [el.querySelector(".paper")?.scrollTop ?? 0, el.querySelector(".folds")?.scrollLeft ?? 0];
+    const which = `<nav class="tabs">${[M.STARTER_CARD, M.FULL_CARD].map((id) => `<button type="button" class="opt" data-go="whichcard" data-v="${id}" aria-pressed="${id === cardId}">${M.getCard(id).name.replace(/^The | Card$/g, "")}</button>`).join("")}</nav>`;
+    el.innerHTML = terrace(to) + PAGES[to]() + (cardId ? paper(which + card.html().replace(/^<h2>.*?<\/h2>/, ""), true) : "") + (help ? `<div class="sheet"><div role="dialog" aria-modal="true" aria-label="Quick help"><div class="paper">${helpSheet(help)}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>` : "");
     if (to === "menu") reel = wireReel(el, kept && !wish ? "open" : wish || lastWish());
+    if (cardId) {
+      el.querySelector(".paper")!.scrollTop = top;
+      el.querySelector(".folds")!.scrollLeft = side;
+      watchFolds(el);
+    }
     const input = el.querySelector("input");
     if (input && !help) {
       input.focus();
@@ -90,13 +103,24 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
 
   const press = (d: DOMStringMap): void => {
     const { go: what, v = "" } = d;
+    if (cardId && what && card.press(what, v)) return show(page);
     switch (what) {
       case "in":
         return go("menu");
       case "prev":
       case "next":
         return reel.move(what === "next" ? 1 : -1);
+      case "fold":
+        return turnTo(el, v);
+      case "whichcard":
+        cardId = v;
+        return show(page);
       case "wish":
+        if (v === "card") {
+          cardId = M.STARTER_CARD;
+          wish = v;
+          return show(page);
+        }
         wish = v;
         try {
           if (v !== "open") localStorage.setItem(LAST, v === "learn" ? "table" : v);
@@ -114,10 +138,11 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
         return show("name");
       case "help":
       case "helppage":
-        help = v || "turn";
+        help = v || "card";
         return show(page);
       case "close":
         help = "";
+        cardId = "";
         return show(page);
       case "back":
         if (page === "title" || page === "menu") return ctx.quit();
@@ -130,7 +155,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
     const b = (ev.target as HTMLElement).closest<HTMLElement>("[data-go]");
     if (b) press(b.dataset);
     else if (page === "title") press({ go: "in" });
-    else if (help && !(ev.target as HTMLElement).closest(".sheet > div")) press({ go: "close" });
+    else if ((help || cardId) && !(ev.target as HTMLElement).closest(".sheet > div")) press({ go: "close" });
   });
   el.addEventListener("input", (ev) => {
     const input = ev.target as HTMLInputElement;
@@ -152,8 +177,8 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
     void enter();
   });
   const onKey = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape") press({ go: help ? "close" : "back" });
-    else if (page === "menu" && !help && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) reel.move(ev.key === "ArrowRight" ? 1 : -1);
+    if (ev.key === "Escape") press({ go: help || cardId ? "close" : "back" });
+    else if (page === "menu" && !help && !cardId && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) reel.move(ev.key === "ArrowRight" ? 1 : -1);
   };
   document.addEventListener("keydown", onKey);
   show(page);

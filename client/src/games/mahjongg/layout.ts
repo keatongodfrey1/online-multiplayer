@@ -38,6 +38,8 @@ export interface Plan {
   note: Box;
   acts: Box;
   live: { x: number; y: number; w: number };
+  /** Pinned hands, at the top. */
+  pins: { x: number; y: number; w: number };
   corners: { menu: Spot; card: Spot; help: Spot };
   walls: Record<0 | 1 | 2 | 3, WallLine> | null;
 }
@@ -74,6 +76,7 @@ export function plan(W: number, H: number): Plan {
       seats: { 2: { x: W / 2, y: a, at: "center" }, 3: { x: m, y: a + st, at: "left" }, 1: { x: W - m, y: a + st * 2, at: "right" } },
       floor: [m, f0, W - m * 2, fh], fw: Math.min(24, fh / 4 / 1.42), mine: [m + 4, f0 + fh + left], mineW: mw,
       note: [m + 6, ac - nh - 7, W - m * 2 - 12, nh], acts: [m + 2, ac, W - m * 2 - 4, 44], live: { x: W / 2, y: f0 + fh / 2, w: 64 },
+      pins: { x: 58, y: 10, w: W - 164 },
       corners: { menu: [10, 8], card: [W - 102, 8], help: [W - 54, 8] },
     };
   }
@@ -95,6 +98,7 @@ export function plan(W: number, H: number): Plan {
       seats: { 2: { x: 12, y: a, at: "left" }, 3: { x: 12, y: a + st, at: "left" }, 1: { x: 12, y: a + st * 2, at: "left" } },
       floor: [half + 8, far + 6, W - half - 18, fh], fw: Math.min(23, fh / 4 / 1.42), mine: [16, a + st * 3 + 4], mineW: mw,
       note: [17, ny, W * 0.5 - 22, nh], acts: [W * 0.5 + 4, ny + 2, W * 0.5 - 16, 44], live: { x: half + (W - half) / 2, y: far + (ny - far) / 2, w: 58 },
+      pins: { x: 12, y: 4, w: W - 172 },
       corners: { menu: [W - 152, 8], card: [W - 102, 8], help: [W - 54, 8] },
     };
   }
@@ -115,6 +119,7 @@ export function plan(W: number, H: number): Plan {
       seats: { 2: { x: W / 2, y: a, at: "center" }, 3: { x: 22, y: a + st, at: "left" }, 1: { x: W - 22, y: a + st * 2, at: "right" } },
       floor: [96, f0, W - 192, fh], fw: Math.min(40, fh / 4 / 1.4), mine: [40, my], mineW: mw,
       note: [W / 2 - 290, ny, 580, nh], acts: [34, y - 60, W - 68, 44], live: { x: W / 2, y: f0 + fh / 2, w: 88 },
+      pins: { x: 74, y: 18, w: W - 198 },
       corners: { menu: [18, 16], card: [W - 114, 16], help: [W - 62, 16] },
       walls: {
         2: { flat: { cx: W / 2, y: f0 - 24, w: W * 0.6, s: 14 } },
@@ -142,6 +147,7 @@ export function plan(W: number, H: number): Plan {
     seats: { 2: { x: W / 2, y: far - mw * 1.25 + 12, at: "center" }, 3: { x: 26, y: far + 18, at: "side" }, 1: { x: W - 26, y: far + 18, at: "side" } },
     floor: [W * 0.27, f0, W * 0.46, fh], fw: Math.min(40, fh / 4 / 1.4), mine: [44, row - 6], mineW: Math.min(42, (W - 500) / 15),
     note: [W / 2 - nw / 2, ny, nw, nh], acts: [W - 540, row, 500, 44], live: { x: W / 2, y: f0 + fh / 2, w: Math.min(92, fh * 0.58) },
+    pins: { x: 78, y: 20, w: W - 204 },
     corners: { menu: [20, 18], card: [W - 116, 18], help: [W - 64, 18] },
     walls: {
       2: { flat: { cx: W / 2, y: far + 20, w: W * 0.4, s: 13 } },

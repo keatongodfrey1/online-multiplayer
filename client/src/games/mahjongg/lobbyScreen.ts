@@ -13,7 +13,8 @@ import { prefs, setPrefs } from "./prefs.js";
 import { forgetTable, keepTable, keptTable, takePlan } from "./saves.js";
 import { btn, round } from "./scene.js";
 import { LEVEL_WORDS, neededFrom, tableLine } from "./words.js";
-import { helpSheet, printed } from "./sheets.js";
+import { printed } from "./cardPaper.js";
+import { helpSheet } from "./sheets.js";
 import { tileHtml } from "./tiles.js";
 
 type Page = "card" | "rules" | "length" | "table";
@@ -85,7 +86,7 @@ export class LobbyScreen implements GameView {
     if (this.page === "card") {
       const about = (id: string): Choice => {
         const card = M.getCard(id);
-        return { id, name: card.name, text: `${escapeHtml(card.about)}`, art: `<span class="lines3">${card.hands.slice(0, 3).map(printed).join("")}</span>`, go: "Play with this card" };
+        return { id, name: card.name, text: `${escapeHtml(card.about)}`, art: `<span class="lines3">${card.hands.slice(0, 3).map((h) => printed(h)).join("")}</span>`, go: "Play with this card" };
       };
       return { title: "Which card?", now: config.cardId, list: MAHJONGG_CARD_IDS.map(about) };
     }
