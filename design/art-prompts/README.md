@@ -2,7 +2,7 @@
 
 Every prompt the owner has run in their image generator for the game overhauls, word for word, with what to attach and what came back.
 
-- `water-fight-cards-events.md`: cards, hearts, events, extra words, card back and shop. **Five runs are still to do**; look for NOT DONE YET.
+- `water-fight-cards-events.md`: cards, hearts, events, extra words, card back and shop. All done and in the game.
 - `water-fight-style-tests.md`: how the Water Fight look was chosen. Start here when picking a style for another game.
 - `fade-style-tests.md`: choosing how the temple in Fade (Tic-Tac-Toe) is painted. **Not run yet.**
 - `arcade-and-hangar.md`: the arcade home screen, its cabinets, and the Space Chase hangar.

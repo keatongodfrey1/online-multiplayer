@@ -549,6 +549,10 @@ export const MANIFEST: {
    1000,
    468
   ],
+  "word_brr": [
+   1000,
+   619
+  ],
   "word_comeback": [
    1000,
    468
@@ -557,6 +561,10 @@ export const MANIFEST: {
    1000,
    454
   ],
+  "word_draw": [
+   1000,
+   537
+  ],
   "word_missed": [
    1000,
    457
@@ -564,6 +572,14 @@ export const MANIFEST: {
   "word_power_throw": [
    1000,
    735
+  ],
+  "word_redirect": [
+   1000,
+   530
+  ],
+  "word_saved": [
+   1000,
+   522
   ],
   "word_soaked": [
    1000,
@@ -577,6 +593,14 @@ export const MANIFEST: {
    1000,
    695
   ],
+  "word_towel": [
+   1000,
+   509
+  ],
+  "word_water_trap": [
+   1000,
+   755
+  ],
   "word_winner": [
    1000,
    517
@@ -587,6 +611,10 @@ export const MANIFEST: {
   ]
  },
  "pictures": {
+  "card_back": [
+   571,
+   800
+  ],
   "card_backpack": [
    401,
    440
@@ -635,9 +663,17 @@ export const MANIFEST: {
    420,
    440
   ],
+  "card_flashflood": [
+   440,
+   411
+  ],
   "card_freezeout": [
    440,
    423
+  ],
+  "card_giant": [
+   389,
+   440
   ],
   "card_goggles": [
    440,
@@ -695,6 +731,14 @@ export const MANIFEST: {
    440,
    432
   ],
+  "card_soaker": [
+   440,
+   373
+  ],
+  "card_splashzone": [
+   440,
+   409
+  ],
   "card_switcheroo": [
    440,
    403
@@ -727,6 +771,82 @@ export const MANIFEST: {
    176,
    200
   ],
+  "event_calm_waters": [
+   760,
+   507
+  ],
+  "event_downpour": [
+   760,
+   507
+  ],
+  "event_false_alarm": [
+   760,
+   507
+  ],
+  "event_gentle_breeze": [
+   760,
+   507
+  ],
+  "event_heatwave": [
+   760,
+   507
+  ],
+  "event_leaky_bucket": [
+   760,
+   507
+  ],
+  "event_lightning": [
+   760,
+   507
+  ],
+  "event_lost_and_found": [
+   760,
+   507
+  ],
+  "event_mudslide": [
+   760,
+   507
+  ],
+  "event_rainbow": [
+   760,
+   507
+  ],
+  "event_spring_cleaning": [
+   760,
+   507
+  ],
+  "event_storm_surge": [
+   760,
+   507
+  ],
+  "event_sunbreak": [
+   760,
+   507
+  ],
+  "event_supply_cache": [
+   760,
+   507
+  ],
+  "event_supply_drop": [
+   760,
+   507
+  ],
+  "event_targeted_storm": [
+   760,
+   507
+  ],
+  "event_tidal_wave": [
+   760,
+   507
+  ],
+  "event_treasure_chest": [
+   760,
+   507
+  ],
+  "event_water_park_pass": [
+   760,
+   507
+  ],
   "heart_empty": [
    200,
    178
@@ -734,6 +854,14 @@ export const MANIFEST: {
   "heart_full": [
    179,
    200
+  ],
+  "splash_hit": [
+   527,
+   560
+  ],
+  "splash_miss": [
+   560,
+   539
   ],
   "storm_cloud": [
    760,

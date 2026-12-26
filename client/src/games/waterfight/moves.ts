@@ -99,6 +99,11 @@ export function word(s: Stage, name: string, text: string, o: { x?: number; y?: 
   });
 }
 
+/** A word that plays while everybody's name is up. Names are drawn over words, so it goes below them:
+ *  lower and smaller when somebody stands halfway down an upright screen. */
+export const underNames = (s: Stage): { y: number; w: number } =>
+  !s.tall ? { y: s.H * 0.5, w: 680 } : s.actors.length > 4 ? { y: s.H * 0.535, w: 520 } : { y: s.H * 0.44, w: 660 };
+
 /** "WATER TRAP!" is painted in word_water_trap. */
 const wordFile = (text: string): string => `word_${text.toLowerCase().replace(/[^a-z]+/g, "_").replace(/_$/, "")}`;
 
@@ -401,7 +406,7 @@ export async function reroute(s: Stage, by: Actor, to: Actor, flight: Flight | u
   s.jolt(10, 9);
   s.perform(by, 0.6, reel([{ pose: "throw", dx: 20 }, { pose: "throw", dx: 12 }, { pose: "recoil" }]));
   f.turn(s.chest(to));
-  void word(s, wordFile(text), text, { dur: 1, w: s.tall ? 680 : 700, color: YELLOW });
+  void word(s, wordFile(text), text, { dur: 1, color: YELLOW, ...underNames(s) });
   aim(s, s.chest(by), s.chest(to), 1.05, 0.5);
   await f.go(0.55, 0.45);
   await wait(s, 0.4);
@@ -420,7 +425,7 @@ export async function cancel(s: Stage, b: Actor, flight: Flight | undefined, tex
     flight.end();
   }
   s.jolt(6, 6);
-  await word(s, wordFile(text), text, { dur: 1.1, w: s.tall ? 640 : 660 });
+  await word(s, wordFile(text), text, { dur: 1.1, ...underNames(s) });
 }
 
 /** Flash Flood: a wall of water through everybody. */
@@ -595,6 +600,7 @@ export type Spot = [number, number];
 
 /** Face-down cards fly from one place to another. */
 export function fly(s: Stage, from: Spot, to: Spot, n: number, size = 92): Promise<void> {
+  const back = picture(painting("card_back"));
   const each = 0.4;
   const gap = Math.min(0.1, 0.4 / Math.max(1, n));
   return s.effect(each + gap * (n - 1), "front", (g, t, _k) => {
@@ -602,7 +608,7 @@ export function fly(s: Stage, from: Spot, to: Spot, n: number, size = 92): Promi
       const k = clamp((t - i * gap) / each);
       if (k <= 0 || k >= 1) continue;
       const e = easeOut(k);
-      cardBack(g, lerp(from[0], to[0], e), lerp(from[1], to[1], e) - Math.sin(e * Math.PI) * 110, size * lerp(0.8, 1, Math.sin(k * Math.PI)), (1 - e) * 5 * (i % 2 ? 1 : -1) + (i - n / 2) * 0.1);
+      cardBack(g, lerp(from[0], to[0], e), lerp(from[1], to[1], e) - Math.sin(e * Math.PI) * 110, size * lerp(0.8, 1, Math.sin(k * Math.PI)), (1 - e) * 5 * (i % 2 ? 1 : -1) + (i - n / 2) * 0.1, back);
     }
   });
 }

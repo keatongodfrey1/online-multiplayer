@@ -471,7 +471,7 @@ Before you give me the link, check that all 14 images are inside, that each one 
 
 ## Attack cards, the last 4
 
-**NOT DONE YET.** Rewritten Dec 25, 2026: it now works in a new image chat and asks only for the 4 missing cards. Attach `card_launcher.png` (water_fight_cards_attack.zip), `card_power_throw.png` and `card_wild.png` (water_fight_cards_basics.zip). Attack cards are shown on hot pink, so no pink or red main subjects. Giant is purple because the balloon that flies in the game is purple.
+**Done.** Result: water_fight_cards_attack_fixed.zip. In the game since Dec 26, 2026. Rewritten Dec 25, 2026: it now works in a new image chat and asks only for the 4 missing cards. Attach `card_launcher.png` (water_fight_cards_attack.zip), `card_power_throw.png` and `card_wild.png` (water_fight_cards_basics.zip). Attack cards are shown on hot pink, so no pink or red main subjects. Giant is purple because the balloon that flies in the game is purple.
 
 **Step 1: images**
 
@@ -517,7 +517,7 @@ Before you give me the link, open the finished zip and tell me in a few words wh
 
 ## Run 7: Events, part 1
 
-**NOT DONE YET.** New image chat. Attach the arena (`r2_2_arena.png`, renamed `arena.png`) and big hit (`r2_1_big_hit.png`, renamed `big_hit.png`) from water_fight_style_round2.zip. The game expects `event_*` names, wide 3:2, full background.
+**Done.** Result: water_fight_events_1.zip. In the game since Dec 26, 2026. New image chat. Attach the arena (`r2_2_arena.png`, renamed `arena.png`) and big hit (`r2_1_big_hit.png`, renamed `big_hit.png`) from water_fight_style_round2.zip. The game expects `event_*` names, wide 3:2, full background.
 
 **Step 1: images**
 
@@ -579,7 +579,7 @@ Before you give me the link, open the finished zip and tell me in a few words wh
 
 ## Run 8: Events, part 2
 
-**NOT DONE YET.** New image chat, same two attachments.
+**Done.** Result: water_fight_events_2.zip. In the game since Dec 26, 2026. New image chat, same two attachments.
 
 **Step 1: images**
 
@@ -639,7 +639,7 @@ Before you give me the link, open the finished zip and tell me in a few words wh
 
 ## Run 9: Action words
 
-**NOT DONE YET.** New image chat. Attach `word_splash`, `word_blocked` and `word_power_throw` (water_fight_lettering_action.zip).
+**Done.** Result: water_fight_lettering_extra.zip. In the game since Dec 26, 2026. New image chat. Attach `word_splash`, `word_blocked` and `word_power_throw` (water_fight_lettering_action.zip).
 
 **Step 1: images**
 
@@ -688,7 +688,7 @@ Before you give me the link, open the finished zip and tell me what each of the 
 
 ## Run 10: Card back, splash cards and shop
 
-**NOT DONE YET.** New image chat, with the arena and big hit pictures attached. Colors changed Dec 25, 2026 to suit the game: Hit is shown on a hot pink card, Miss on a blue one, and the shop's sections run Defense (blue), Mischief (purple), Attack (pink). `card_back` and `shop_background` need a small code change to be used.
+**Done.** Result: water_fight_extras.zip. In the game since Dec 26, 2026. New image chat, with the arena and big hit pictures attached. Colors changed Dec 25, 2026 to suit the game: Hit is shown on a hot pink card, Miss on a blue one, and the shop's sections run Defense (blue), Mischief (purple), Attack (pink).
 
 **Step 1: images**
 

@@ -11,7 +11,8 @@ import { type Beat, beatsOf, pagedAfter, showMs } from "@backbone/shared/games/w
 import type { GameView, GameViewContext } from "../../framework/GameView.js";
 import { hookSaveData } from "../../framework/saveSlots.js";
 import { clockChime, turnChime } from "../../framework/turnAlert.js";
-import { cardBackFace, cardFace, icon } from "./cardArt.js";
+import { eventPainting } from "./art.js";
+import { cardBackFace, cardFace, icon, paintingName } from "./cardArt.js";
 import { actorId, type Captions, Director } from "./director.js";
 import { loadFront } from "./front.js";
 import { SAVES_KEY } from "./lobbyScreen.js";
@@ -262,6 +263,8 @@ export class FightView implements GameView, Captions {
     this.room.send(kind === "move" ? WaterFightMsg.MOVE : WaterFightMsg.RESOLVE, payload);
   }
 
+  /** Clears "You got" and "You lost" out of the way of an event. */
+  private putAway: () => void = () => undefined;
   /** Cards only I can see: a peek, or what I just lost or got. */
   private onPeek(p: Peek): void {
     const key = `${p.kind}:${p.ofSeat}:${p.cards.map((c) => c.id).join()}`;
@@ -280,12 +283,23 @@ export class FightView implements GameView, Captions {
     const el = document.createElement("div");
     el.className = `wf-peek ${peek ? "hold hit" : ""} ${p.kind}`;
     el.innerHTML = `<h2 class="wf-ink">${title}</h2><div class="faces">${faces}</div>${peek ? `<p class="wf-strip">Only you can see this.</p>${btn("Got it", "unpeek", { cls: "big" })}` : ""}`;
-    this.el.querySelector(".wf-peek")?.remove();
+    if (peek) this.el.querySelector(".wf-peek")?.remove();
     // Once whatever caused it has been seen.
     const show = (): void => {
       if (!this.el.isConnected) return;
+      // An event that costs or brings a card has the middle of the screen first.
+      if (this.over.querySelector(".wf-banner.event") || (!peek && this.el.querySelector(".wf-peek"))) return void setTimeout(show, 100);
       this.el.appendChild(el);
-      if (!peek) setTimeout(() => el.remove(), 2600);
+      if (peek) return;
+      const since = Date.now();
+      const over = setTimeout(() => el.remove(), 2600);
+      this.putAway = () => {
+        if (!el.isConnected) return;
+        clearTimeout(over);
+        el.remove();
+        // Hardly seen yet: again, once the event is over.
+        if (Date.now() - since < 1500) setTimeout(show, 100);
+      };
     };
     setTimeout(show, peek ? 1500 : 700);
   }
@@ -312,8 +326,12 @@ export class FightView implements GameView, Captions {
     if (!x) return;
     // "Chip attacks You" reads wrong.
     const line = who.replace(/^You (\w+)s\b/, "You $1").replace(/ on You$/, " on you").replace(/attacks You$/, "attacks you").replace(/^You play/, "You play");
-    const pic = tone === "played" ? cardFace(kind, fighter) : tone === "move" ? "" : `<span class="big-ico">${icon(kind)}</span>`;
-    this.overlay(`wf-banner ${tone}`, `${pic}<div class="wf-strip"><small>${escapeHtml(line)}${tone === "event" ? ` ${who === "You" ? "draw" : "draws"} an event` : ""}</small>${tone === "move" ? "" : `<b>${escapeHtml(x.name)}</b>`}<span>${escapeHtml(x.desc)}</span>${more ? `<em>${escapeHtml(more)}</em>` : ""}</div>`, Math.max(seconds, 1.4));
+    if (tone === "event") {
+      this.putAway();
+      return this.overlay("wf-banner event", `<div class="panel"><img src="${eventPainting(paintingName(kind))}" alt="" draggable="false"></div><div class="wf-strip"><small>${escapeHtml(line)} ${who === "You" ? "draw" : "draws"} an event</small><b>${escapeHtml(x.name)}</b><span>${escapeHtml(x.desc)}</span></div>`, Math.max(seconds, 1.4));
+    }
+    const pic = tone === "played" ? cardFace(kind, fighter) : "";
+    this.overlay(`wf-banner ${tone}`, `${pic}<div class="wf-strip"><small>${escapeHtml(line)}</small>${tone === "move" ? "" : `<b>${escapeHtml(x.name)}</b>`}<span>${escapeHtml(x.desc)}</span>${more ? `<em>${escapeHtml(more)}</em>` : ""}</div>`, Math.max(seconds, 1.4));
   }
   private note(text: string, seconds: number, pic = "shop", cls = ""): void {
     this.overlay(`wf-banner note ${cls}`, `<span class="big-ico">${icon(pic)}</span><div class="wf-strip"><b>${escapeHtml(text)}</b></div>`, seconds);
@@ -416,8 +434,8 @@ export class FightView implements GameView, Captions {
     const flat = this.el.clientHeight < 500;
     const wide = this.el.clientWidth;
     const crowd = this.slim;
-    // While a played card is on show, the names under it step down.
-    const card = this.over.querySelector<HTMLElement>(".wf-banner:not(.move, .left)");
+    // While a played card is on show, the names under it step down. (Under an event they are hidden.)
+    const card = this.over.querySelector<HTMLElement>(".wf-banner:not(.move, .left, .event)");
     const mid = card && getComputedStyle(card).translate.startsWith("-50%");
     const from = card ? card.offsetLeft - (mid ? card.offsetWidth / 2 : 0) : 0;
     // Names also stay out from under a question at the top, and "let them in?".

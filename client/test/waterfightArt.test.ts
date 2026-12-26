@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
-import { FIGHTER_IDS, FIGHTERS } from "@backbone/shared/games/waterfight/constants";
+import { CARD_INFO, FIGHTER_IDS, FIGHTERS } from "@backbone/shared/games/waterfight/constants";
 import { EVENT_KINDS } from "@backbone/shared/games/waterfight/engine/data";
 import { drawing, lettering, paintingUrls, type Pose, poseUrls } from "../src/games/waterfight/art.js";
 import { MANIFEST } from "../src/games/waterfight/artManifest.js";
-import { cardFace, icon } from "../src/games/waterfight/cardArt.js";
+import { cardBackFace, cardFace, icon } from "../src/games/waterfight/cardArt.js";
 import { ending, inTheAir, ORDER, piles, type Seat, standings, type Table } from "../src/games/waterfight/table.js";
 import { explain } from "../src/games/waterfight/words.js";
 
@@ -17,6 +17,9 @@ describe("water fight art", () => {
     for (const u of urls) assert.ok(existsSync(PUBLIC + u), u);
     const onDisk = ["fighters", "letters", "pictures"].flatMap((d) => readdirSync(`${PUBLIC}/games/waterfight/${d}`).map((f) => `/games/waterfight/${d}/${f}`));
     assert.deepEqual(onDisk.sort(), [...urls].sort());
+    const events = paintingUrls().filter((u) => u.includes("/event_")).map((u) => u.split("/").pop());
+    assert.deepEqual(readdirSync(`${PUBLIC}/games/waterfight/wide`).sort(), events.sort(), "a big copy of every event");
+    for (const scene of ["arena", "shop", "shop_tall"]) assert.ok(existsSync(`${PUBLIC}/games/waterfight/${scene}.webp`), scene);
   });
 
   it("finds a drawing for every pose of every fighter", () => {
@@ -38,7 +41,16 @@ describe("water fight art", () => {
   it("uses the painting for the cards that have one", () => {
     for (const [kind, name] of [["balloon", "card_balloon"], ["miss", "card_dodge"], ["treasure", "card_treasure"], ["wild", "card_wild"], ["event", "card_event"], ["cardswap", "card_cardswap"], ["firstaid", "card_firstaid"]] as const)
       assert.ok(cardFace(kind).includes(`${name}.webp`), kind);
-    assert.ok(cardFace("umbrella").includes(cardFace("umbrella").includes("<img") ? "card_umbrella.webp" : "<svg"));
+  });
+
+  it("has a painting for every card and event, both splash cards and the back: nothing is left to a stand-in", () => {
+    for (const k of [...Object.keys(CARD_INFO), ...EVENT_KINDS, "splashhit", "splashmiss", "heart", "heartless", "coin", "skull"]) assert.match(icon(k), /<img/, k);
+    assert.ok(cardBackFace().includes("card_back.webp"));
+    assert.ok(icon("hit").includes("card_power_throw.webp"), "the Power Throw card is not the Hit splash card");
+  });
+
+  it("has every word the fight shouts", () => {
+    for (const w of ["your_turn", "splash", "soaked", "dodged", "missed", "blocked", "power_throw", "sudden_death", "winner", "saved", "redirect", "water_trap", "towel", "brr", "draw"]) assert.ok(lettering(`word_${w}`), w);
   });
 
   it("puts each fighter on their own Dodge card, and nobody's on it when fighters are off", () => {

@@ -42,10 +42,20 @@ export const painting = (name: string): string => {
   const file = FILES.get(plain(name));
   return file ? `${ART}/pictures/${file}.webp` : "";
 };
+/** Events fill a wide panel, so iPads and computers get the bigger copy. */
+export const eventPainting = (name: string): string => {
+  const url = painting(name);
+  return Math.min(innerWidth, innerHeight) >= 600 ? url.replace("/pictures/", "/wide/") : url;
+};
+/** The shop behind the cards: the whole of it, or just the middle stall on a screen held upright. */
+export const shopScene = (): string => `${ART}/${innerWidth > innerHeight ? "shop" : "shop_tall"}.webp`;
 /** card_card_swap and card_cardswap are the same picture. */
 const plain = (name: string): string => name.replace(/_/g, "");
 const FILES = new Map(Object.keys(MANIFEST.pictures).map((name) => [plain(name), name]));
 export const paintingUrls = (): string[] => Object.keys(MANIFEST.pictures).map(painting);
+/** Everything but the events, and then the events: they're the biggest, and none of them can come up first. */
+export const cardUrls = (): string[] => paintingUrls().filter((u) => !u.includes("/event_"));
+export const eventUrls = (): string[] => Object.keys(MANIFEST.pictures).filter((n) => n.startsWith("event_")).map(eventPainting);
 
 const images = new Map<string, HTMLImageElement>();
 /** The picture if it has loaded; otherwise starts loading it and returns nothing for now. */
