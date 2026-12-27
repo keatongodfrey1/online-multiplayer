@@ -53,7 +53,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
     { id: "learn", name: "Teach me", text: prefs().done.length ? "Your postcard with the lessons, and little games to practise." : "Never played? Start here: short lessons, then a first hand with a coach.", art: `<span class="stamped">${paper("postcard", 142, 100)}${tileHtml(33, { face: "p", quiet: true })}</span>`, go: prefs().done.length ? "Go on learning" : "Teach me" },
     { id: "table", name: "Set a table", text: "With friends, with three computers, or some of each.", art: paper("place_card", 158, 105), go: "Set a table" },
     { id: "join", name: "Join a friend", text: "They have a code of four letters.", art: paper("invitation", 104, 115), go: "I have a code" },
-    ...(album().hands.length ? [{ id: "album", name: "Hands I've won", text: `${album().hands.length === 1 ? "One hand" : `${album().hands.length} different hands`} so far, with the tiles you won with.`, art: paper("score_card", 74, 110), go: "Open the album" }] : []),
+    ...(album().hands.length ? [{ id: "album", name: "Hands I've won", text: `${album().hands.length === 1 ? "One hand" : `${album().hands.length} different hands`} so far.`, art: paper("score_card", 74, 110), go: "Open the album" }] : []),
     { id: "card", name: "Look at the cards", text: "Every hand you can win with. Tap a line, and it's explained.", art: `<span class="lines3">${M.getCard(M.STARTER_CARD).hands.slice(0, 3).map((h) => printed(h)).join("")}</span>`, go: "Open the card" },
   ];
   const PAGES: Record<Page, () => string> = {
