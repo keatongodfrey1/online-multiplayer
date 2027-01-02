@@ -5,6 +5,8 @@ import { escapeAttr, escapeHtml } from "../../framework/dom.js";
 import type { TitleScreenContext } from "../../framework/GameView.js";
 import { CardPaper, printed, turnTo, watchFolds } from "./cardPaper.js";
 import { type Choice, chooserHtml, wireReel } from "./chooser.js";
+import { albumHtml } from "./albumPage.js";
+import { album, emptyAlbum } from "./keepsakes.js";
 import { paper, row, terrace, topBar } from "./front.js";
 import { prefs, setPrefs } from "./prefs.js";
 import { School } from "./school.js";
@@ -35,6 +37,8 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
   let help = "";
   /** Which card lies open here, to look through ("" = none). */
   let cardId = "";
+  /** The album: open, or asked whether to empty it. */
+  let albumIs: "" | "open" | "sure" = "";
   let school: School | null = null;
   const card = new CardPaper(() => ({ cardId, view: null, helped: false }));
   const kept = (ctx.lostCode ? keptTable(ctx.lostCode) : undefined) ?? keptTables()[0];
@@ -49,6 +53,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
     { id: "learn", name: "Teach me", text: prefs().done.length ? "Your postcard with the lessons, and little games to practise." : "Never played? Start here: short lessons, then a first hand with a coach.", art: `<span class="stamped">${paper("postcard", 142, 100)}${tileHtml(33, { face: "p", quiet: true })}</span>`, go: prefs().done.length ? "Go on learning" : "Teach me" },
     { id: "table", name: "Set a table", text: "With friends, with three computers, or some of each.", art: paper("place_card", 158, 105), go: "Set a table" },
     { id: "join", name: "Join a friend", text: "They have a code of four letters.", art: paper("invitation", 104, 115), go: "I have a code" },
+    ...(album().hands.length ? [{ id: "album", name: "Hands I've won", text: `${album().hands.length === 1 ? "One hand" : `${album().hands.length} different hands`} so far.`, art: paper("score_card", 74, 110), go: "Open the album" }] : []),
     { id: "card", name: "Look at the cards", text: "Every hand you can win with. Tap a line, and it's explained.", art: `<span class="lines3">${M.getCard(M.STARTER_CARD).hands.slice(0, 3).map((h) => printed(h)).join("")}</span>`, go: "Open the card" },
   ];
   const PAGES: Record<Page, () => string> = {
@@ -69,7 +74,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
     const sheetOf = (inner: string, broad = false) => `<div class="sheet ${broad ? "broad" : ""}"><div role="dialog" aria-modal="true" aria-label="Paper on the table"><div class="paper">${inner}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>`;
     const [top, side] = [el.querySelector(".paper")?.scrollTop ?? 0, el.querySelector(".folds")?.scrollLeft ?? 0];
     const which = `<nav class="tabs">${[M.STARTER_CARD, M.FULL_CARD].map((id) => `<button type="button" class="opt" data-go="whichcard" data-v="${id}" aria-pressed="${id === cardId}">${M.getCard(id).name.replace(/^The | Card$/g, "")}</button>`).join("")}</nav>`;
-    el.innerHTML = terrace(to) + PAGES[to]() + (cardId ? sheetOf(which + card.html().replace(/^<h2>.*?<\/h2>/, ""), true) : "") + (help ? `<div class="sheet"><div role="dialog" aria-modal="true" aria-label="Quick help"><div class="paper">${helpSheet(help)}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>` : "");
+    el.innerHTML = terrace(to) + PAGES[to]() + (cardId ? sheetOf(which + card.html().replace(/^<h2>.*?<\/h2>/, ""), true) : "") + (albumIs ? sheetOf(albumHtml(albumIs === "sure")) : "") + (help ? `<div class="sheet"><div role="dialog" aria-modal="true" aria-label="Quick help"><div class="paper">${helpSheet(help)}</div>${round("close", "back", "Back").replace('class="round"', 'class="round close"')}</div></div>` : "");
     if (to === "menu") reel = wireReel(el, kept && !wish ? "open" : wish || lastWish());
     if (cardId) {
       el.querySelector(".paper")!.scrollTop = top;
@@ -119,6 +124,11 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
         cardId = v;
         return show(page);
       case "wish":
+        if (v === "album") {
+          albumIs = "open";
+          wish = v;
+          return show(page);
+        }
         if (v === "card") {
           cardId = M.STARTER_CARD;
           wish = v;
@@ -142,6 +152,17 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
           return;
         }
         return void enter();
+      case "askempty":
+        albumIs = "sure";
+        return show(page);
+      case "keepalbum":
+        albumIs = "open";
+        return show(page);
+      case "emptyalbum":
+        emptyAlbum();
+        albumIs = "";
+        wish = "";
+        return show(page);
       case "rename":
         wish = "";
         return go("name");
@@ -156,6 +177,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
       case "close":
         help = "";
         cardId = "";
+        albumIs = "";
         return show(page);
       case "back":
         if (page === "title" || page === "menu") return ctx.quit();
@@ -168,7 +190,7 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
     const b = (ev.target as HTMLElement).closest<HTMLElement>("[data-go]");
     if (b) press(b.dataset);
     else if (page === "title") press({ go: "in" });
-    else if ((help || cardId) && !(ev.target as HTMLElement).closest(".sheet > div")) press({ go: "close" });
+    else if ((help || cardId || albumIs) && !(ev.target as HTMLElement).closest(".sheet > div")) press({ go: "close" });
   });
   el.addEventListener("input", (ev) => {
     const input = ev.target as HTMLInputElement;
@@ -194,8 +216,8 @@ export function openTitleScreen(root: HTMLElement, ctx: TitleScreenContext): () 
   });
   const onKey = (ev: KeyboardEvent): void => {
     if (school) return;
-    if (ev.key === "Escape") press({ go: help || cardId ? "close" : "back" });
-    else if (page === "menu" && !help && !cardId && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) reel.move(ev.key === "ArrowRight" ? 1 : -1);
+    if (ev.key === "Escape") press({ go: help || cardId || albumIs ? "close" : "back" });
+    else if (page === "menu" && !help && !cardId && !albumIs && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) reel.move(ev.key === "ArrowRight" ? 1 : -1);
   };
   document.addEventListener("keydown", onKey);
   show(page);

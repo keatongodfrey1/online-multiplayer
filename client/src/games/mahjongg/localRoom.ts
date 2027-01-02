@@ -3,7 +3,7 @@
  * same state and messages the real room sends, so the same TableView plays on it.
  */
 import type { Room } from "@colyseus/sdk";
-import { MAHJONGG_COMPUTERS, MahjonggEngine as M, type MahjonggMine, MahjonggMsg, type MahjonggState, Phase } from "@backbone/shared";
+import { MAHJONGG_COMPUTERS, MahjonggEngine as M, type MahjonggLookBack, type MahjonggMine, MahjonggMsg, type MahjonggState, Phase } from "@backbone/shared";
 import { callFor } from "./aim.js";
 
 /** Every tile in the order it's taken. Chosen so that a first hand goes well, whichever of the two best hands you aim for; the screen says so. */
@@ -54,12 +54,15 @@ export class LocalRoom {
   private seq = 0;
   private told = 0;
   private held = false;
+  /** The learner's own record, for looking back. */
+  private story: MahjonggLookBack;
   /** Called with the finished game when the learner taps past the last screen. */
   onOver: (s: M.GameState) => void = () => undefined;
   readonly onStateChange = Object.assign((f: () => void) => void this.listeners.add(f), { remove: (f: () => void) => void this.listeners.delete(f) });
 
   constructor(name: string, private emblem: M.Tile) {
     this.engine = preparedGame(name);
+    this.story = { hand: 1, dealt: [...this.engine.seats[0]!.rack], draws: [], passes: [], events: [] };
     this.state = { phase: Phase.PLAYING, roomCode: "LEARN", hostSessionId: ME, canSave: false, secretCard: false, secretCards: "[]", loadedSave: "", pausedBy: "", deadline: 0, now: Date.now(), events: [], config: { cardId: M.STARTER_CARD, hands: 1, safetyNet: true, clock: "none", level: "easy" } } as unknown as MahjonggState;
     this.sync();
   }
@@ -76,6 +79,7 @@ export class LocalRoom {
       this.state.pausedBy = (payload as { on: boolean }).on ? ME : "";
       this.changed();
     }
+    if (type === MahjonggMsg.LOOK_BACK && this.engine.result) return this.handlers.get(MahjonggMsg.LOOK_BACK)?.({ ...this.story, passes: this.engine.seats[0]!.passes } satisfies MahjonggLookBack);
     if (type !== MahjonggMsg.ACT || this.state.pausedBy) return;
     const r = M.act(this.engine, 0, payload as M.Action);
     if (!r.ok) return void this.handlers.get(MahjonggMsg.REFUSED)?.(r.reason);
@@ -101,6 +105,8 @@ export class LocalRoom {
 
   private sync(): void {
     const events = [...(this.state.events as unknown as { seq: number; data: string }[]), ...this.engine.events.map((e) => ({ seq: ++this.seq, data: JSON.stringify(e) }))].slice(-40);
+    for (const e of this.engine.events) if (e.type === "DREW" && e.seat === 0) this.story.draws.push(this.engine.seats[0]!.rack.at(-1)!);
+    this.story.events.push(...this.engine.events);
     this.engine.events = [];
     Object.assign(this.state, stateFrom(this.engine, this.emblem, ++this.told), { events });
   }

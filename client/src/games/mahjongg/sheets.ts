@@ -5,9 +5,11 @@ import { isMuted } from "../../framework/turnAlert.js";
 import type { Picture } from "./picture.js";
 import { fromMe, WHERE } from "./picture.js";
 import { face } from "./people.js";
+import type { Moment } from "./lookback.js";
 import { prefs } from "./prefs.js";
+import { tilesHtml } from "./cardPaper.js";
 import { btn } from "./scene.js";
-import { capital, groupTiles, tileHtml } from "./tiles.js";
+import { capital, groupTiles, inOrder, tileHtml } from "./tiles.js";
 
 const group = (tiles: readonly M.Tile[], face: "l" | "m" = "m") => `<span class="grp">${tiles.map((t) => tileHtml(t, { face, lie: true })).join("")}</span>`;
 const row = (label: string, options: string) => `<div class="set"><span>${label}</span><span class="opts" role="group" aria-label="${label}">${options}</span></div>`;
@@ -59,6 +61,25 @@ export function swapsSheet(view: M.SeatView): string {
 /** Which tiles go with the one you call. */
 export function groupsSheet(title: string, text: string, called: M.Tile, options: readonly M.Tile[][], go: "callwith" | "changeto", use: (o: readonly M.Tile[]) => string = () => ""): string {
   return `<h2>${title}</h2><p>${text}</p><div class="stackup">${options.map((o) => `<button type="button" class="choice" data-go="${go}" data-v="${o.join()}" aria-label="${M.NUMBER_WORDS[o.length + 1]}: ${[called, ...o].map(M.tileName).join(", ")}"><span class="grps" style="--w:36px">${group(groupTiles([called, ...o]))}</span><small>${escapeHtml([use(o), o.includes(M.JOKER) ? "uses a joker" : ""].filter(Boolean).join(", "))}</small></button>`).join("")}</div>${options.some((o) => o.includes(M.JOKER)) && options.some((o) => !o.includes(M.JOKER)) ? '<p class="also">Real tiles first: a joker you keep can help somewhere else.</p>' : ""}`;
+}
+
+/** One moment of the hand that's over. Yours alone. */
+export function lookBackSheet(list: readonly Moment[] | "lost" | null, at: number): string {
+  const h2 = "<h2>Look back</h2>";
+  if (!list) return `${h2}<p>One moment.</p>`;
+  if (list === "lost") return `${h2}<p>This game was saved in the middle of the hand and continued later, so its first part isn't known any more. The next hand can be looked back at again.</p><div class="row">${btn("close", "Good", "main")}</div>`;
+  const m = list[at];
+  if (!m) return `${h2}<p>Nothing to talk about: you took your chances whenever they came. Well played!</p><div class="row">${btn("close", "Good", "main")}</div>`;
+  const kinds = { choice: "A choice", good: "Well played", luck: "Luck", end: "The end" };
+  const tabs = list.length > 1 ? `<nav class="tabs">${list.map((x, i) => opt("moment", String(i), kinds[x.kind], i === at)).join("")}</nav>` : "";
+  const line = (label: string, inner: string) => `<div class="then"><small>${label}</small><span>${inner}</span></div>`;
+  const big = (label: string, t: number) => `<figure>${tileHtml(t, { face: "l", lie: true })}<figcaption>${label}</figcaption></figure>`;
+  const two = [m.mark === null ? "" : big("You put this down", m.mark), m.better === null ? "" : big("This one could go", m.better), m.theirs && !m.group ? big(`${escapeHtml(m.theirs.name)}'s tile`, m.theirs.tile) : ""].join("");
+  return `${h2}<p class="tiny">Only you see this.</p>${tabs}<section class="moment"><h3>${escapeHtml(m.title)}</h3>${two ? `<div class="two">${two}</div>` : ""}<p>${escapeHtml(m.text)}</p>
+    ${m.group && m.theirs ? line(`${escapeHtml(m.theirs.name)}'s tile, and yours`, group(groupTiles(m.group))) : ""}
+    ${m.hand?.hand.name ? line(`Your line, ${escapeHtml(m.hand.hand.name)}. Pale: still missing`, tilesHtml(m.hand)) : ""}
+    <details><summary>All my tiles then</summary>${line("In your rack", inOrder(m.rack).map((t) => tileHtml(t, { face: "m", lie: true })).join(""))}${m.shown.length ? line("Your groups on show", m.shown.map((g) => group(groupTiles(g))).join("")) : ""}<p class="tiny">${escapeHtml(m.when)}.</p></details></section>
+    <div class="row">${at + 1 < list.length ? btn("moment", "Next", "main", `data-v="${at + 1}"`) : btn("close", "Done", "main")}</div>`;
 }
 
 /** Every sensible way to change the group I called this turn. */

@@ -155,6 +155,10 @@ The name (set in Bodoni Moda, as in the sample), every tile face, walls, buttons
 
 # Building it
 
+Look back (`lookback.ts`): after a hand the server sends each player their own record, and the browser replays it into the views they had at every choice. At most three moments: choices that cost the most, a good call, and how it ended. A choice is judged only by what could be known then, and choosing the safer tile is never called a slip. Not at League tables, where the browser doesn't know the card. What went well comes first, luck is only called luck when you were close, and a choice shows two tiles, one reason and your line of the card; the rest is folded away (two fresh readers felt told off by, or lost in, more).
+
+Hands I've won (`keepsakes.ts`, `albumPage.ts`): an album on this device only, on the menu once there's something in it, with a way to empty it. A League win keeps only where the line stands. Full or blocked storage is passed over quietly.
+
 How the table works, for whoever continues: the server's events wait in a queue and `TableView.ts` plays them one by one. `picture.ts` holds what is on the screen, and after the last event it is made equal to the state. `layout.ts` says where everything lies for each kind of screen, `controls.ts` what I may do now, `coach.ts` what the coach says, `scene.ts` and `sheets.ts` draw. All but the last two and `TableView.ts` are tested without a screen in `server/test/mahjonggScreens.test.ts`.
 
 The card is `cardPaper.ts` (what you see) and `cardText.ts` (reading a line in plain words, filters, folding; tested against every hand of both cards). Each person takes help off the card layer by layer, and can pin two hands to the top of the table. At official tables the card shows no counts and no "closest". Quick help is in `sheets.ts` and opens on the page for the moment.
@@ -172,7 +176,7 @@ Different from the plan above, on purpose:
 3. The card in both forms, and quick help.
 4. The lessons and practice.
 5. The League table, once the owner's card is on the server.
-6. Sounds (done). Look back, keepsakes.
+6. Sounds, look back, keepsakes (done).
 
 After each: two real browsers with a refresh in the middle, the fast-tap test, the fullest table at every size, and pictures for the owner.
 
